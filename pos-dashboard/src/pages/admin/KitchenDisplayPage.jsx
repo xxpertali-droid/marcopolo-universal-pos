@@ -1,0 +1,147 @@
+import { useCallback, useEffect, useState } from 'react'
+import api from '../../api/client.js'
+import { Card, PageHeader, EmptyState, PrimaryBtn } from '../../components/ui.jsx'
+import { Icon } from '../../icons.jsx'
+
+// The list endpoint may return a bare array or a paginated { items } envelope.
+const toList = (d) => (Array.isArray(d) ? d : (d?.items || []))
+const toItems = (ticket) => (Array.isArray(ticket.items) ? ticket.items : [])
+
+const ticketNo = (ticket) =>
+  ticket.ticket_number || ticket.order_number || ticket.number || `#${ticket.id}`
+
+const tableLabel = (ticket) => {
+  const tb = ticket.table
+  if (typeof tb === 'string' && tb) return tb
+  if (tb && typeof tb === 'object') return tb.name || tb.table_number || ''
+  return ticket.table_name || ticket.table_number || ''
+}
+
+export default function KitchenDisplayPage() {
+  const [tickets, setTickets] = useState([])
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState('')
+  const [busyId, setBusyId] = useState(null)
+  // Local "item done" flags — there is no per-item endpoint yet, so marking an
+  // item done is a visual-only toggle on this screen.
+  const [doneItems, setDoneItems] = useState({})
+
+  const load = useCallback(async () => {
+    setLoading(true)
+    try {
+      const r = await api.get('/kitchen/tickets')
+      setTickets(toList(r.data?.data))
+      setError('')
+    } catch (e) {
+      setError(e.response?.data?.message || 'Could not load kitchen tickets.')
+    } finally { setLoading(false) }
+  }, [])
+
+  useEffect(() => { load() }, [load])
+
+  const toggleItem = (ticketId, key) => {
+    const k = `${ticketId}:${key}`
+    setDoneItems((m) => ({ ...m, [k]: !m[k] }))
+  }
+
+  const complete = async (ticket) => {
+    setBusyId(ticket.id); setError('')
+    try {
+      await api.patch(`/kitchen/tickets/${ticket.id}/complete`)
+      await load()
+    } catch (e) { setError(e.response?.data?.message || 'Could not complete the ticket.') } finally { setBusyId(null) }
+  }
+
+  const openTickets = tickets.filter((tk) => {
+    const s = String(tk.status || '').toLowerCase()
+    return !['completed', 'complete', 'done', 'served'].includes(s)
+  })
+
+  return (
+    <div className="space-y-6">
+      <PageHeader title="Kitchen Display" subtitle="In-progress orders as kitchen tickets.">
+        <span className="text-sm text-slate-500">{openTickets.length} open ticket{openTickets.length === 1 ? '' : 's'}</span>
+      </PageHeader>
+
+      {error && <div className="bg-crimson-50 text-crimson-700 rounded-xl px-4 py-3 text-sm">{error}</div>}
+
+      {loading ? (
+        <Card className="grid place-items-center py-16 text-sm text-slate-400">Loading tickets…</Card>
+      ) : openTickets.length === 0 ? (
+        <Card><EmptyState label="No open tickets. New orders will appear here." /></Card>
+      ) : (
+        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
+          {openTickets.map((ticket) => {
+            const items = toItems(ticket)
+            const table = tableLabel(ticket)
+            const time = ticket.created_at
+              ? new Date(ticket.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+              : ''
+            const allDone = items.length > 0 && items.every((it, i) => doneItems[`${ticket.id}:${it.id ?? i}`])
+            // There is no per-item API, so the item toggles are the kitchen's
+            // "bump" control: a ticket may only be completed once every item has
+            // been marked done (an empty ticket can still be completed).
+            const canComplete = items.length === 0 || allDone
+            return (
+              <Card key={ticket.id} className="p-4 flex flex-col">
+                <div className="flex items-start justify-between border-b border-slate-100 pb-3">
+                  <div>
+                    <p className="text-base font-bold text-slate-900">{ticketNo(ticket)}</p>
+                    <p className="text-xs text-slate-500">
+                      {table ? `${table} · ` : ''}{time}
+                    </p>
+                  </div>
+                  <span className={`rounded-full px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide ${
+                    allDone ? 'bg-emerald-100 text-emerald-700' : 'bg-amber-100 text-amber-700'
+                  }`}>
+                    {allDone ? 'Ready' : 'Cooking'}
+                  </span>
+                </div>
+
+                <ul className="mt-3 flex-1 space-y-2">
+                  {items.length === 0 && <li className="text-sm text-slate-400">No items.</li>}
+                  {items.map((it, i) => {
+                    const key = it.id ?? i
+                    const done = !!doneItems[`${ticket.id}:${key}`]
+                    return (
+                      <li key={key}>
+                        <button
+                          type="button"
+                          onClick={() => toggleItem(ticket.id, key)}
+                          className={`flex w-full items-center justify-between gap-3 rounded-lg px-2 py-1.5 text-sm transition ${
+                            done ? 'bg-emerald-50 line-through text-slate-400' : 'hover:bg-slate-50'
+                          }`}
+                        >
+                          <span className="text-start">
+                            {it.product_name || it.name || `Item #${it.id ?? i + 1}`}
+                            {it.quantity ? <span className="ms-1.5 text-slate-400">×{it.quantity}</span> : null}
+                          </span>
+                          <span className="flex h-4 w-4 shrink-0 items-center justify-center rounded border border-slate-300">
+                            {done && <Icon name="check" className="h-3 w-3 text-emerald-600" />}
+                          </span>
+                        </button>
+                      </li>
+                    )
+                  })}
+                </ul>
+
+                <div className="mt-4 pt-3 border-t border-slate-100">
+                  {!canComplete && (
+                    <p className="mb-2 text-center text-[11px] text-slate-400">Mark every item done to complete the order.</p>
+                  )}
+                  <PrimaryBtn
+                    onClick={() => complete(ticket)}
+                    disabled={busyId === ticket.id || !canComplete}
+                    className="w-full"
+                  >
+                    {busyId === ticket.id ? 'Completing…' : 'Complete Order'}
+                  </PrimaryBtn>
+                </div>
+              </Card>
+            )
+          })}
+        </div>
+      )}
+    </div>
+  )
+}

@@ -1,0 +1,116 @@
+@import "tailwindcss";
+
+@theme {
+  /* MarcoPolo POS brand palette */
+  --color-navy: #262163;
+  --color-navy-600: #322a75;
+  --color-navy-700: #1f1b52;
+  --color-navy-800: #181543;
+  --color-navy-900: #100e2e;
+  --color-navy-100: #e2e0f1;
+  --color-navy-50: #f0effa;
+
+  --color-crimson: #ef3e38;
+  --color-crimson-600: #d92f29;
+  --color-crimson-700: #b7241f;
+  --color-crimson-100: #fde1e0;
+  --color-crimson-50: #fdf0ef;
+}
+
+/*
+ * Brand gradient background: deep dark navy → lighter blue.
+ * Uses `background-image` with !important so it survives external rules like
+ * `background: transparent !important` (e.g. injected by browser extensions)
+ * that would otherwise reset the gradient's background-image to none.
+ * Apply with:  <div className="bg-theme-gradient">  (replaces bg-gradient-to-b)
+ */
+@utility bg-theme-gradient {
+  background-color: var(--color-navy-900) !important;
+  background-image: linear-gradient(
+    180deg,
+    var(--color-navy-900) 0%,
+    var(--color-navy-700) 50%,
+    var(--color-navy-600) 100%
+  ) !important;
+}
+
+@layer base {
+  html {
+    font-family: 'Inter', ui-sans-serif, system-ui, -apple-system, sans-serif;
+  }
+  body {
+    background-color: #f4f5f7;
+    color: #1e2430;
+    -webkit-font-smoothing: antialiased;
+  }
+  /* Urdu mode: readable Nastaliq typography (tall script — more line height). */
+  html[dir='rtl'] {
+    font-family: 'Noto Nastaliq Urdu', 'Inter', ui-sans-serif, system-ui, sans-serif;
+  }
+  html[dir='rtl'] body {
+    line-height: 1.9;
+  }
+  html[dir='rtl'] h1, html[dir='rtl'] h2, html[dir='rtl'] h3,
+  html[dir='rtl'] .font-extrabold, html[dir='rtl'] .font-bold {
+    line-height: 1.7;
+  }
+}
+
+/* Shared form control styling */
+.inp {
+  width: 100%;
+  border-radius: 0.625rem;
+  border: 1px solid #e2e8f0;
+  background: #fff;
+  padding: 0.5rem 0.75rem;
+  font-size: 0.875rem;
+  outline: none;
+  transition: box-shadow 0.15s, border-color 0.15s;
+}
+.inp:focus {
+  border-color: #262163;
+  box-shadow: 0 0 0 2px rgba(38, 33, 99, 0.15);
+}
+
+/* Printing: only show the active print element (#receipt-print or #kot-print).
+   `data-print-mode="kot"` on the modal wrapper keeps ONLY the kitchen ticket in
+   the print output, so printing a KOT never also prints the customer receipt. */
+@media print {
+  body * {
+    visibility: hidden;
+  }
+  #receipt-print,
+  #receipt-print *,
+  #kot-print,
+  #kot-print *,
+  #product-labels,
+  #product-labels *,
+  .print-area,
+  .print-area * {
+    visibility: visible;
+  }
+  #receipt-print,
+  #kot-print,
+  #product-labels,
+  .print-area {
+    position: absolute;
+    left: 0;
+    top: 0;
+    width: 100%;
+    box-shadow: none;
+    border: 0;
+    margin: 0;
+  }
+  /* Kitchen ticket prints on an 80mm thermal roll (≈302px). */
+  #kot-print {
+    width: 302px;
+    max-width: 302px;
+    padding: 8px 12px !important;
+  }
+  /* KOT mode: hide the customer receipt so only the ticket prints. */
+  [data-print-mode='kot'] #receipt-print,
+  [data-print-mode='kot'] #receipt-print * {
+    visibility: hidden;
+    display: none;
+  }
+}

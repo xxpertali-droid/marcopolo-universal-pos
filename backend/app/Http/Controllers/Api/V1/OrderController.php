@@ -1,0 +1,994 @@
+<?php
+
+namespace App\Http\Controllers\Api\V1;
+
+use App\Http\Controllers\Controller;
+use App\Http\Requests\Api\V1\StoreOrderRequest;
+use App\Models\CashRegister;
+use App\Models\PosOrder;
+use App\Models\PosOrderItem;
+use App\Models\PosOrderItemModifier;
+use App\Models\PosOrderDeal;
+use App\Models\Product;
+use App\Models\ProductVariant;
+use App\Models\ProductBatch;
+use App\Models\ProductSerial;
+use App\Models\Customer;
+use App\Models\ModifierGroup;
+use App\Models\ModifierOption;
+use App\Models\RestaurantTable;
+use App\Models\Setting;
+use App\Services\AccountService;
+use App\Services\AuditService;
+use App\Services\CurrencyService;
+use App\Services\PaymentService;
+use App\Services\RestaurantService;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
+
+class OrderController extends Controller
+{
+    public const TAX_RATE = 0.0875;
+
+    /**
+     * Recent POS orders (newest first) with item counts.
+     */
+    public function index()
+    {
+        $orders = PosOrder::inActiveBusiness()->withCount('items')
+            ->with('user:id,name')
+            ->latest()
+            ->limit(20)
+            ->get()
+            ->map(function (PosOrder $order) {
+                return [
+                    'id' => $order->id,
+                    'order_number' => $order->order_number,
+                    'customer' => $order->customer?->name ?? $order->user?->name ?? 'Walk-in',
+                    'items' => $order->items_count,
+                    'subtotal' => $order->subtotal,
+                    'tax' => $order->tax,
+                    'discount_amount' => $order->discount_amount,
+                    'total' => $order->total,
+                    'currency' => $order->currency,
+                    'exchange_rate' => $order->exchange_rate,
+                    'display_total' => $order->displayTotal(),
+                    'payment_method' => $order->payment_method,
+                    'status' => $order->status,
+                    'created_at' => $order->created_at,
+                ];
+            });
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Orders retrieved successfully',
+            'data' => $orders,
+        ]);
+    }
+
+    /**
+     * Full detail for one order (items, customer, cashier) — used by refunds/returns.
+     */
+    public function show(PosOrder $order)
+    {
+        return response()->json([
+            'success' => true,
+            'message' => 'Order retrieved',
+            'data' => $order->load('items', 'customer:id,name,phone', 'user:id,name'),
+        ]);
+    }
+
+    /**
+     * Refund an order: restore stock, reverse any customer credit, mark refunded.
+     */
+    public function refund(Request $request, PosOrder $order)
+    {
+        if ($order->status === 'refunded') {
+            return response()->json([
+                'success' => false,
+                'message' => 'This order has already been refunded.',
+            ], 422);
+        }
+
+        try {
+            DB::transaction(function () use ($request, $order) {
+                $order->load('items');
+                $reason = $request->input('reason', 'Refund '.$order->order_number);
+
+                foreach ($order->items as $item) {
+                    $product = Product::find($item->product_id);
+                    if ($product) {
+                        $product->adjustStock((int) $item->quantity, 'refund', $reason, $request->user()->id, $order->branch_id);
+                    }
+                }
+
+                if ($order->customer_id && (float) $order->credit_amount > 0) {
+                    $customer = Customer::find($order->customer_id);
+                    if ($customer) {
+                        $ref = 'REF-'.$order->order_number;
+                        $customer->receivePayment(
+                            (float) $order->credit_amount,
+                            $ref,
+                            'Refund reversal '.$order->order_number,
+                            $request->user()->id
+                        );
+                    }
+                }
+
+                // Reverse this sale's loyalty points: claw back what was earned
+                // (never below zero) and return what was redeemed.
+                if ($order->customer_id) {
+                    $customer = Customer::find($order->customer_id);
+                    if ($customer) {
+                        $customer->reverseLoyaltyForReference($order->order_number, $request->user()->id);
+                    }
+                }
+
+                // A split/multi-method sale recorded tender lines (Payment rows);
+                // reverse each to its own account and mark them refunded. A
+                // single-method sale (no tenders) uses the legacy reversal.
+                if ($order->payments()->where('status', 'paid')->exists()) {
+                    $this->reverseSplitSaleLedger($order, $request->user());
+                    $order->payments()->where('status', 'paid')->update(['status' => 'refunded']);
+                } else {
+                    $this->reverseSaleLedger(
+                        $order,
+                        $order->payment_method,
+                        (float) $order->total,
+                        (float) $order->paid_amount,
+                        (float) $order->credit_amount,
+                        $request->user()
+                    );
+                }
+
+                $order->update(['status' => 'refunded']);
+            });
+        } catch (\Throwable $e) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Could not refund this order: '.$e->getMessage(),
+            ], 500);
+        }
+
+        \App\Events\RefundProcessed::dispatch($order, $request->user());
+        app(AuditService::class)->log('order.refunded', $request->user()->id, ['order_number' => $order->order_number, 'total' => $order->total], 'Order refunded', PosOrder::class, $order->id);
+
+        return response()->json([
+            'success' => true,
+            'message' => "Order {$order->order_number} refunded. Stock restored.",
+            'data' => $order->fresh('items', 'customer:id,name'),
+        ]);
+    }
+
+    /**
+     * Ring up a sale: validate stock, decrement it, and store the order.
+     *
+     * An optional `client_ref` (a UUID generated by the offline POS) makes the
+     * write idempotent: re-sending the same ref returns the existing order
+     * instead of creating a duplicate transaction (offline sync retries).
+     */
+    public function store(StoreOrderRequest $request)
+    {
+        $clientRef = $request->input('client_ref');
+        if ($clientRef) {
+            $existing = PosOrder::where('client_ref', $clientRef)->first();
+            if ($existing) {
+                return response()->json([
+                    'success' => true,
+                    'message' => "Order {$existing->order_number} already recorded",
+                    'data' => $existing->load('items'),
+                ], 200);
+            }
+        }
+
+        try {
+            // Invoice numbers are allocated from a row-locked sequence (see
+            // InvoiceNumberService) so concurrent sales never collide, and the
+            // whole sale is wrapped in a bounded retry as a safety net.
+            $order = app(\App\Services\InvoiceNumberService::class)->withRetry(
+                function (string $orderNumber) use ($request, $clientRef) {
+                    return $this->createSale($request, $clientRef, $orderNumber);
+                }
+            );
+        } catch (ValidationException $e) {
+            return response()->json([
+                'success' => false,
+                'message' => $e->getMessage(),
+                'errors' => $e->errors(),
+            ], 422);
+        }
+
+        // Real business event -> in-app notifications (post-commit).
+        \App\Events\SaleCompleted::dispatch($order, $request->user());
+        app(AuditService::class)->log('order.created', $request->user()->id, ['order_number' => $order->order_number, 'total' => $order->total, 'method' => $order->payment_method], 'Sale completed', PosOrder::class, $order->id);
+
+        return response()->json([
+            'success' => true,
+            'message' => "Order {$order->order_number} completed successfully",
+            'data' => $order->load('items'),
+        ], 201);
+    }
+
+    /**
+     * The transactional body of a sale. Extracted so InvoiceNumberService can
+     * retry the whole unit of work with a fresh invoice number on collision.
+     */
+    private function createSale(StoreOrderRequest $request, ?string $clientRef, string $orderNumber): PosOrder
+    {
+        return DB::transaction(function () use ($request, $clientRef, $orderNumber) {
+                $lines = collect($request->validated('items'));
+                $branchId = $request->user()->branch_id;
+                // Resolve the customer early so price-level (Retail/Wholesale/
+                // Dealer) billing can pick the right price per line.
+                $customerId = $request->input('customer_id');
+                $customer = $customerId ? Customer::find($customerId) : null;
+                $products = Product::whereIn('id', $lines->pluck('product_id'))
+                    ->with('productUnits')
+                    ->lockForUpdate()
+                    ->get()
+                    ->keyBy('id');
+
+                // Any variants referenced by the lines (locked so a concurrent
+                // sale cannot oversell a variant).
+                $variants = ProductVariant::whereIn('id', $lines->pluck('variant_id')->filter())
+                    ->lockForUpdate()
+                    ->get()
+                    ->keyBy('id');
+
+                // In-stock batches per product (FIFO: oldest expiry first), so a
+                // sale of a batch-tracked product decrements the right lots.
+                // EXPIRED batches are excluded: an expired batch can never be
+                // sold, and a batch-tracked line that cannot be fulfilled from
+                // non-expired stock is refused (see the deduction loop below).
+                $batches = ProductBatch::whereIn('product_id', $lines->pluck('product_id'))
+                    ->where('quantity', '>', 0)
+                    ->where(fn ($q) => $q
+                        ->whereNull('expiry_date')
+                        ->orWhere('expiry_date', '>=', now()->startOfDay()))
+                    ->orderByRaw('expiry_date is null, expiry_date asc')
+                    ->orderBy('id')
+                    ->get()
+                    ->groupBy('product_id');
+
+                // Effective unit price for a line is resolved by linePricing()
+                // (variant override, weighable price-per-kg, or per-unit price).
+
+                foreach ($lines as $line) {
+                    $product = $products->get($line['product_id']);
+                    if (! $product || ! $product->is_active) {
+                        throw ValidationException::withMessages([
+                            'items' => 'A selected product is no longer available.',
+                        ]);
+                    }
+                    // Ownership: a sale can only include the active business's
+                    // products. Blocks a cross-business product in the cart.
+                    // Untagged (legacy) products are treated as belonging.
+                    if (! $this->belongsToActiveBusiness($product->business_type)) {
+                        throw ValidationException::withMessages([
+                            'items' => "Product \"{$product->name}\" belongs to another business type.",
+                        ]);
+                    }
+                    if (! empty($line['variant_id'])) {
+                        $variant = $variants->get($line['variant_id']);
+                        if (! $variant || (int) $variant->product_id !== (int) $product->id || ! $variant->is_active) {
+                            throw ValidationException::withMessages([
+                                'items' => "Variant for \"{$product->name}\" is no longer available.",
+                            ]);
+                        }
+                        if ((int) $variant->stock_quantity < $line['quantity']) {
+                            throw ValidationException::withMessages([
+                                'items' => "Insufficient stock for variant \"{$variant->name}\" (only {$variant->stock_quantity} left).",
+                            ]);
+                        }
+                    }
+                    $available = $product->availableAt($branchId);
+                    if ($available < $this->linePricing($line, $product, $variants, $customer)['quantity']) {
+                        throw ValidationException::withMessages([
+                            'items' => "Insufficient stock for \"{$product->name}\" (only {$available} left).",
+                        ]);
+                    }
+                }
+
+                // Resolve each line's menu modifiers (restaurant add-ons) and
+                // add their extra prices to the subtotal. Validation ensures a
+                // chosen option belongs to a group attached to the product and
+                // that required-group / selection caps are respected.
+                $lineModifiers = [];
+                $subtotal = 0;
+                foreach ($lines as $idx => $line) {
+                    $product = $products->get($line['product_id']);
+                    $resolved = $this->resolveLineModifiers($line, $product);
+                    $lineModifiers[$idx] = $resolved;
+                    $subtotal += $this->linePricing($line, $product, $variants, $customer)['line_total']
+                        + collect($resolved)->sum('extra_price');
+                }
+                $subtotal = round($subtotal, 2);
+
+                // Optional line-level discount off the subtotal (default 0 = unchanged).
+                $discount = round((float) $request->input('discount', 0), 2);
+                if ($discount > $subtotal) {
+                    throw ValidationException::withMessages([
+                        'discount' => 'Discount cannot exceed the subtotal.',
+                    ]);
+                }
+
+                $customerId = $request->input('customer_id');
+
+                // Loyalty points redeemed at checkout: 1 point = 1 currency unit
+                // discount, applied IN ADDITION to the manual discount. Requires a
+                // customer with a sufficient balance; validated here (inside the
+                // transaction) and deducted later with an auditable ledger row.
+                $redeemPoints = (int) $request->input('redeem_points', 0);
+                $loyaltyDiscount = 0.0;
+                $redeemCustomer = null;
+                if ($redeemPoints > 0) {
+                    if (! $customerId) {
+                        throw ValidationException::withMessages([
+                            'redeem_points' => 'A customer is required to redeem loyalty points.',
+                        ]);
+                    }
+                    $redeemCustomer = Customer::find($customerId);
+                    if (! $redeemCustomer) {
+                        throw ValidationException::withMessages([
+                            'redeem_points' => 'The selected customer no longer exists.',
+                        ]);
+                    }
+                    if ((int) $redeemCustomer->loyalty_points < $redeemPoints) {
+                        throw ValidationException::withMessages([
+                            'redeem_points' => 'The customer has only '.$redeemCustomer->loyalty_points.' points.',
+                        ]);
+                    }
+                    $loyaltyDiscount = round((float) $redeemPoints * (float) Setting::value('loyalty_redeem_rate', 1), 2);
+                    if ($discount + $loyaltyDiscount > $subtotal) {
+                        throw ValidationException::withMessages([
+                            'redeem_points' => 'Discount plus redeemed points cannot exceed the subtotal.',
+                        ]);
+                    }
+                }
+
+                // Auto-apply the best in-force seasonal promotion per qualifying
+                // line (Retail). Data-driven: only promotions for the product's
+                // own business type fire, so other verticals are never affected.
+                $promotionDiscount = 0.0;
+                $promotionId = null;
+                foreach ($lines as $line) {
+                    $product = $products->get($line['product_id']);
+                    [$pDisc, $pId] = RetailController::linePromotion($product, $this->linePricing($line, $product, $variants)['line_total']);
+                    if ($pDisc > 0) {
+                        $promotionDiscount += $pDisc;
+                        $promotionId ??= $pId;
+                    }
+                }
+                $promotionDiscount = round($promotionDiscount, 2);
+
+                $taxable = round($subtotal - $discount - $loyaltyDiscount - $promotionDiscount, 2);
+                $taxRate = Setting::taxRate();
+                $tax = round($taxable * $taxRate, 2);
+
+                // Restaurant: a configurable service charge (%) on the taxable
+                // amount plus an optional flat delivery charge are added on top
+                // of tax. Both default to 0 so non-restaurant sales are unchanged.
+                $serviceChargeRate = min(max((float) $request->input('service_charge_rate', 0), 0), 100);
+                $serviceCharge = round($taxable * $serviceChargeRate / 100, 2);
+                $deliveryCharge = round((float) $request->input('delivery_charge', 0), 2);
+
+                // Restaurant: deals/combos sold on the order. Each deal must be
+                // active and within its validity window; its bundled price is
+                // charged on top of the items.
+                $dealCharge = 0.0;
+                $resolvedDeals = [];
+                $dealLines = $request->input('deals');
+                if (! empty($dealLines) && is_array($dealLines)) {
+                    $deals = \App\Models\Deal::whereIn('id', collect($dealLines)->pluck('deal_id'))->get()->keyBy('id');
+                    foreach ($dealLines as $d) {
+                        $deal = $deals->get($d['deal_id']);
+                        if (! $deal || ! $deal->isCurrentlyValid()) {
+                            throw ValidationException::withMessages([
+                                'deals' => 'A selected deal is no longer available.',
+                            ]);
+                        }
+                        $qty = (float) ($d['quantity'] ?? 1);
+                        $dealCharge += round((float) $deal->price * $qty, 2);
+                        $resolvedDeals[] = ['deal' => $deal, 'qty' => $qty];
+                    }
+                }
+                $dealCharge = round($dealCharge, 2);
+
+                $total = round($taxable + $tax + $serviceCharge + $deliveryCharge + $dealCharge, 2);
+
+                $method = $request->input('payment_method', 'card');
+
+                $paidAmount = $total;
+                $creditAmount = 0;
+
+                // `room` = a hotel guest's restaurant order charged to their folio.
+                // Like credit, no till cash is collected; the hotel collects the
+                // amount at folio settlement. No customer is required — the room
+                // (via the reservation) is the payer, linked later by the
+                // hotel-folio charge-to-room endpoint.
+                if (in_array($method, ['credit', 'room'], true)) {
+                    $paidAmount = 0;
+                    $creditAmount = $total;
+                } elseif ($method === 'partial') {
+                    $paidAmount = (float) $request->input('paid_amount', 0);
+                    $creditAmount = round($total - $paidAmount, 2);
+                    if ($paidAmount <= 0 || $paidAmount >= $total) {
+                        throw ValidationException::withMessages([
+                            'paid_amount' => 'Partial payment must be greater than 0 and less than the total.',
+                        ]);
+                    }
+                }
+
+                if ($creditAmount > 0 && ! $customerId && $method !== 'room') {
+                    throw ValidationException::withMessages([
+                        'customer_id' => 'A customer is required for credit or partial payment.',
+                    ]);
+                }
+
+                $register = CashRegister::where('user_id', $request->user()->id)
+                    ->where('status', 'open')
+                    ->latest('id')
+                    ->first();
+
+                // Snapshot the display currency + the exchange rate in force at
+                // the moment of sale so the receipt/report can reproduce what the
+                // cashier saw. When the display currency has no configured rate it
+                // is rendered as the base currency (formatMoney fallback), so the
+                // snapshot records the base at 1:1 — the stored amount is genuinely
+                // base and must never be mislabelled as a foreign currency.
+                $snapCurrency = CurrencyService::code();
+                $snapRate = CurrencyService::rate($snapCurrency);
+                if ($snapRate === null) {
+                    $snapCurrency = CurrencyService::baseCurrency();
+                    $snapRate = 1.0;
+                }
+
+                $orderType = $request->input('order_type', 'dine_in');
+                if ($orderType === 'delivery' && empty($request->input('delivery_address'))) {
+                    throw ValidationException::withMessages([
+                        'delivery_address' => 'A delivery address is required for delivery orders.',
+                    ]);
+                }
+
+                $order = PosOrder::create([
+                    'order_number' => $orderNumber,
+                    'client_ref' => $clientRef,
+                    'user_id' => $request->user()->id,
+                    'customer_id' => $customerId,
+                    'cash_register_id' => $register?->id,
+                    'branch_id' => $request->user()->branch_id,
+                    'subtotal' => $subtotal,
+                    'tax' => $tax,
+                    'discount_amount' => $discount,
+                    'promotion_discount' => $promotionDiscount,
+                    'promotion_id' => $promotionId,
+                    'loyalty_points_used' => $redeemPoints,
+                    'loyalty_discount' => $loyaltyDiscount,
+                    'total' => $total,
+                    'paid_amount' => $paidAmount,
+                    'credit_amount' => $creditAmount,
+                    'payment_method' => $method,
+                    'currency' => $snapCurrency,
+                    'exchange_rate' => $snapRate,
+                    'status' => 'paid',
+                    // Restaurant vertical
+                    'order_type' => $orderType,
+                    'restaurant_table_id' => $request->input('restaurant_table_id'),
+                    'waiter_id' => $request->input('waiter_id'),
+                    'guests_count' => $request->input('guests_count'),
+                    'service_charge' => $serviceCharge,
+                    'service_charge_rate' => $serviceChargeRate,
+                    'delivery_charge' => $deliveryCharge,
+                    'deal_charge' => $dealCharge,
+                    'delivery_address' => $request->input('delivery_address'),
+                    'delivery_phone' => $request->input('delivery_phone'),
+                    'delivery_customer_name' => $request->input('delivery_customer_name'),
+                    'delivery_source' => $request->input('delivery_source'),
+                    'delivery_note' => $request->input('delivery_note'),
+                ]);
+
+                // Loyalty: deduct redeemed points (ledger row) and accrue points
+                // on the charged total. Both inside the sale transaction.
+                if ($redeemPoints > 0 && $redeemCustomer) {
+                    $redeemCustomer->redeemLoyalty(
+                        $redeemPoints,
+                        $order->order_number,
+                        'Redeemed on '.$order->order_number,
+                        $request->user()->id
+                    );
+                }
+                if ($customerId && $total > 0) {
+                    $customer = Customer::find($customerId);
+                    if ($customer) {
+                        $customer->accrueLoyalty(
+                            (float) $total,
+                            $order->order_number,
+                            'Sale '.$order->order_number,
+                            $request->user()->id
+                        );
+                    }
+                }
+
+                // Pharmacy: the batch each sold line drew from, captured during the
+                // stock loop so the controlled-drug register can name the exact lot.
+                $batchByItem = [];
+
+                foreach ($lines as $idx => $line) {
+                    $product = $products->get($line['product_id']);
+                    // Resolve the effective unit price + base-unit quantity. For a
+                    // weighable/loose line the base is kg; for a multi-unit line the
+                    // base is the product's BASE unit (quantity × conversion).
+                    // line_total always equals unit_price × quantity (base units).
+                    $pricing = $this->linePricing($line, $product, $variants, $customer);
+                    $baseQty = $pricing['quantity'];
+                    $item = PosOrderItem::create([
+                        'pos_order_id' => $order->id,
+                        'product_id' => $product->id,
+                        'variant_id' => ! empty($line['variant_id']) ? (int) $line['variant_id'] : null,
+                        'product_name' => $product->name,
+                        'unit_price' => $pricing['unit_price'],
+                        'quantity' => $baseQty,
+                        'line_total' => $pricing['line_total'],
+                        'weight_kg' => $pricing['weight_kg'],
+                        'product_unit_id' => $pricing['product_unit_id'],
+                        'unit_quantity' => $pricing['unit_quantity'],
+                    ]);
+
+                    // Restaurant: record the add-ons chosen on this line (snapshot
+                    // of group/option name + extra price so history stays correct).
+                    foreach ($lineModifiers[$idx] ?? [] as $mod) {
+                        PosOrderItemModifier::create([
+                            'pos_order_item_id' => $item->id,
+                            'modifier_group_id' => $mod['group_id'],
+                            'modifier_option_id' => $mod['option_id'],
+                            'group_name' => $mod['group_name'],
+                            'option_name' => $mod['option_name'],
+                            'extra_price' => $mod['extra_price'],
+                            'quantity' => $mod['quantity'],
+                        ]);
+                    }
+                    // A variant sale decrements the variant's own stock AND the
+                    // product's aggregate pool (which stays the sum of its
+                    // variants + any non-variant stock).
+                    if (! empty($line['variant_id'])) {
+                        $variant = $variants->get($line['variant_id']);
+                        $variant->stock_quantity = max(0, (int) $variant->stock_quantity - (int) $line['quantity']);
+                        $variant->save();
+                    }
+                    $product->adjustStock(-$baseQty, 'sale', 'Sale '.$order->order_number, $request->user()->id, $branchId);
+
+                    // Batch-tracked products: decrement lots FIFO (oldest expiry first).
+                    // Only NON-EXPIRED batches are in the pool, so if the required
+                    // quantity cannot be met from them the sale is refused — an
+                    // expired batch is never sold (the transaction rolls back,
+                    // including the aggregate stock decrement above).
+                    $batchUsed = null;
+                    if (isset($batches[$product->id])) {
+                        $remaining = (int) $baseQty;
+                        foreach ($batches[$product->id] as $batch) {
+                            if ($remaining <= 0) {
+                                break;
+                            }
+                            $take = min($remaining, (int) $batch->quantity);
+                            if ($take > 0) {
+                                $batch->quantity = max(0, (int) $batch->quantity - $take);
+                                $batch->save();
+                                $batchUsed ??= $batch->id;
+                                $remaining -= $take;
+                            }
+                        }
+                        if ($remaining > 0) {
+                            throw ValidationException::withMessages([
+                                'items' => "Insufficient NON-EXPIRED stock for \"{$product->name}\" — {$remaining} unit(s) are in an expired batch and cannot be sold.",
+                            ]);
+                        }
+                    }
+                    // Remember the batch this line drew from (for the controlled
+                    // drug register) so the audit trail names the exact lot.
+                    $batchByItem[$item->id] = $batchUsed;
+
+                    // Serial-tracked products: mark the named serials as sold.
+                    if (! empty($line['serial_numbers'])) {
+                        foreach ($line['serial_numbers'] as $sn) {
+                            $serial = ProductSerial::where('serial_number', (string) $sn)
+                                ->where('product_id', $product->id)
+                                ->where('status', ProductSerial::IN_STOCK)
+                                ->first();
+                            if ($serial) {
+                                $serial->update(['status' => ProductSerial::SOLD, 'pos_order_item_id' => $item->id]);
+                            }
+                        }
+                    }
+                }
+
+                // ---- Pharmacy: controlled-drug register + prescription link ----
+                // If the sale includes a controlled/narcotic medicine, the patient
+                // + prescriber identity MUST be captured and each controlled line is
+                // written to the register (a printable audit trail). The whole sale
+                // aborts (rolls back) when the identity is missing.
+                $controlledLines = $order->items()->whereHas('product', fn ($q) => $q->where('is_controlled', true))->get();
+                if ($controlledLines->isNotEmpty()) {
+                    $patientName = trim((string) $request->input('patient_name', ''));
+                    $doctorName = trim((string) $request->input('doctor_name', ''));
+                    if ($patientName === '') {
+                        throw ValidationException::withMessages([
+                            'patient_name' => 'The patient name is required for a controlled / narcotic drug.',
+                        ]);
+                    }
+                    if ($doctorName === '') {
+                        throw ValidationException::withMessages([
+                            'doctor_name' => 'The prescribing doctor name is required for a controlled / narcotic drug.',
+                        ]);
+                    }
+
+                    foreach ($controlledLines as $cline) {
+                        \App\Models\ControlledDrugEntry::create([
+                            'pos_order_id' => $order->id,
+                            'product_id' => $cline->product_id,
+                            'product_batch_id' => $batchByItem[$cline->id] ?? null,
+                            'prescription_id' => $request->input('prescription_id') ?: null,
+                            'patient_name' => $patientName,
+                            'patient_phone' => $request->input('patient_phone') ?: null,
+                            'patient_age' => $request->input('patient_age') ? (int) $request->input('patient_age') : null,
+                            'doctor_name' => $doctorName,
+                            'quantity' => (float) $cline->quantity,
+                            'unit_price' => (float) $cline->unit_price,
+                            'line_total' => (float) $cline->line_total,
+                            'dispensed_at' => now(),
+                            'created_by' => $request->user()->id,
+                        ]);
+                    }
+                }
+
+                // Link the dispensed prescription to this sale so the history is
+                // searchable and the dispensed quantities are auditable. (A
+                // prescription is inherently scoped to the active business — its
+                // items were validated against it at creation.)
+                if ($prescriptionId = $request->input('prescription_id')) {
+                    $prescription = \App\Models\Prescription::find($prescriptionId);
+                    if ($prescription) {
+                        $prescription->update(['pos_order_id' => $order->id, 'status' => 'dispensed']);
+                    }
+                }
+
+                // Restaurant: record the deals sold on this order, seat the
+                // party at its table, apply recipe food costs (deducting the
+                // ingredients) and print the Kitchen Order Ticket. All inside
+                // the sale transaction so a failure rolls the whole sale back.
+                foreach ($resolvedDeals as $rd) {
+                    PosOrderDeal::create([
+                        'pos_order_id' => $order->id,
+                        'deal_id' => $rd['deal']->id,
+                        'name' => $rd['deal']->name,
+                        'price' => $rd['deal']->price,
+                        'quantity' => $rd['qty'],
+                    ]);
+                }
+
+                $isRestaurant = Setting::activeBusinessType() === \App\Support\BusinessType::RESTAURANT;
+                if ($isRestaurant) {
+                    $restaurant = app(RestaurantService::class);
+
+                    if ($request->input('restaurant_table_id')) {
+                        $table = RestaurantTable::find($request->input('restaurant_table_id'));
+                        if ($table) {
+                            $restaurant->seatOrderAtTable($order, $table);
+                        }
+                    }
+
+                    $restaurant->applyRecipeCostsAndDeduct($order, $request->user()->id, $branchId);
+
+                    // A KOT is printed for every restaurant order so the kitchen
+                    // can prepare (dine-in, takeaway and delivery alike).
+                    $stationId = $request->input('kitchen_station_id');
+                    $restaurant->generateKot($order, $stationId ? (int) $stationId : null, $request->user()->id);
+                }
+
+                // Split / multi-method tender (optional). When supplied, the
+                // tender lines become authoritative: they update the order's
+                // paid/credit allocation and dominant method, and the customer
+                // charge + ledger below use those recomputed values.
+                $paymentLines = $request->input('payments');
+                $split = is_array($paymentLines) && count($paymentLines) > 0;
+
+                if ($split) {
+                    app(PaymentService::class)->recordForOrder($order, $paymentLines, $register?->id, $request->user()->id);
+                    $paidAmount = (float) $order->paid_amount;
+                    $creditAmount = (float) $order->credit_amount;
+                    $method = $order->payment_method;
+                }
+
+                if ($creditAmount > 0 && $customerId) {
+                    $customer = Customer::find($customerId);
+                    $customer->charge($creditAmount, $order->order_number, 'Credit sale '.$order->order_number, $request->user()->id);
+                }
+
+                if ($split) {
+                    $this->postSplitSaleToLedger($order, $request->user());
+                } else {
+                    $this->postSaleToLedger($order, $method, $total, $paidAmount, $creditAmount, $request->user());
+                }
+
+                return $order;
+            });
+    }
+
+    /**
+     * Real business event -> in-app notifications (post-commit).
+        \App\Events\SaleCompleted::dispatch($order, $request->user());
+        app(AuditService::class)->log('order.created', $request->user()->id, ['order_number' => $order->order_number, 'total' => $order->total, 'method' => $order->payment_method], 'Sale completed', PosOrder::class, $order->id);
+
+        return response()->json([
+            'success' => true,
+            'message' => "Order {$order->order_number} completed successfully",
+            'data' => $order->load('items'),
+        ], 201);
+    }
+
+    /**
+     * Validate and resolve the menu modifiers chosen on a sale line.
+     *
+     * Each selected option must belong to a modifier group attached to the
+     * product, and the group's selection rules (required, min/max) must hold.
+     * Returns the resolved modifier snapshots (with extra price × quantity)
+     * that are stored on the order line.
+     *
+     * @return array<int, array{group_id:int,option_id:int,group_name:string,option_name:string,extra_price:float,quantity:float}>
+     */
+    private function resolveLineModifiers(array $line, Product $product): array
+    {
+        $product->loadMissing('modifierGroups.options');
+
+        // No groups attached to the product -> nothing to validate.
+        if ($product->modifierGroups->isEmpty()) {
+            return [];
+        }
+
+        $selected = $line['modifiers'] ?? [];
+        $optionIds = collect($selected)->pluck('option_id')->filter()->unique();
+        $options = $optionIds->isNotEmpty()
+            ? ModifierOption::with('group')->whereIn('id', $optionIds)->get()->keyBy('id')
+            : collect();
+
+        $resolved = [];
+        $groupCounts = [];
+
+        foreach ($selected as $sel) {
+            $option = $options->get($sel['option_id'] ?? null);
+            if (! $option || ! $option->is_active || ! $option->group || ! $option->group->is_active) {
+                throw ValidationException::withMessages([
+                    'items' => 'A selected modifier is no longer available.',
+                ]);
+            }
+            if (! $product->modifierGroups->contains('id', $option->modifier_group_id)) {
+                throw ValidationException::withMessages([
+                    'items' => "Modifier \"{$option->name}\" is not available for \"{$product->name}\".",
+                ]);
+            }
+
+            $qty = (float) ($sel['quantity'] ?? 1);
+            $groupCounts[$option->modifier_group_id] = ($groupCounts[$option->modifier_group_id] ?? 0) + 1;
+            $resolved[] = [
+                'group_id' => $option->modifier_group_id,
+                'option_id' => $option->id,
+                'group_name' => $option->group->name,
+                'option_name' => $option->name,
+                'extra_price' => round((float) $option->extra_price * $qty, 2),
+                'quantity' => $qty,
+            ];
+        }
+
+        foreach ($product->modifierGroups as $group) {
+            $count = $groupCounts[$group->id] ?? 0;
+            $min = $group->is_required ? max(1, (int) $group->min_selections) : (int) $group->min_selections;
+            if ($count < $min) {
+                throw ValidationException::withMessages([
+                    'items' => "Select at least one option for \"{$group->name}\".",
+                ]);
+            }
+            if ($group->max_selections !== null && $count > (int) $group->max_selections) {
+                throw ValidationException::withMessages([
+                    'items' => "Select at most {$group->max_selections} option(s) for \"{$group->name}\".",
+                ]);
+            }
+        }
+
+        return $resolved;
+    }
+
+    /**
+     * Resolve the effective unit price and base-unit quantity for a sale line.
+     *
+     * Three line shapes are supported (all optional, so existing callers are
+     * unaffected):
+     *   - `weight` (kg)  → a loose/weighable sale. Base = kg; unit_price is the
+     *     product's selling_price interpreted as PRICE PER KG; line_total =
+     *     price_per_kg × weight.
+     *   - `product_unit_id` → a multi-unit sale. The chosen ProductUnit's price
+     *     (or base price × conversion) is used; base quantity = quantity ×
+     *     conversion_factor; line_total = unit_price × quantity.
+     *   - neither → the existing behaviour: variant price override or the
+     *     product's selling_price, base = quantity.
+     *
+     * The invariant line_total === unit_price × quantity (base units) always
+     * holds, so existing stock/report math stays valid.
+     *
+     * @return array{unit_price:float,quantity:float,line_total:float,weight_kg:?float,product_unit_id:?int,unit_quantity:?float}
+     */
+    private function linePricing(array $line, Product $product, $variants = null, ?Customer $customer = null): array
+    {
+        // The base price is the customer's price level (Retail/Wholesale/Dealer)
+        // when one is billed, otherwise the product's selling price.
+        $basePrice = $customer ? $customer->priceFor($product) : (float) $product->selling_price;
+
+        // 1. Loose / weighable sale — weight takes priority.
+        if (! empty($line['weight']) && (float) $line['weight'] > 0) {
+            $weight = (float) $line['weight'];
+            $pricePerKg = $basePrice;
+
+            return [
+                'unit_price' => $pricePerKg,
+                'quantity' => $weight,
+                'line_total' => round($pricePerKg * $weight, 2),
+                'weight_kg' => $weight,
+                'product_unit_id' => null,
+                'unit_quantity' => null,
+            ];
+        }
+
+        // 2. Multi-unit sale — a chosen ProductUnit on the product.
+        if (! empty($line['product_unit_id'])) {
+            $pu = $product->productUnits->firstWhere('id', (int) $line['product_unit_id']);
+            if ($pu) {
+                $qty = (float) ($line['quantity'] ?? 1);
+                $conversion = (float) $pu->conversion_factor;
+                $unitPrice = $pu->price !== null && $pu->price !== ''
+                    ? (float) $pu->price
+                    : $basePrice * $conversion;
+                $perBase = $conversion > 0 ? $unitPrice / $conversion : $unitPrice;
+
+                return [
+                    'unit_price' => $perBase,
+                    'quantity' => round($qty * $conversion, 3),
+                    'line_total' => round($unitPrice * $qty, 2),
+                    'weight_kg' => null,
+                    'product_unit_id' => $pu->id,
+                    'unit_quantity' => $qty,
+                ];
+            }
+        }
+
+        // 3. Plain / variant line — existing behaviour (variant override wins).
+        $unitPrice = $basePrice;
+        if (! empty($line['variant_id']) && $variants) {
+            $variant = $variants->get($line['variant_id']);
+            if ($variant && $variant->price !== null) {
+                $unitPrice = (float) $variant->price;
+            }
+        }
+        $qty = (float) ($line['quantity'] ?? 1);
+
+        return [
+            'unit_price' => $unitPrice,
+            'quantity' => $qty,
+            'line_total' => round($unitPrice * $qty, 2),
+            'weight_kg' => null,
+            'product_unit_id' => null,
+            'unit_quantity' => null,
+        ];
+    }
+
+    /**
+     * A record belongs to the active business when it is untagged (legacy) or
+     * explicitly tagged with the active type. Mirrors GuardsBusinessType.
+     */
+    private function belongsToActiveBusiness(?string $businessType): bool
+    {
+        return $businessType === null || $businessType === Setting::activeBusinessType();
+    }
+
+    /**
+     * Post a sale to the double-entry ledger (balanced debits/credits).
+     */
+    private function postSaleToLedger($order, string $method, float $total, float $paidAmount, float $creditAmount, $user): void
+    {
+        $date = now()->toDateString();
+        $desc = 'Sale '.$order->order_number;
+
+        if ($method === 'cash') {
+            AccountService::post('CASH', 'debit', $total, $date, $desc, $order->order_number, $user->id);
+        } elseif (in_array($method, ['card', 'mobile'], true)) {
+            AccountService::post('BANK', 'debit', $total, $date, $desc, $order->order_number, $user->id);
+        } else {
+            if ($paidAmount > 0) {
+                AccountService::post('CASH', 'debit', $paidAmount, $date, $desc, $order->order_number, $user->id);
+            }
+            if ($creditAmount > 0) {
+                AccountService::post('AR', 'debit', $creditAmount, $date, $desc, $order->order_number, $user->id);
+            }
+        }
+
+        AccountService::post('SALES', 'credit', $total, $date, $desc, $order->order_number, $user->id);
+    }
+
+    /**
+     * Post a split-tender sale to the ledger: one debit per method bucket (cash
+     * → CASH, card/mobile/transfer → BANK, credit → AR) and a single SALES
+     * credit. Keeps the double-entry balanced for multi-method sales.
+     */
+    private function postSplitSaleToLedger($order, $user): void
+    {
+        $date = now()->toDateString();
+        $desc = 'Sale '.$order->order_number;
+
+        foreach ($order->payments()->with('paymentMethod')->get() as $payment) {
+            if ($payment->status !== 'paid') {
+                continue;
+            }
+            $net = round((float) $payment->amount - (float) $payment->change_amount, 2);
+            if ($net <= 0) {
+                continue;
+            }
+            $method = $payment->paymentMethod;
+            $account = $method?->is_cash ? 'CASH' : ($method?->code === 'credit' ? 'AR' : 'BANK');
+            AccountService::post($account, 'debit', $net, $date, $desc, $order->order_number, $user->id);
+        }
+
+        AccountService::post('SALES', 'credit', (float) $order->total, $date, $desc, $order->order_number, $user->id);
+    }
+
+    /**
+     * Reverse a sale's ledger postings (used on refund).
+     */
+    private function reverseSaleLedger($order, string $method, float $total, float $paidAmount, float $creditAmount, $user): void
+    {
+        $date = now()->toDateString();
+        $desc = 'Refund '.$order->order_number;
+        $ref = 'REV-'.$order->order_number;
+
+        if ($method === 'cash') {
+            AccountService::post('CASH', 'credit', $total, $date, $desc, $ref, $user->id);
+        } elseif (in_array($method, ['card', 'mobile'], true)) {
+            AccountService::post('BANK', 'credit', $total, $date, $desc, $ref, $user->id);
+        } else {
+            if ($paidAmount > 0) {
+                AccountService::post('CASH', 'credit', $paidAmount, $date, $desc, $ref, $user->id);
+            }
+            if ($creditAmount > 0) {
+                AccountService::post('AR', 'credit', $creditAmount, $date, $desc, $ref, $user->id);
+            }
+        }
+
+        AccountService::post('SALES', 'debit', $total, $date, $desc, $ref, $user->id);
+    }
+
+    /**
+     * Reverse a split/multi-method sale's ledger postings (used on refund): one
+     * credit per method bucket (cash → CASH, card/mobile/transfer → BANK,
+     * credit → AR) and a single SALES debit. Mirrors postSplitSaleToLedger so a
+     * split-tender refund is balanced and attributed to the same accounts the
+     * sale used — never lumped onto the dominant method.
+     */
+    private function reverseSplitSaleLedger($order, $user): void
+    {
+        $date = now()->toDateString();
+        $desc = 'Refund '.$order->order_number;
+        $ref = 'REV-'.$order->order_number;
+
+        foreach ($order->payments()->with('paymentMethod')->get() as $payment) {
+            if ($payment->status !== 'paid') {
+                continue;
+            }
+            $net = round((float) $payment->amount - (float) $payment->change_amount, 2);
+            if ($net <= 0) {
+                continue;
+            }
+            $method = $payment->paymentMethod;
+            $account = $method?->is_cash ? 'CASH' : ($method?->code === 'credit' ? 'AR' : 'BANK');
+            AccountService::post($account, 'credit', $net, $date, $desc, $ref, $user->id);
+        }
+
+        AccountService::post('SALES', 'debit', (float) $order->total, $date, $desc, $ref, $user->id);
+    }
+}

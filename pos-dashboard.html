@@ -1,0 +1,502 @@
+<meta name="claude:viewport-fit-sides" content="cover">
+<title>POS Dashboard</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Sora:wght@500;600;700&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --bg:#F4F6F8; --surface:#FFFFFF; --surface-2:#EDF0F3;
+    --fg:#101828; --fg-muted:#667085; --border:#E4E7EC;
+    --accent:#0F766E; --accent-strong:#0B5F57; --accent-soft:#D6F2EE; --accent-contrast:#FFFFFF;
+    --good:#12805C; --warn:#B45309; --bad:#C0392B;
+    color-scheme:light;
+  }
+  @media (prefers-color-scheme: dark){
+    :root:not([data-theme="light"]){
+      --bg:#0C1118; --surface:#121826; --surface-2:#1B2333;
+      --fg:#E6EAF0; --fg-muted:#8B95A7; --border:#232D40;
+      --accent:#2DD4BF; --accent-strong:#4FE0CC; --accent-soft:#123B38; --accent-contrast:#06201D;
+      --good:#34D399; --warn:#FBBF24; --bad:#F87171;
+      color-scheme:dark;
+    }
+  }
+  :root[data-theme="dark"]{
+    --bg:#0C1118; --surface:#121826; --surface-2:#1B2333;
+    --fg:#E6EAF0; --fg-muted:#8B95A7; --border:#232D40;
+    --accent:#2DD4BF; --accent-strong:#4FE0CC; --accent-soft:#123B38; --accent-contrast:#06201D;
+    --good:#34D399; --warn:#FBBF24; --bad:#F87171;
+    color-scheme:dark;
+  }
+  body{ background:var(--bg); color:var(--fg); font-family:'Inter',ui-sans-serif,system-ui,-apple-system,sans-serif; }
+  body::before{ content:""; position:fixed; inset:0 0 auto; height:env(safe-area-inset-top,0px); z-index:30; background:var(--bg); }
+  ::selection{ background:var(--accent-soft); color:var(--accent-strong); }
+  :where(button,input):focus-visible{ outline:2px solid var(--accent); outline-offset:2px; border-radius:8px; }
+  *{ scrollbar-width:thin; scrollbar-color:var(--border) transparent; }
+  .scroll-none{ -ms-overflow-style:none; scrollbar-width:none; }
+  .scroll-none::-webkit-scrollbar{ display:none; }
+  ::-webkit-scrollbar{ width:8px; height:8px; }
+  ::-webkit-scrollbar-thumb{ background:var(--border); border-radius:999px; }
+  ::-webkit-scrollbar-track{ background:transparent; }
+  @media (prefers-reduced-motion: reduce){ *{ animation:none !important; transition:none !important; } }
+</style>
+
+<script src="https://cdn.tailwindcss.com/3.4.17"></script>
+<script>
+  tailwind.config = {
+    theme: {
+      extend: {
+        colors: {
+          bg:'var(--bg)', surface:'var(--surface)', surface2:'var(--surface-2)',
+          fg:'var(--fg)', muted:'var(--fg-muted)', edge:'var(--border)',
+          accent:'var(--accent)', 'accent-strong':'var(--accent-strong)',
+          'accent-soft':'var(--accent-soft)', 'accent-contrast':'var(--accent-contrast)',
+          good:'var(--good)', warn:'var(--warn)', bad:'var(--bad)',
+        },
+        fontFamily:{
+          sans:['Inter','ui-sans-serif','system-ui','sans-serif'],
+          display:['Sora','Inter','ui-sans-serif','system-ui','sans-serif'],
+        },
+      },
+    },
+  };
+</script>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/react/18.3.1/umd/react.production.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.3.1/umd/react-dom.production.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/babel-standalone/7.24.7/babel.min.js"></script>
+
+<div id="root"></div>
+
+<script type="text/babel" data-presets="react">
+const { useState, useEffect, useMemo } = React;
+
+const CATEGORIES = ['All','Coffee','Bakery','Sandwiches','Drinks','Desserts'];
+
+const TINT = {
+  Coffee:'from-amber-200/50 to-orange-100/20',
+  Bakery:'from-orange-200/50 to-yellow-100/20',
+  Sandwiches:'from-emerald-200/50 to-green-100/20',
+  Drinks:'from-sky-200/50 to-cyan-100/20',
+  Desserts:'from-rose-200/50 to-pink-100/20',
+};
+
+const PRODUCTS = [
+  {id:'espresso',  name:'Espresso',         category:'Coffee',    price:3.00, emoji:'☕'},
+  {id:'capp',      name:'Cappuccino',       category:'Coffee',    price:4.25, emoji:'☕'},
+  {id:'latte',     name:'Oat Latte',        category:'Coffee',    price:4.75, emoji:'🥛'},
+  {id:'coldbrew',  name:'Cold Brew',        category:'Coffee',    price:4.50, emoji:'🧊'},
+  {id:'croissant', name:'Butter Croissant', category:'Bakery',    price:3.25, emoji:'🥐'},
+  {id:'muffin',    name:'Blueberry Muffin', category:'Bakery',    price:3.75, emoji:'🧁'},
+  {id:'bagel',     name:'Everything Bagel', category:'Bakery',    price:3.50, emoji:'🥯'},
+  {id:'banana',    name:'Banana Bread',     category:'Bakery',    price:3.95, emoji:'🍌'},
+  {id:'turkey',    name:'Turkey Avocado',   category:'Sandwiches',price:9.25, emoji:'🥪'},
+  {id:'caprese',   name:'Caprese Ciabatta', category:'Sandwiches',price:8.50, emoji:'🍅'},
+  {id:'club',      name:'Club Sandwich',    category:'Sandwiches',price:10.75,emoji:'🥪'},
+  {id:'wrap',      name:'Veggie Wrap',      category:'Sandwiches',price:7.95, emoji:'🌯'},
+  {id:'oj',        name:'Fresh OJ',         category:'Drinks',    price:4.25, emoji:'🍊'},
+  {id:'lemon',     name:'Yuzu Lemonade',    category:'Drinks',    price:3.95, emoji:'🍋'},
+  {id:'spark',     name:'Sparkling Water',  category:'Drinks',    price:2.50, emoji:'🥤'},
+  {id:'matcha',    name:'Matcha Latte',     category:'Drinks',    price:5.00, emoji:'🍵'},
+  {id:'cake',      name:'NY Cheesecake',    category:'Desserts',  price:5.75, emoji:'🍰'},
+  {id:'brownie',   name:'Choc Brownie',     category:'Desserts',  price:4.25, emoji:'🍫'},
+  {id:'tiramisu',  name:'Tiramisu',         category:'Desserts',  price:6.25, emoji:'🍮'},
+  {id:'gelato',    name:'Gelato Cup',       category:'Desserts',  price:4.50, emoji:'🍨'},
+];
+
+const SEED_ORDERS = [
+  {id:1042, customer:'Maya Chen',    items:4, total:38.25, payment:'Card', status:'Paid',    time:'11:42'},
+  {id:1041, customer:'Devon Patel',  items:2, total:12.75, payment:'Cash', status:'Paid',    time:'11:37'},
+  {id:1040, customer:'Sofia Rossi',  items:6, total:54.60, payment:'Card', status:'Pending', time:'11:29'},
+  {id:1039, customer:"Liam O'Connor",items:1, total:4.25,  payment:'Card', status:'Refunded',time:'11:15'},
+  {id:1038, customer:'Priya Nair',   items:3, total:27.50, payment:'Cash', status:'Paid',    time:'11:02'},
+];
+
+const NAV = [
+  {id:'dashboard', label:'Dashboard', icon:'grid'},
+  {id:'products',  label:'Products',  icon:'bag'},
+  {id:'orders',    label:'Orders',    icon:'receipt', badge:12},
+  {id:'customers', label:'Customers', icon:'users'},
+  {id:'reports',   label:'Reports',   icon:'chart'},
+  {id:'settings',  label:'Settings',  icon:'settings'},
+];
+
+const I = {
+  grid:<><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></>,
+  bag:<><path d="M6 7h12l1.2 13H4.8L6 7z"/><path d="M9 7a3 3 0 0 1 6 0"/></>,
+  receipt:<><path d="M5 3h14v18l-2-1.5L15 21l-2-1.5L11 21l-2-1.5L7 21l-2-1.5V3z"/><path d="M9 8h6M9 12h6"/></>,
+  users:<><circle cx="9" cy="8" r="3"/><path d="M3 20c0-3 3-5 6-5s6 2 6 5"/><path d="M16 6a3 3 0 0 1 0 5M21 20c0-2.5-2-4-4.5-4"/></>,
+  chart:<><path d="M4 20V4"/><path d="M4 20h16"/><path d="M8 16v-5M12 16V8M16 16v-3"/></>,
+  settings:<><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M19 5l-2 2M7 17l-2 2"/></>,
+  search:<><circle cx="11" cy="11" r="7"/><path d="M21 21l-4-4"/></>,
+  bell:<><path d="M6 9a6 6 0 1 1 12 0c0 5 2 6 2 6H4s2-1 2-6z"/><path d="M10 20a2 2 0 0 0 4 0"/></>,
+  dollar:<><path d="M12 2v20"/><path d="M16 6H10a3 3 0 0 0 0 6h4a3 3 0 0 1 0 6H8"/></>,
+  cart:<><circle cx="9" cy="20" r="1.5"/><circle cx="17" cy="20" r="1.5"/><path d="M3 3h2l2.5 12h10L20 7H6"/></>,
+  trend:<><path d="M3 17l6-6 4 4 8-8"/><path d="M15 7h6v6"/></>,
+  userplus:<><circle cx="9" cy="8" r="3"/><path d="M3 20c0-3 3-5 6-5s6 2 6 5"/><path d="M19 8v6M16 11h6"/></>,
+  plus:<path d="M12 5v14M5 12h14"/>,
+  minus:<path d="M5 12h14"/>,
+  trash:<><path d="M4 7h16"/><path d="M9 7V4h6v3"/><path d="M6 7l1 14h10l1-14"/></>,
+  x:<path d="M6 6l12 12M18 6L6 18"/>,
+  check:<path d="M5 13l4 4L19 7"/>,
+  clock:<><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></>,
+  card:<><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 10h18"/></>,
+  cash:<><rect x="3" y="6" width="18" height="12" rx="2"/><circle cx="12" cy="12" r="2.5"/></>,
+  store:<><path d="M4 9l1.5-5h13L20 9"/><path d="M4 9v11h16V9"/><path d="M9 20v-6h6v6"/></>,
+  arrow:<path d="M7 17L17 7M9 7h8v8"/>,
+};
+
+const Icon = ({name, size=20, className=''}) => (
+  <svg viewBox="0 0 24 24" width={size} height={size} fill="none" stroke="currentColor"
+       strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" className={className} aria-hidden="true">
+    {I[name]}
+  </svg>
+);
+
+const money = n => n.toLocaleString('en-US',{minimumFractionDigits:2, maximumFractionDigits:2});
+
+function Sidebar({active, setActive}){
+  return (
+    <aside className="hidden lg:flex w-60 shrink-0 flex-col border-r border-edge bg-surface"
+           style={{paddingLeft:'max(16px,env(safe-area-inset-left,0px))'}}>
+      <div className="flex items-center gap-2.5 px-5 pt-6 pb-5">
+        <span className="grid h-9 w-9 place-items-center rounded-xl bg-accent text-accent-contrast"><Icon name="store" size={18}/></span>
+        <div className="leading-tight">
+          <div className="font-display text-[15px] font-semibold text-fg">Brew &amp; Byte</div>
+          <div className="text-[11px] text-muted">POS Terminal 01</div>
+        </div>
+      </div>
+      <nav className="mt-1 flex-1 space-y-1 px-3">
+        {NAV.map(n=>{
+          const on = active===n.id;
+          return (
+            <button key={n.id} onClick={()=>setActive(n.id)}
+              className={`flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-[13.5px] font-medium transition-colors ${on?'bg-accent-soft text-accent-strong':'text-muted hover:bg-surface-2 hover:text-fg'}`}>
+              <Icon name={n.icon} size={18}/><span>{n.label}</span>
+              {n.badge && <span className="ml-auto grid h-5 min-w-5 place-items-center rounded-full bg-accent px-1.5 text-[11px] font-semibold text-accent-contrast">{n.badge}</span>}
+            </button>
+          );
+        })}
+      </nav>
+      <div className="m-3 flex items-center gap-3 rounded-2xl border border-edge bg-surface-2/60 p-3">
+        <span className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-gradient-to-br from-accent to-teal-400 text-[13px] font-semibold text-accent-contrast">MJ</span>
+        <div className="min-w-0 leading-tight">
+          <div className="truncate text-[13px] font-semibold text-fg">Maya Johnson</div>
+          <div className="text-[11px] text-muted">Shift lead</div>
+        </div>
+      </div>
+    </aside>
+  );
+}
+
+function Header({query, setQuery, count, onCart}){
+  const today = new Date().toLocaleDateString('en-US',{weekday:'long',month:'long',day:'numeric',year:'numeric'});
+  return (
+    <header className="sticky top-[env(safe-area-inset-top,0px)] z-20 border-b border-edge bg-bg/85 backdrop-blur"
+            style={{paddingLeft:'max(16px,env(safe-area-inset-left,0px))',paddingRight:'max(16px,env(safe-area-inset-right,0px))'}}>
+      <div className="flex items-center gap-3 py-3.5">
+        <div className="flex items-center gap-2 lg:hidden">
+          <span className="grid h-8 w-8 place-items-center rounded-lg bg-accent text-accent-contrast"><Icon name="store" size={16}/></span>
+        </div>
+        <div className="min-w-0 leading-tight">
+          <h1 className="font-display text-[17px] font-semibold text-fg">Dashboard</h1>
+          <p className="text-[12px] text-muted">{today}</p>
+        </div>
+        <div className="ml-auto flex items-center gap-2">
+          <label className="relative hidden md:block">
+            <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-muted"><Icon name="search" size={16}/></span>
+            <input value={query} onChange={e=>setQuery(e.target.value)} placeholder="Search products…"
+              className="h-9 w-56 rounded-xl border border-edge bg-surface pl-9 pr-3 text-[13px] text-fg outline-none placeholder:text-muted focus:border-accent"/>
+          </label>
+          <button className="relative grid h-9 w-9 place-items-center rounded-xl border border-edge bg-surface text-fg hover:bg-surface-2" aria-label="Notifications">
+            <Icon name="bell" size={17}/>
+            <span className="absolute right-2 top-2 h-2 w-2 rounded-full bg-bad ring-2 ring-surface"/>
+          </button>
+          <span className="grid h-9 w-9 place-items-center rounded-xl bg-accent text-[13px] font-semibold text-accent-contrast lg:hidden">MJ</span>
+          <button onClick={onCart} className="relative grid h-9 w-9 place-items-center rounded-xl bg-accent text-accent-contrast md:hidden" aria-label="Open cart">
+            <Icon name="cart" size={17}/>
+            {count>0 && <span className="absolute -right-1.5 -top-1.5 grid h-[18px] min-w-[18px] place-items-center rounded-full bg-fg px-1 text-[10px] font-bold text-bg">{count}</span>}
+          </button>
+        </div>
+      </div>
+    </header>
+  );
+}
+
+function StatCard({label, value, icon, delta, up, sub}){
+  return (
+    <div className="rounded-2xl border border-edge bg-surface p-4">
+      <div className="flex items-center justify-between">
+        <span className="text-[12px] font-medium text-muted">{label}</span>
+        <span className="grid h-8 w-8 place-items-center rounded-lg bg-accent-soft text-accent-strong"><Icon name={icon} size={16}/></span>
+      </div>
+      <div className="mt-2.5 font-display text-[24px] font-semibold leading-none tracking-tight text-fg">{value}</div>
+      <div className="mt-2.5 flex items-center gap-1.5 text-[12px]">
+        <span className={`inline-flex items-center gap-0.5 rounded-md px-1.5 py-0.5 font-semibold ${up?'bg-emerald-500/10 text-good':'bg-red-500/10 text-bad'}`}>
+          <Icon name="trend" size={12} className={up?'':'rotate-180'}/>{delta}
+        </span>
+        <span className="text-muted">{sub}</span>
+      </div>
+    </div>
+  );
+}
+
+function ProductGrid({filter, setFilter, query, setQuery, cart, add}){
+  const items = PRODUCTS.filter(p =>
+    (filter==='All' || p.category===filter) &&
+    p.name.toLowerCase().includes(query.toLowerCase())
+  );
+  return (
+    <section>
+      <div className="flex items-center justify-between gap-3">
+        <h2 className="font-display text-[16px] font-semibold text-fg">Menu</h2>
+        <label className="relative md:hidden">
+          <span className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-muted"><Icon name="search" size={14}/></span>
+          <input value={query} onChange={e=>setQuery(e.target.value)} placeholder="Search"
+            className="h-9 w-36 rounded-lg border border-edge bg-surface pl-8 pr-2 text-[13px] text-fg outline-none placeholder:text-muted focus:border-accent"/>
+        </label>
+      </div>
+      <div className="scroll-none mt-3 flex gap-2 overflow-x-auto pb-1">
+        {CATEGORIES.map(c=>{
+          const on = filter===c;
+          return (
+            <button key={c} onClick={()=>setFilter(c)}
+              className={`shrink-0 rounded-full px-3.5 py-1.5 text-[13px] font-medium transition-colors ${on?'bg-accent text-accent-contrast':'border border-edge bg-surface text-muted hover:text-fg'}`}>
+              {c}
+            </button>
+          );
+        })}
+      </div>
+      <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-4">
+        {items.map(p=>{
+          const qty = cart[p.id]||0;
+          return (
+            <div key={p.id} className="rounded-2xl border border-edge bg-surface p-3 transition-shadow hover:shadow-lg hover:shadow-fg/5">
+              <div className={`relative grid aspect-[4/3] place-items-center rounded-xl bg-gradient-to-br ${TINT[p.category]} text-[38px]`}>
+                <span className="drop-shadow-sm">{p.emoji}</span>
+                {qty>0 && <span className="absolute right-2 top-2 grid h-5 min-w-5 place-items-center rounded-full bg-accent px-1.5 text-[11px] font-bold text-accent-contrast">{qty}</span>}
+              </div>
+              <div className="mt-2.5">
+                <div className="truncate text-[13.5px] font-semibold text-fg">{p.name}</div>
+                <div className="text-[11.5px] text-muted">{p.category}</div>
+                <div className="mt-1.5 flex items-center justify-between">
+                  <span className="font-display text-[14.5px] font-semibold tabular-nums text-fg">${money(p.price)}</span>
+                  <button onClick={()=>add(p.id)} aria-label={`Add ${p.name}`}
+                    className="grid h-7 w-7 place-items-center rounded-lg bg-accent text-accent-contrast transition hover:bg-accent-strong active:scale-95">
+                    <Icon name="plus" size={14}/>
+                  </button>
+                </div>
+              </div>
+            </div>
+          );
+        })}
+      </div>
+      {items.length===0 && (
+        <div className="mt-6 rounded-2xl border border-dashed border-edge p-8 text-center text-[13px] text-muted">
+          No products match “{query}”. <button className="font-medium text-accent-strong hover:underline" onClick={()=>{setQuery('');setFilter('All');}}>Clear search</button>
+        </div>
+      )}
+    </section>
+  );
+}
+
+function CartPanel({cart, inc, dec, remove, checkout, subtotal, tax, total, count, pay, setPay}){
+  const items = PRODUCTS.filter(p=>cart[p.id]);
+  return (
+    <div className="flex flex-col overflow-hidden rounded-2xl border border-edge bg-surface">
+      <div className="flex items-center justify-between border-b border-edge px-4 py-3">
+        <div className="flex items-center gap-2">
+          <Icon name="receipt" size={17} className="text-accent"/>
+          <span className="text-[14px] font-semibold text-fg">Current Order</span>
+        </div>
+        <span className="rounded-full bg-accent-soft px-2 py-0.5 text-[11px] font-semibold text-accent-strong">{count} item{count!==1?'s':''}</span>
+      </div>
+      <div className="max-h-[280px] overflow-y-auto px-2 py-1">
+        {items.length===0 ? (
+          <div className="px-4 py-10 text-center">
+            <div className="text-3xl">🛒</div>
+            <p className="mt-2 text-[13px] font-medium text-fg">Cart is empty</p>
+            <p className="text-[12px] text-muted">Tap a product to add it to the order.</p>
+          </div>
+        ) : items.map(p=>{
+          const q = cart[p.id];
+          return (
+            <div key={p.id} className="flex items-center gap-2 rounded-xl px-2 py-2 hover:bg-surface-2/60">
+              <span className={`grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-gradient-to-br ${TINT[p.category]} text-[17px]`}>{p.emoji}</span>
+              <div className="min-w-0 flex-1 leading-tight">
+                <div className="truncate text-[13px] font-medium text-fg">{p.name}</div>
+                <div className="text-[11.5px] text-muted">${money(p.price)}</div>
+              </div>
+              <div className="flex items-center gap-1">
+                <button onClick={()=>dec(p.id)} className="grid h-6 w-6 place-items-center rounded-md border border-edge text-muted transition hover:text-fg" aria-label="Decrease"><Icon name="minus" size={12}/></button>
+                <span className="w-5 text-center text-[13px] font-semibold tabular-nums">{q}</span>
+                <button onClick={()=>inc(p.id)} className="grid h-6 w-6 place-items-center rounded-md border border-edge text-muted transition hover:text-fg" aria-label="Increase"><Icon name="plus" size={12}/></button>
+              </div>
+              <span className="w-14 text-right text-[13px] font-semibold tabular-nums">${money(p.price*q)}</span>
+              <button onClick={()=>remove(p.id)} className="text-muted transition hover:text-bad" aria-label="Remove"><Icon name="trash" size={14}/></button>
+            </div>
+          );
+        })}
+      </div>
+      <div className="border-t border-edge px-4 py-3">
+        <div className="space-y-1.5 text-[13px]">
+          <div className="flex justify-between text-muted"><span>Subtotal</span><span className="tabular-nums">${money(subtotal)}</span></div>
+          <div className="flex justify-between text-muted"><span>Tax · 8.75%</span><span className="tabular-nums">${money(tax)}</span></div>
+          <div className="flex justify-between pt-1 font-display text-[16px] font-semibold text-fg"><span>Total</span><span className="tabular-nums">${money(total)}</span></div>
+        </div>
+        <div className="mt-3 grid grid-cols-2 gap-2">
+          {[['Card','card'],['Cash','cash']].map(([m,ic])=>{
+            const on = pay===m;
+            return (
+              <button key={m} onClick={()=>setPay(m)}
+                className={`flex items-center justify-center gap-1.5 rounded-xl border px-2 py-2 text-[12.5px] font-medium transition-colors ${on?'border-accent bg-accent-soft text-accent-strong':'border-edge text-muted hover:text-fg'}`}>
+                <Icon name={ic} size={14}/>{m}
+              </button>
+            );
+          })}
+        </div>
+        <button onClick={checkout} disabled={count===0}
+          className="mt-3 flex w-full items-center justify-center gap-2 rounded-xl bg-accent py-2.5 text-[13.5px] font-semibold text-accent-contrast transition hover:bg-accent-strong active:scale-[.99] disabled:cursor-not-allowed disabled:opacity-40">
+          <Icon name="check" size={16}/> Charge {count>0?`${money(total)}`:'—'}
+        </button>
+      </div>
+    </div>
+  );
+}
+
+function StatusBadge({s}){
+  const map = {Paid:'bg-emerald-500/12 text-good', Pending:'bg-amber-500/12 text-warn', Refunded:'bg-red-500/12 text-bad'};
+  return <span className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11.5px] font-medium ${map[s]||map.Paid}`}>
+    {s==='Pending'?<Icon name="clock" size={11}/>:(s==='Refunded'?<Icon name="x" size={11}/>:<Icon name="check" size={11}/>)}
+    {s}
+  </span>;
+}
+
+function RecentOrders({orders, onViewAll}){
+  return (
+    <section className="overflow-hidden rounded-2xl border border-edge bg-surface">
+      <div className="flex items-center justify-between border-b border-edge px-4 py-3">
+        <h3 className="text-[14px] font-semibold text-fg">Recent orders</h3>
+        <button onClick={onViewAll} className="text-[12.5px] font-medium text-accent-strong hover:underline">View all</button>
+      </div>
+      <div className="overflow-x-auto">
+        <table className="w-full min-w-[640px] text-left text-[13px]">
+          <thead>
+            <tr className="text-[11.5px] uppercase tracking-wide text-muted">
+              <th className="px-4 py-2.5 font-medium">Order</th>
+              <th className="px-4 py-2.5 font-medium">Customer</th>
+              <th className="px-4 py-2.5 font-medium">Items</th>
+              <th className="px-4 py-2.5 font-medium">Total</th>
+              <th className="px-4 py-2.5 font-medium">Payment</th>
+              <th className="px-4 py-2.5 font-medium">Status</th>
+              <th className="px-4 py-2.5 font-medium">Time</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-edge">
+            {orders.map(o=>(
+              <tr key={o.id} className="transition-colors hover:bg-surface-2/50">
+                <td className="px-4 py-2.5 font-semibold text-fg">#{o.id}</td>
+                <td className="px-4 py-2.5 text-fg">{o.customer}</td>
+                <td className="px-4 py-2.5 tabular-nums text-muted">{o.items}</td>
+                <td className="px-4 py-2.5 font-semibold tabular-nums text-fg">${money(o.total)}</td>
+                <td className="px-4 py-2.5 text-muted">{o.payment}</td>
+                <td className="px-4 py-2.5"><StatusBadge s={o.status}/></td>
+                <td className="px-4 py-2.5 text-muted">{o.time}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </section>
+  );
+}
+
+function Toast({msg}){
+  return (
+    <div className="fixed bottom-5 left-1/2 z-50 -translate-x-1/2"
+         style={{paddingLeft:'max(16px,env(safe-area-inset-left,0px))',paddingRight:'max(16px,env(safe-area-inset-right,0px))'}}>
+      <div className="flex items-center gap-2 rounded-2xl bg-fg px-4 py-3 text-[13px] font-medium text-bg shadow-xl shadow-fg/20">
+        <span className="grid h-5 w-5 place-items-center rounded-full bg-accent text-accent-contrast"><Icon name="check" size={12}/></span>
+        {msg}
+      </div>
+    </div>
+  );
+}
+
+function App(){
+  const [active, setActive] = useState('dashboard');
+  const [cart, setCart] = useState({});
+  const [filter, setFilter] = useState('All');
+  const [query, setQuery] = useState('');
+  const [pay, setPay] = useState('Card');
+  const [orders, setOrders] = useState(SEED_ORDERS);
+  const [stats, setStats] = useState({revenue:4286.14, orders:132, customers:98});
+  const [toast, setToast] = useState(null);
+
+  const cartItems = PRODUCTS.filter(p=>cart[p.id]);
+  const subtotal = cartItems.reduce((s,p)=>s+p.price*cart[p.id],0);
+  const tax = subtotal*0.0875;
+  const total = subtotal+tax;
+  const count = Object.values(cart).reduce((a,b)=>a+b,0);
+  const avg = stats.orders>0 ? stats.revenue/stats.orders : 0;
+
+  useEffect(()=>{
+    if(!toast) return;
+    const t = setTimeout(()=>setToast(null), 2600);
+    return ()=>clearTimeout(t);
+  },[toast]);
+
+  const add = id => setCart(c=>({...c,[id]:(c[id]||0)+1}));
+  const inc = add;
+  const dec = id => setCart(c=>{
+    const n = (c[id]||0)-1;
+    const next = {...c};
+    if(n<=0) delete next[id]; else next[id]=n;
+    return next;
+  });
+  const remove = id => setCart(c=>{const n={...c}; delete n[id]; return n;});
+
+  const checkout = ()=>{
+    if(count===0) return;
+    const now = new Date();
+    const id = Math.max(0,...orders.map(o=>o.id))+1;
+    const time = now.toLocaleTimeString('en-US',{hour:'2-digit',minute:'2-digit',hour12:false});
+    setOrders(o=>[{id, customer:'Walk-in', items:count, total, payment:pay, status:'Paid', time}, ...o]);
+    setStats(s=>({revenue:s.revenue+total, orders:s.orders+1, customers:s.customers+1}));
+    setToast(`Order #${id} charged ${money(total)}`);
+    setCart({});
+  };
+
+  const onCart = ()=>document.getElementById('cart-panel')?.scrollIntoView({behavior:'smooth', block:'start'});
+
+  return (
+    <div className="flex min-h-screen">
+      <Sidebar active={active} setActive={setActive}/>
+      <div className="flex min-w-0 flex-1 flex-col">
+        <Header query={query} setQuery={setQuery} count={count} onCart={onCart}/>
+        <main className="flex-1 space-y-5 py-5"
+              style={{paddingLeft:'max(16px,env(safe-area-inset-left,0px))',paddingRight:'max(16px,env(safe-area-inset-right,0px))'}}>
+          <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
+            <StatCard label="Today's revenue" value={`$${money(stats.revenue)}`} icon="dollar" delta="+12.4%" up sub="vs yesterday"/>
+            <StatCard label="Orders" value={stats.orders.toLocaleString()} icon="receipt" delta="+8.1%" up sub="vs yesterday"/>
+            <StatCard label="Avg order value" value={`$${money(avg)}`} icon="trend" delta="+3.2%" up sub="vs yesterday"/>
+            <StatCard label="New customers" value={stats.customers.toLocaleString()} icon="userplus" delta="-2.5%" up={false} sub="vs yesterday"/>
+          </div>
+
+          <div className="grid grid-cols-1 items-start gap-5 lg:grid-cols-[minmax(0,1fr)_360px]">
+            <ProductGrid filter={filter} setFilter={setFilter} query={query} setQuery={setQuery} cart={cart} add={add}/>
+            <div id="cart-panel" className="scroll-mt-20 lg:sticky lg:top-[76px]">
+              <CartPanel cart={cart} inc={inc} dec={dec} remove={remove} checkout={checkout}
+                         subtotal={subtotal} tax={tax} total={total} count={count} pay={pay} setPay={setPay}/>
+            </div>
+          </div>
+
+          <RecentOrders orders={orders} onViewAll={()=>setActive('orders')}/>
+        </main>
+      </div>
+      {toast && <Toast msg={toast}/>}
+    </div>
+  );
+}
+
+ReactDOM.createRoot(document.getElementById('root')).render(<App/>);
+</script>

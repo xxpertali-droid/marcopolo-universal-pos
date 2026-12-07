@@ -1,0 +1,14 @@
+{
+  "name": "MarcoPolo POS",
+  "short_name": "MarcoPolo",
+  "description": "Point-of-sale system for Pakistani businesses",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#f4f5f7",
+  "theme_color": "#262163",
+  "dir": "ltr",
+  "lang": "en",
+  "icons": [
+    { "src": "/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }
+  ]
+}

@@ -1,0 +1,386 @@
+<?php
+
+namespace App\Models;
+
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Factories\HasFactory;
+use Illuminate\Validation\ValidationException;
+
+class Product extends Model
+{
+    use HasFactory;
+
+    /**
+     * How many days ahead a product is flagged as "expiring soon". Any product
+     * whose expiry_date falls within this window (including already-expired
+     * stock that is still on hand) raises a real expiry alert.
+     */
+    public const EXPIRY_ALERT_DAYS = 30;
+
+    protected $fillable = [
+        'category_id',
+        'branch_id',
+        'brand_id',
+        'unit_id',
+        'business_type',
+        'name',
+        'sku',
+        'barcode',
+        'description',
+        'image',
+        'emoji',
+        'purchase_price',
+        'selling_price',
+        'wholesale_price',
+        'min_order_qty',
+        'is_weighable',
+        'weight_value',
+        'is_loose',
+        'perishable',
+        'generic_name',
+        'dosage_strength',
+        'is_controlled',
+        'season',
+        'is_clearance',
+        'discount_percent',
+        'loyalty_points',
+        'stock_quantity',
+        'low_stock_threshold',
+        'expiry_date',
+        'is_active',
+    ];
+
+    protected $casts = [
+        'purchase_price' => 'decimal:2',
+        'selling_price' => 'decimal:2',
+        'wholesale_price' => 'decimal:2',
+        'weight_value' => 'decimal:3',
+        'discount_percent' => 'decimal:2',
+        'is_weighable' => 'boolean',
+        'is_loose' => 'boolean',
+        'perishable' => 'boolean',
+        'is_controlled' => 'boolean',
+        'is_clearance' => 'boolean',
+        'is_active' => 'boolean',
+        'min_order_qty' => 'integer',
+        'loyalty_points' => 'integer',
+        'low_stock_threshold' => 'integer',
+        'expiry_date' => 'date',
+    ];
+
+    protected $appends = ['image_url', 'available_stock'];
+
+    protected $saleBranchId = null;
+
+    public function category(): BelongsTo
+    {
+        return $this->belongsTo(Category::class);
+    }
+
+    /**
+     * The store this product is assigned to (null = shared / warehouse).
+     */
+    public function branch(): BelongsTo
+    {
+        return $this->belongsTo(Branch::class);
+    }
+
+    /**
+     * Store-wise inventory balances for this product.
+     */
+    public function inventory(): HasMany
+    {
+        return $this->hasMany(Inventory::class);
+    }
+
+    public function brand(): BelongsTo
+    {
+        return $this->belongsTo(Brand::class);
+    }
+
+    public function unit(): BelongsTo
+    {
+        return $this->belongsTo(Unit::class);
+    }
+
+    /**
+     * Additional selling units for this product (multi-unit grocery packaging).
+     */
+    public function productUnits(): HasMany
+    {
+        return $this->hasMany(ProductUnit::class);
+    }
+
+    public function variants(): HasMany
+    {
+        return $this->hasMany(ProductVariant::class);
+    }
+
+    /**
+     * Sale lines for this product (for dead-stock and sales reports).
+     */
+    public function items(): HasMany
+    {
+        return $this->hasMany(PosOrderItem::class);
+    }
+
+    /**
+     * Menu modifier groups attached to this product (restaurant add-ons).
+     */
+    public function modifierGroups()
+    {
+        return $this->belongsToMany(ModifierGroup::class, 'product_modifier_group')
+            ->withPivot('sort_order')
+            ->withTimestamps();
+    }
+
+    /**
+     * The recipe (bill of materials) that defines this product's food cost.
+     */
+    public function recipe()
+    {
+        return $this->hasOne(Recipe::class);
+    }
+
+    public function batches(): HasMany
+    {
+        return $this->hasMany(ProductBatch::class);
+    }
+
+    public function serials(): HasMany
+    {
+        return $this->hasMany(ProductSerial::class);
+    }
+
+    public function orderItems(): HasMany
+    {
+        return $this->hasMany(PosOrderItem::class);
+    }
+
+    public function stockAdjustments(): HasMany
+    {
+        return $this->hasMany(StockAdjustment::class);
+    }
+
+    public function branchStock(): HasMany
+    {
+        return $this->hasMany(BranchStock::class);
+    }
+
+    public function isLowStock(): bool
+    {
+        return $this->stock_quantity <= $this->low_stock_threshold;
+    }
+
+    /**
+     * Dispatch a real expiry alert whenever a product is saved with an
+     * expiry_date inside the alert window (and stock on hand). The subscriber
+     * dedupes by product so the alert fires once until it is read.
+     */
+    protected static function booted(): void
+    {
+        static::saved(function (Product $product) {
+            $product->dispatchExpiryAlertIfNeeded();
+        });
+    }
+
+    /**
+     * True when the product has stock on hand and its expiry falls within
+     * EXPIRY_ALERT_DAYS (including already-expired items).
+     */
+    public function isExpiringSoon(int $days = self::EXPIRY_ALERT_DAYS): bool
+    {
+        $daysLeft = $this->expiryDaysLeft();
+
+        return $daysLeft !== null && (int) $this->stock_quantity > 0 && $daysLeft <= $days;
+    }
+
+    /**
+     * Signed days until expiry (negative once past the date), or null when the
+     * product has no expiry date.
+     */
+    public function expiryDaysLeft(): ?int
+    {
+        if (! $this->expiry_date) {
+            return null;
+        }
+
+        $expiry = $this->expiry_date instanceof \Carbon\Carbon
+            ? $this->expiry_date
+            : \Carbon\Carbon::parse($this->expiry_date);
+
+        return (int) \Carbon\Carbon::now()->startOfDay()->diffInDays($expiry->startOfDay(), false);
+    }
+
+    protected function dispatchExpiryAlertIfNeeded(): void
+    {
+        if ($this->isExpiringSoon()) {
+            \App\Events\ProductExpiringDetected::dispatch($this);
+        }
+    }
+
+    /**
+     * How many units are available to a sale at the given branch.
+     *
+     * When a branch manages its own inventory (a branch_stock row exists) that
+     * allocation is authoritative. Otherwise the sale draws from the shared /
+     * warehouse pool (the global stock_quantity), preserving legacy behaviour.
+     */
+    public function availableAt(?int $branchId): float
+    {
+        if (! $branchId) {
+            return (float) $this->stock_quantity;
+        }
+
+        if ($this->relationLoaded('branchStock')) {
+            $row = $this->branchStock->firstWhere('branch_id', $branchId);
+        } else {
+            $row = BranchStock::where('branch_id', $branchId)->where('product_id', $this->id)->first();
+        }
+
+        return $row ? (float) $row->quantity : (float) $this->stock_quantity;
+    }
+
+    /**
+     * Set the branch that should drive the serialized `available_stock` value
+     * (the quantity a sale at that branch may draw on). Callers set this before
+     * returning a product to the POS so the frontend and backend agree.
+     */
+    public function setSaleBranch(?int $branchId): self
+    {
+        $this->saleBranchId = $branchId;
+
+        return $this;
+    }
+
+    /**
+     * Branch-aware sellable quantity (defaults to the global stock).
+     */
+    public function getAvailableStockAttribute(): float
+    {
+        return $this->availableAt($this->saleBranchId);
+    }
+
+    /**
+     * Stock held in the warehouse pool: the global total minus everything that
+     * has been distributed to branches.
+     */
+    public function warehouseAt(): float
+    {
+        $allocated = (float) BranchStock::where('product_id', $this->id)->sum('quantity');
+
+        return max(0, (float) $this->stock_quantity - $allocated);
+    }
+
+    /**
+     * Public URL for the product image (or null if none).
+     */
+    public function getImageUrlAttribute(): ?string
+    {
+        return $this->image ? asset('storage/'.$this->image) : null;
+    }
+
+    /**
+     * Apply a stock change and record a stock-adjustment history row.
+     *
+     * When a $branchId is supplied the change is also mirrored onto that
+     * branch's inventory (branch_stock). Inbound changes create the branch
+     * allocation if it does not exist; outbound changes only touch an existing
+     * allocation so an unmanaged branch keeps drawing from the shared pool.
+     */
+    public function adjustStock(float $change, string $type, ?string $reason = null, ?int $userId = null, ?int $branchId = null): void
+    {
+        $before = (float) $this->stock_quantity;
+        $after = round($before + $change, 3);
+
+        // Refuse to silently clamp stock below zero: doing so would record a
+        // quantity_change that disagrees with the requested change and corrupt
+        // the stock history (and, for a sale, let the same units be sold twice).
+        if ($after < 0) {
+            throw ValidationException::withMessages([
+                'stock' => "Cannot reduce stock below zero for \"{$this->name}\" (only {$before} left).",
+            ]);
+        }
+
+        $this->stock_quantity = $after;
+        $this->save();
+
+        StockAdjustment::create([
+            'product_id' => $this->id,
+            'user_id' => $userId,
+            'type' => $type,
+            'quantity_change' => round($after - $before, 3),
+            'stock_before' => $before,
+            'stock_after' => $after,
+            'reason' => $reason,
+        ]);
+
+        if ($branchId) {
+            $this->adjustBranchStock($branchId, $change);
+        }
+
+        // Real low-stock alert when stock drops to/under the threshold.
+        // (Deduped in the subscriber so it fires once until the alert is read.)
+        if ($change < 0 && $after <= $this->low_stock_threshold) {
+            $this->refresh();
+            \App\Events\LowStockDetected::dispatch($this);
+        }
+    }
+
+    /**
+     * Mirror a stock change onto a branch's allocation (see adjustStock).
+     */
+    public function adjustBranchStock(int $branchId, float $change): void
+    {
+        $row = BranchStock::where('branch_id', $branchId)->where('product_id', $this->id)->first();
+
+        if ($row) {
+            $row->quantity = max(0, round((float) $row->quantity + $change, 3));
+            $row->save();
+        } elseif ($change > 0) {
+            BranchStock::create([
+                'branch_id' => $branchId,
+                'product_id' => $this->id,
+                'quantity' => round($change, 3),
+            ]);
+        }
+    }
+
+    /**
+     * Add stock to a branch's allocation (used by stock transfers).
+     */
+    public function addToBranchStock(int $branchId, int $quantity): void
+    {
+        $row = BranchStock::where('branch_id', $branchId)->where('product_id', $this->id)->first();
+
+        if ($row) {
+            $row->increment('quantity', $quantity);
+        } else {
+            BranchStock::create([
+                'branch_id' => $branchId,
+                'product_id' => $this->id,
+                'quantity' => $quantity,
+            ]);
+        }
+    }
+
+    /**
+     * Remove stock from a branch's allocation. Returns false if the branch
+     * does not hold enough stock to satisfy the request.
+     */
+    public function removeFromBranchStock(int $branchId, int $quantity): bool
+    {
+        $row = BranchStock::where('branch_id', $branchId)->where('product_id', $this->id)->first();
+        $available = $row ? (int) $row->quantity : 0;
+
+        if ($available < $quantity) {
+            return false;
+        }
+
+        $row->decrement('quantity', $quantity);
+
+        return true;
+    }
+}

@@ -1,0 +1,276 @@
+<?php
+
+namespace App\Http\Controllers\Api\V1;
+
+use App\Http\Controllers\Controller;
+use App\Models\Customer;
+use App\Models\CustomerLoyaltyEntry;
+use App\Models\CustomerGroup;
+use App\Models\PosOrder;
+use App\Models\Product;
+use App\Models\ProductVariant;
+use App\Models\Promotion;
+use App\Models\Setting;
+use App\Services\AuditService;
+use Illuminate\Http\Request;
+use Illuminate\Support\Carbon;
+use Illuminate\Validation\Rule;
+
+/**
+ * Retail Store vertical module (gated by the `retail_store` module flag):
+ * promotions (seasonal sales), loyalty/membership rules and retail reports
+ * (top sellers, variant stock, loyalty ledger, promotion performance).
+ *
+ * Everything is scoped to the ACTIVE business type so a retail install never
+ * touches another vertical's catalog.
+ */
+class RetailController extends Controller
+{
+    /** Loyalty rule setting keys (configurable earn/redeem). */
+    public const LOYALTY_RULE_KEYS = [
+        'loyalty_earn_rate',      // points earned per currency unit spent
+        'loyalty_redeem_rate',    // currency discount per point redeemed
+        'loyalty_min_redeem',     // minimum points required to redeem
+    ];
+
+    public const LOYALTY_RULE_DEFAULTS = [
+        'loyalty_earn_rate' => '1',
+        'loyalty_redeem_rate' => '1',
+        'loyalty_min_redeem' => '0',
+    ];
+
+    // ---- Promotions (seasonal sales) ---------------------------------------
+
+    public function promotions(Request $request)
+    {
+        $rows = Promotion::where('business_type', Setting::activeBusinessType())
+            ->orderBy('start_date', 'desc')
+            ->get();
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Promotions retrieved',
+            'data' => $rows,
+        ]);
+    }
+
+    public function storePromotion(Request $request)
+    {
+        $data = $request->validate([
+            'name' => 'required|string|max:120',
+            'type' => ['required', Rule::in(['category', 'product'])],
+            'target_id' => 'required|integer',
+            'discount_type' => ['required', Rule::in(['percent', 'fixed'])],
+            'discount_value' => 'required|numeric|min:0',
+            'start_date' => 'required|date',
+            'end_date' => 'required|date|after_or_equal:start_date',
+            'is_active' => 'sometimes|boolean',
+        ]);
+
+        $data['business_type'] = Setting::activeBusinessType();
+        $promo = Promotion::create($data);
+
+        app(AuditService::class)->log('retail.promotion.created', $request->user()->id, ['name' => $promo->name], 'Promotion created', Promotion::class, $promo->id);
+
+        return response()->json(['success' => true, 'message' => 'Promotion created', 'data' => $promo], 201);
+    }
+
+    public function updatePromotion(Request $request, Promotion $promotion)
+    {
+        $this->assertOwnsPromotion($promotion);
+        $data = $request->validate([
+            'name' => 'sometimes|string|max:120',
+            'type' => ['sometimes', Rule::in(['category', 'product'])],
+            'target_id' => 'sometimes|integer',
+            'discount_type' => ['sometimes', Rule::in(['percent', 'fixed'])],
+            'discount_value' => 'sometimes|numeric|min:0',
+            'start_date' => 'sometimes|date',
+            'end_date' => 'sometimes|date|after_or_equal:start_date',
+            'is_active' => 'sometimes|boolean',
+        ]);
+        $promotion->update($data);
+
+        return response()->json(['success' => true, 'message' => 'Promotion updated', 'data' => $promotion->fresh()]);
+    }
+
+    public function destroyPromotion(Request $request, Promotion $promotion)
+    {
+        $this->assertOwnsPromotion($promotion);
+        $promotion->delete();
+
+        return response()->json(['success' => true, 'message' => 'Promotion deleted']);
+    }
+
+    // ---- Loyalty / membership rules ----------------------------------------
+
+    public function loyaltyRules()
+    {
+        $rules = [];
+        foreach (self::LOYALTY_RULE_KEYS as $key) {
+            $rules[$key] = (float) Setting::value($key, self::LOYALTY_RULE_DEFAULTS[$key]);
+        }
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Loyalty rules',
+            'data' => array_merge($rules, [
+                'tiers' => CustomerGroup::whereNotNull('id')->orderBy('credit_limit')->get(['id', 'name']),
+            ]),
+        ]);
+    }
+
+    public function updateLoyaltyRules(Request $request)
+    {
+        $data = $request->validate([
+            'loyalty_earn_rate' => 'nullable|numeric|min:0',
+            'loyalty_redeem_rate' => 'nullable|numeric|min:0',
+            'loyalty_min_redeem' => 'nullable|numeric|min:0',
+        ]);
+
+        foreach (self::LOYALTY_RULE_KEYS as $key) {
+            if (array_key_exists($key, $data)) {
+                Setting::set($key, (string) round((float) $data[$key], 4));
+            }
+        }
+
+        app(AuditService::class)->log('retail.loyalty_rules', $request->user()->id, array_keys($data), 'Loyalty rules updated');
+
+        return response()->json(['success' => true, 'message' => 'Loyalty rules updated', 'data' => $this->loyaltyRules()->getData(true)['data']]);
+    }
+
+    // ---- Retail reports -----------------------------------------------------
+
+    /**
+     * Top selling items over a window (reuses the aggregate sold-quantity query).
+     */
+    public function topSelling(Request $request)
+    {
+        $data = $request->validate(['days' => 'nullable|integer|min:1|max:365', 'limit' => 'nullable|integer|min:1|max:200']);
+        $days = (int) ($data['days'] ?? 30);
+        $limit = (int) ($data['limit'] ?? 20);
+        $since = now()->subDays($days)->startOfDay();
+        $type = Setting::activeBusinessType();
+
+        $rows = \App\Models\PosOrderItem::query()
+            ->join('products', 'products.id', '=', 'pos_order_items.product_id')
+            ->where('pos_order_items.created_at', '>=', $since)
+            ->where(fn ($q) => $q->where('products.business_type', $type)->orWhereNull('products.business_type'))
+            ->groupBy('products.id', 'products.name', 'products.sku')
+            ->selectRaw('products.id as product_id, products.name, products.sku')
+            ->selectRaw('SUM(pos_order_items.quantity) as quantity_sold')
+            ->selectRaw('SUM(pos_order_items.line_total) as revenue')
+            ->orderByDesc('quantity_sold')
+            ->limit($limit)
+            ->get();
+
+        return response()->json(['success' => true, 'message' => 'Top selling items', 'data' => $rows]);
+    }
+
+    /**
+     * Variant-wise stock for a product (or across the catalog when no product).
+     */
+    public function variantStock(Request $request)
+    {
+        $data = $request->validate(['product_id' => 'nullable|integer|exists:products,id']);
+        $type = Setting::activeBusinessType();
+
+        $query = ProductVariant::query()
+            ->join('products', 'products.id', '=', 'product_variants.product_id')
+            ->where(fn ($q) => $q->where('products.business_type', $type)->orWhereNull('products.business_type'));
+
+        if (! empty($data['product_id'])) {
+            $query->where('product_variants.product_id', $data['product_id']);
+        }
+
+        $rows = $query->select('product_variants.id', 'product_variants.product_id', 'products.name as product_name')
+            ->selectRaw('product_variants.name as variant_name')
+            ->selectRaw('product_variants.sku, product_variants.barcode')
+            ->selectRaw('product_variants.price, product_variants.stock_quantity')
+            ->orderBy('products.name')->orderBy('product_variants.name')
+            ->get();
+
+        return response()->json(['success' => true, 'message' => 'Variant stock', 'data' => $rows]);
+    }
+
+    /**
+     * Loyalty points ledger per customer (earned / redeemed) over a window.
+     */
+    public function loyaltyReport(Request $request)
+    {
+        $data = $request->validate(['days' => 'nullable|integer|min:1|max:365']);
+        $days = (int) ($data['days'] ?? 30);
+        $since = now()->subDays($days)->startOfDay();
+
+        $entries = CustomerLoyaltyEntry::where('created_at', '>=', $since)
+            ->with('customer')
+            ->orderBy('created_at', 'desc')
+            ->get()
+            ->map(fn ($e) => [
+                'customer_id' => $e->customer_id,
+                'customer_name' => $e->customer?->name ?? '—',
+                'points' => (int) $e->points,
+                'balance' => (int) $e->balance,
+                'reference' => $e->reference,
+                'created_at' => $e->created_at?->toDateTimeString(),
+            ]);
+
+        return response()->json(['success' => true, 'message' => 'Loyalty report', 'data' => ['days' => $days, 'entries' => $entries]]);
+    }
+
+    /**
+     * Promotion performance: total discount applied per promotion.
+     */
+    public function promotionPerformance()
+    {
+        $type = Setting::activeBusinessType();
+        $rows = PosOrder::query()
+            ->where('promotion_discount', '>', 0)
+            ->whereNotNull('promotion_id')
+            ->join('promotions', 'promotions.id', '=', 'pos_orders.promotion_id')
+            ->where('promotions.business_type', $type)
+            ->groupBy('promotions.id', 'promotions.name')
+            ->selectRaw('promotions.id as promotion_id, promotions.name')
+            ->selectRaw('COUNT(pos_orders.id) as orders_count')
+            ->selectRaw('SUM(pos_orders.promotion_discount) as total_discount')
+            ->orderByDesc('total_discount')
+            ->get();
+
+        return response()->json(['success' => true, 'message' => 'Promotion performance', 'data' => $rows]);
+    }
+
+    /**
+     * Promotion auto-apply at billing: the discount (and the promotion that
+     * produced it) for a single line. Returns [discount, promotion_id].
+     *
+     * @return array{0:float,1:?int}
+     */
+    public static function linePromotion(Product $product, float $lineTotal): array
+    {
+        $promo = Promotion::query()
+            ->where('business_type', \App\Support\BusinessType::resolve($product->business_type))
+            ->inForce()
+            ->where(function ($q) use ($product) {
+                $q->where(fn ($x) => $x->where('type', 'product')->where('target_id', $product->id))
+                  ->orWhere(fn ($x) => $x->where('type', 'category')->where('target_id', $product->category_id));
+            })
+            ->orderBy('discount_value', 'desc')
+            ->first();
+
+        if (! $promo) {
+            return [0.0, null];
+        }
+
+        $discount = $promo->discount_type === 'percent'
+            ? round($lineTotal * (float) $promo->discount_value / 100, 2)
+            : min((float) $promo->discount_value, $lineTotal);
+
+        return [$discount, $promo->id];
+    }
+
+    private function assertOwnsPromotion(Promotion $promotion): void
+    {
+        if ($promotion->business_type !== Setting::activeBusinessType()) {
+            abort(403, 'This promotion belongs to another business type.');
+        }
+    }
+}

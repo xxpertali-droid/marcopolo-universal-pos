@@ -1,0 +1,123 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Models\PaymentMethod;
+use App\Models\PosOrder;
+use App\Models\User;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Hash;
+use Laravel\Sanctum\Sanctum;
+use Tests\TestCase;
+
+class PaymentTest extends TestCase
+{
+    use RefreshDatabase;
+
+    private function user(string $role): User
+    {
+        return User::create([
+            'name' => ucfirst($role), 'email' => $role.'-'.rand(1000, 9999).'@pay.local', 'phone' => '+1000'.rand(100000, 999999),
+            'password' => Hash::make('password123'), 'role' => $role, 'status' => 'active',
+        ]);
+    }
+
+    private function methods(): array
+    {
+        return [
+            'cash' => PaymentMethod::create(['name' => 'Cash', 'code' => 'cash', 'is_cash' => true])->id,
+            'card' => PaymentMethod::create(['name' => 'Card', 'code' => 'card', 'is_cash' => false])->id,
+            'bank' => PaymentMethod::create(['name' => 'Bank Transfer', 'code' => 'bank_transfer', 'is_cash' => false])->id,
+        ];
+    }
+
+    private function order(float $total, string $status = 'paid'): PosOrder
+    {
+        return PosOrder::create([
+            'order_number' => 'POS-'.rand(1000, 9999), 'user_id' => $this->user('cashier')->id,
+            'subtotal' => $total, 'tax' => 0, 'total' => $total, 'paid_amount' => $total,
+            'payment_method' => 'card', 'status' => $status,
+        ]);
+    }
+
+    public function test_cashier_can_record_split_payment(): void
+    {
+        $m = $this->methods();
+        $order = $this->order(100.00);
+
+        Sanctum::actingAs($this->user('cashier'));
+        $this->postJson("/api/v1/orders/{$order->id}/payments", [
+            'payments' => [
+                ['method_id' => $m['cash'], 'amount' => 60],
+                ['method_id' => $m['card'], 'amount' => 40],
+            ],
+        ])->assertStatus(201)->assertJsonCount(2, 'data');
+
+        $this->assertDatabaseCount('payments', 2);
+        // The order reflects the split allocation (cash is the dominant method).
+        $this->assertSame('cash', $order->fresh()->payment_method);
+    }
+
+    public function test_payment_lines_must_settle_total_exactly(): void
+    {
+        $m = $this->methods();
+        $order = $this->order(100.00);
+
+        Sanctum::actingAs($this->user('cashier'));
+        $this->postJson("/api/v1/orders/{$order->id}/payments", [
+            'payments' => [
+                ['method_id' => $m['cash'], 'amount' => 50],
+            ],
+        ])->assertStatus(422);
+
+        $this->assertDatabaseCount('payments', 0);
+    }
+
+    public function test_change_is_supported(): void
+    {
+        $m = $this->methods();
+        $order = $this->order(100.00);
+
+        Sanctum::actingAs($this->user('cashier'));
+        $this->postJson("/api/v1/orders/{$order->id}/payments", [
+            'payments' => [
+                ['method_id' => $m['cash'], 'amount' => 100, 'change' => 0],
+                ['method_id' => $m['bank'], 'amount' => 100, 'change' => 100],
+            ],
+        ])->assertStatus(201);
+    }
+
+    public function test_payment_on_refunded_order_rejected(): void
+    {
+        $m = $this->methods();
+        $order = $this->order(100.00, 'refunded');
+
+        Sanctum::actingAs($this->user('cashier'));
+        $this->postJson("/api/v1/orders/{$order->id}/payments", [
+            'payments' => [['method_id' => $m['cash'], 'amount' => 100]],
+        ])->assertStatus(422);
+    }
+
+    public function test_methods_endpoint(): void
+    {
+        $this->methods();
+        Sanctum::actingAs($this->user('cashier'));
+        $this->getJson('/api/v1/payments/methods')->assertOk()->assertJsonCount(3, 'data');
+    }
+
+    public function test_order_payments_endpoint(): void
+    {
+        $m = $this->methods();
+        $order = $this->order(100.00);
+
+        Sanctum::actingAs($this->user('cashier'));
+        $this->postJson("/api/v1/orders/{$order->id}/payments", [
+            'payments' => [['method_id' => $m['cash'], 'amount' => 100]],
+        ])->assertStatus(201);
+
+        $this->getJson("/api/v1/orders/{$order->id}/payments")
+            ->assertOk()
+            ->assertJsonCount(1, 'data')
+            ->assertJsonPath('data.0.net_amount', '100.00');
+    }
+}

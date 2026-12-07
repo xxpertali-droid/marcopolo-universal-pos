@@ -1,0 +1,291 @@
+import { useCallback, useEffect, useState } from 'react'
+import api from '../../api/client.js'
+import { Card, PageHeader, EmptyState, inputCls, labelCls, PrimaryBtn, GhostBtn, StatusBadge, fmt } from '../../components/ui.jsx'
+import { Icon } from '../../icons.jsx'
+import { useBusiness } from '../../context/BusinessContext.jsx'
+import { matchesBusinessType } from '../../utils/business.js'
+
+// Prescription management for the Medical / Pharmacy vertical.
+// GET /prescriptions · POST|PUT /prescriptions · DELETE /prescriptions/{id}
+// Totals are computed server-side from the product selling price.
+
+const toList = (d) => (Array.isArray(d) ? d : (d?.items || []))
+const toMeta = (d) => (Array.isArray(d) ? { total: d.length, last_page: 1, current_page: 1 } : (d?.meta || { total: 0, last_page: 1, current_page: 1 }))
+const STATUSES = ['dispensed', 'partial', 'awaiting']
+
+const emptyForm = { patient_name: '', patient_phone: '', doctor_name: '', status: 'dispensed', items: [] }
+const emptyItem = { product_id: '', quantity: '1', unit_price: '' }
+
+export default function MedicalPage() {
+  const { businessType } = useBusiness()
+  const [rows, setRows] = useState([])
+  const [meta, setMeta] = useState({ total: 0, last_page: 1, current_page: 1 })
+  const [page, setPage] = useState(1)
+  const [products, setProducts] = useState([])
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [editing, setEditing] = useState(null) // 'new' | row | null
+  const [form, setForm] = useState(emptyForm)
+  const [viewing, setViewing] = useState(null) // row | null
+  const [confirmDelete, setConfirmDelete] = useState(null)
+
+  const load = useCallback(async () => {
+    setLoading(true)
+    try {
+      const r = await api.get(`/prescriptions?per_page=10&page=${page}`)
+      setRows(toList(r.data?.data))
+      setMeta(toMeta(r.data?.data))
+      setError('')
+    } catch (e) {
+      setError(e.response?.data?.message || 'Could not load prescriptions.')
+    } finally { setLoading(false) }
+  }, [page])
+
+  const loadProducts = useCallback(async () => {
+    try {
+      const r = await api.get('/products', { params: { per_page: 100, ...(businessType ? { business_type: businessType } : {}) } })
+      // Business-type isolation: only the active business's products in the picker.
+      setProducts(toList(r.data?.data).filter((x) => matchesBusinessType(x, businessType)))
+    } catch { /* non-critical */ }
+    // businessType dep: refetch the product picker when the business type changes.
+  }, [businessType])
+
+  useEffect(() => { load() }, [load])
+  useEffect(() => { loadProducts() }, [loadProducts])
+
+  const setF = (k, v) => setForm((f) => ({ ...f, [k]: v }))
+  const setItem = (i, k, v) => setForm((f) => ({ ...f, items: f.items.map((row, idx) => idx === i ? { ...row, [k]: v } : row) }))
+  const addItem = () => setForm((f) => ({ ...f, items: [...f.items, { ...emptyItem }] }))
+  const removeItem = (i) => setForm((f) => ({ ...f, items: f.items.filter((_, idx) => idx !== i) }))
+
+  const openNew = () => { setEditing('new'); setForm(emptyForm); setError('') }
+  const openEdit = (row) => {
+    setEditing(row)
+    setForm({
+      patient_name: row.patient_name || '',
+      patient_phone: row.patient_phone || '',
+      doctor_name: row.doctor_name || '',
+      status: row.status || 'dispensed',
+      items: (row.items || []).map((it) => ({ product_id: it.product_id || '', quantity: it.quantity ?? '1', unit_price: it.unit_price ?? '' })),
+    })
+    setError('')
+  }
+
+  const save = async (e) => {
+    e.preventDefault()
+    if (!form.patient_name.trim()) { setError('Please enter the patient name.'); return }
+    const items = form.items.filter((i) => i.product_id)
+    if (items.length === 0) { setError('Add at least one medicine.'); return }
+    const payload = {
+      patient_name: form.patient_name.trim(),
+      patient_phone: form.patient_phone.trim() || null,
+      doctor_name: form.doctor_name.trim() || null,
+      status: form.status,
+      items: items.map((i) => ({ product_id: Number(i.product_id), quantity: Number(i.quantity) || 1, unit_price: i.unit_price === '' ? null : Number(i.unit_price) })),
+    }
+    setBusy(true); setError('')
+    try {
+      if (editing === 'new') await api.post('/prescriptions', payload)
+      else await api.put(`/prescriptions/${editing.id}`, payload)
+      setEditing(null)
+      await load()
+    } catch (err) {
+      setError(backendError(err) || 'Could not save the prescription.')
+    } finally { setBusy(false) }
+  }
+
+  const destroy = async (id) => {
+    setBusy(true); setError('')
+    try {
+      await api.delete(`/prescriptions/${id}`)
+      setConfirmDelete(null)
+      await load()
+    } catch (e) { setError(backendError(e) || 'Could not delete the prescription.') } finally { setBusy(false) }
+  }
+
+  const lineTotal = (it) => (Number(it.unit_price || 0) || 0) * (Number(it.quantity || 0) || 0)
+
+  return (
+    <div className="space-y-6">
+      <PageHeader title="Medical / Pharmacy" subtitle="Prescriptions, dispensing and patient records.">
+        <PrimaryBtn onClick={openNew}>+ New Prescription</PrimaryBtn>
+      </PageHeader>
+
+      {error && <div className="bg-crimson-50 text-crimson-700 rounded-xl px-4 py-3 text-sm">{error}</div>}
+
+      {loading ? (
+        <Card className="grid place-items-center py-16 text-sm text-slate-400">Loading prescriptions…</Card>
+      ) : rows.length === 0 ? (
+        <Card><EmptyState label="No prescriptions yet. Add your first prescription to start dispensing." /></Card>
+      ) : (
+        <Card className="overflow-hidden">
+          <div className="overflow-x-auto">
+            <table className="min-w-full divide-y divide-slate-100">
+              <thead>
+                <tr className="bg-slate-50 text-xs font-semibold uppercase tracking-wide text-slate-500">
+                  <th className="px-5 py-3 text-start">Patient</th>
+                  <th className="px-5 py-3 text-start">Doctor</th>
+                  <th className="px-5 py-3 text-start">Items</th>
+                  <th className="px-5 py-3 text-start">Total</th>
+                  <th className="px-5 py-3 text-start">Status</th>
+                  <th className="px-5 py-3 text-end">Actions</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {rows.map((row) => (
+                  <tr key={row.id} className="hover:bg-slate-50/60">
+                    <td className="px-5 py-3">
+                      <p className="text-sm font-semibold text-slate-800">{row.patient_name}</p>
+                      {row.patient_phone && <p className="text-xs text-slate-500">{row.patient_phone}</p>}
+                    </td>
+                    <td className="px-5 py-3 text-sm text-slate-600">{row.doctor_name || '—'}</td>
+                    <td className="px-5 py-3 text-sm text-slate-600">{(row.items || []).length}</td>
+                    <td className="px-5 py-3 text-sm font-semibold text-slate-800">{fmt(row.total)}</td>
+                    <td className="px-5 py-3"><StatusBadge value={row.status} /></td>
+                    <td className="px-5 py-3">
+                      <div className="flex items-center justify-end gap-2">
+                        <button onClick={() => setViewing(row)} className="rounded-lg bg-white p-1.5 text-slate-500 ring-1 ring-slate-200 hover:text-navy" aria-label="View prescription">
+                          <Icon name="eye" className="h-4 w-4" />
+                        </button>
+                        <button onClick={() => openEdit(row)} className="rounded-lg bg-white p-1.5 text-slate-500 ring-1 ring-slate-200 hover:text-navy" aria-label="Edit prescription">
+                          <Icon name="edit" className="h-4 w-4" />
+                        </button>
+                        {confirmDelete === row.id ? (
+                          <>
+                            <button onClick={() => destroy(row.id)} disabled={busy} className="rounded-lg bg-crimson-600 px-2 py-1.5 text-xs font-semibold text-white">Confirm</button>
+                            <button onClick={() => setConfirmDelete(null)} className="rounded-lg bg-white px-2 py-1.5 text-xs text-slate-500 ring-1 ring-slate-200">Cancel</button>
+                          </>
+                        ) : (
+                          <button onClick={() => setConfirmDelete(row.id)} className="rounded-lg bg-white p-1.5 text-slate-400 ring-1 ring-slate-200 hover:text-crimson-600" aria-label="Delete prescription">
+                            <Icon name="trash" className="h-4 w-4" />
+                          </button>
+                        )}
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <Pagination meta={meta} page={page} setPage={setPage} />
+        </Card>
+      )}
+
+      {/* Create / edit modal */}
+      {(editing === 'new' || editing) && (
+        <form onSubmit={save} className="fixed inset-0 z-50 flex items-center justify-center p-4">
+          <div className="absolute inset-0 bg-slate-900/50" onClick={() => setEditing(null)} />
+          <div className="relative w-full max-w-lg rounded-2xl bg-white p-6 shadow-2xl max-h-[90vh] overflow-y-auto">
+            <div className="flex items-center justify-between mb-4">
+              <h2 className="text-lg font-bold">{editing === 'new' ? 'New Prescription' : 'Edit Prescription'}</h2>
+              <button type="button" onClick={() => setEditing(null)} className="text-slate-400 hover:text-slate-600"><Icon name="x" className="h-5 w-5" /></button>
+            </div>
+
+            <div className="space-y-3">
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className={labelCls}>Patient name</label>
+                  <input value={form.patient_name} onChange={(e) => setF('patient_name', e.target.value)} className={inputCls} autoFocus />
+                </div>
+                <div>
+                  <label className={labelCls}>Patient phone</label>
+                  <input value={form.patient_phone} onChange={(e) => setF('patient_phone', e.target.value)} className={inputCls} />
+                </div>
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className={labelCls}>Doctor</label>
+                  <input value={form.doctor_name} onChange={(e) => setF('doctor_name', e.target.value)} className={inputCls} />
+                </div>
+                <div>
+                  <label className={labelCls}>Status</label>
+                  <select value={form.status} onChange={(e) => setF('status', e.target.value)} className={inputCls}>
+                    {STATUSES.map((s) => <option key={s} value={s}>{s}</option>)}
+                  </select>
+                </div>
+              </div>
+
+              <div>
+                <div className="flex items-center justify-between mb-1">
+                  <label className={labelCls}>Medicines</label>
+                  <button type="button" onClick={addItem} className="text-xs font-semibold text-navy hover:underline">+ Add medicine</button>
+                </div>
+                {form.items.length === 0 && <p className="text-xs text-slate-400 mb-1">No medicines added.</p>}
+                {form.items.map((item, i) => (
+                  <div key={i} className="grid grid-cols-[1fr_76px_110px_auto] gap-2 mb-2 items-center">
+                    <select value={item.product_id} onChange={(e) => setItem(i, 'product_id', e.target.value)} className={inputCls}>
+                      <option value="">Medicine…</option>
+                      {products.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+                    </select>
+                    <input type="number" min="1" value={item.quantity} onChange={(e) => setItem(i, 'quantity', e.target.value)} className={inputCls} placeholder="Qty" />
+                    <input type="number" min="0" step="any" value={item.unit_price} onChange={(e) => setItem(i, 'unit_price', e.target.value)} className={inputCls} placeholder="Price" />
+                    <button type="button" onClick={() => removeItem(i)} className="text-slate-400 hover:text-crimson-600"><Icon name="x" className="h-4 w-4" /></button>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            {error && <p className="text-sm text-crimson-600 bg-crimson-50 rounded-lg px-3 py-2 mt-3">{error}</p>}
+            <div className="flex justify-end gap-2 mt-5">
+              <GhostBtn type="button" onClick={() => setEditing(null)}>Cancel</GhostBtn>
+              <PrimaryBtn type="submit" disabled={busy}>{busy ? 'Saving…' : 'Save Prescription'}</PrimaryBtn>
+            </div>
+          </div>
+        </form>
+      )}
+
+      {/* View modal */}
+      {viewing && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+          <div className="absolute inset-0 bg-slate-900/50" onClick={() => setViewing(null)} />
+          <div className="relative w-full max-w-md rounded-2xl bg-white p-6 shadow-2xl">
+            <div className="flex items-center justify-between mb-4">
+              <h2 className="text-lg font-bold">Prescription #{viewing.id}</h2>
+              <button type="button" onClick={() => setViewing(null)} className="text-slate-400 hover:text-slate-600"><Icon name="x" className="h-5 w-5" /></button>
+            </div>
+            <div className="space-y-2 text-sm">
+              <p><span className="text-slate-500">Patient:</span> <span className="font-semibold">{viewing.patient_name}</span>{viewing.patient_phone ? ` · ${viewing.patient_phone}` : ''}</p>
+              {viewing.doctor_name && <p><span className="text-slate-500">Doctor:</span> {viewing.doctor_name}</p>}
+              <p><span className="text-slate-500">Status:</span> <StatusBadge value={viewing.status} /></p>
+              <p className="text-slate-500 pt-2">Medicines</p>
+              <ul className="divide-y divide-slate-100 rounded-xl ring-1 ring-slate-200">
+                {(viewing.items || []).map((it, i) => (
+                  <li key={i} className="flex items-center justify-between px-4 py-2.5 text-sm">
+                    <div>
+                      <p className="font-medium text-slate-700">{it.name || `Product #${it.product_id}`}</p>
+                      <p className="text-xs text-slate-500">{it.quantity} × {fmt(it.unit_price)}</p>
+                    </div>
+                    <span className="font-semibold text-slate-800">{fmt(lineTotal(it))}</span>
+                  </li>
+                ))}
+              </ul>
+              <div className="flex justify-between border-t border-slate-100 pt-3 mt-3">
+                <span className="font-semibold text-slate-700">Total</span>
+                <span className="font-bold text-slate-900">{fmt(viewing.total)}</span>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  )
+}
+
+function Pagination({ meta, page, setPage }) {
+  if (!meta || meta.last_page <= 1) return null
+  return (
+    <div className="flex items-center justify-between px-5 py-3 border-t border-slate-100">
+      <span className="text-xs text-slate-500">Page {page} of {meta.last_page} · {meta.total} total</span>
+      <div className="flex gap-2">
+        <GhostBtn type="button" disabled={page <= 1} onClick={() => setPage((p) => p - 1)}>Prev</GhostBtn>
+        <GhostBtn type="button" disabled={page >= meta.last_page} onClick={() => setPage((p) => p + 1)}>Next</GhostBtn>
+      </div>
+    </div>
+  )
+}
+
+const backendError = (err) =>
+  err?.response?.data?.errors
+    ? Object.values(err.response.data.errors).flat().join(' · ')
+    : err?.response?.data?.message

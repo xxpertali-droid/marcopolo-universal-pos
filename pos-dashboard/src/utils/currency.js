@@ -1,0 +1,248 @@
+// Centralized currency configuration + conversion for MarcoPolo POS.
+//
+// Monetary values are STORED as numbers in the business **base currency** and
+// are NEVER rewritten when the display currency changes. This module converts a
+// stored (base) amount to the display currency on the fly using the saved
+// exchange rates, then formats it. The active config is applied once settings
+// load (see CurrencySync) and persisted locally so the first paint is correct.
+//
+// Conversion contract: every amount passed to formatMoney()/convertAmount() is
+// in the BASE currency. A value is only ever converted once (here); callers
+// never pre-convert, so double conversion cannot happen. If the display
+// currency has no configured rate the value is rendered in the base currency
+// instead — a correct number is always preferred over a wrong one.
+
+import { useSyncExternalStore } from 'react'
+
+// The supported currency set. This MUST match App\Services\CurrencyService
+// ::SUPPORTED in the backend exactly — a currency an admin selects in Settings
+// must always be formatable here (same symbol, precision, locale, separators,
+// position). The per-currency `thousands`/`decimal` are the intrinsic default
+// separators; an admin can override them per-install via the Currency settings
+// (currency_thousands_sep / currency_decimal_sep).
+export const CURRENCIES = {
+  PKR: { code: 'PKR', symbol: 'Rs', precision: 2, locale: 'en-PK', position: 'before', thousands: ',', decimal: '.' },
+  USD: { code: 'USD', symbol: '$', precision: 2, locale: 'en-US', position: 'before', thousands: ',', decimal: '.' },
+  GBP: { code: 'GBP', symbol: '£', precision: 2, locale: 'en-GB', position: 'before', thousands: ',', decimal: '.' },
+  EUR: { code: 'EUR', symbol: '€', precision: 2, locale: 'de-DE', position: 'before', thousands: '.', decimal: ',' },
+  AED: { code: 'AED', symbol: 'AED ', precision: 2, locale: 'en-AE', position: 'before', thousands: ',', decimal: '.' },
+  SAR: { code: 'SAR', symbol: 'SR ', precision: 2, locale: 'en-SA', position: 'before', thousands: ',', decimal: '.' },
+  INR: { code: 'INR', symbol: '₹', precision: 2, locale: 'en-IN', position: 'before', thousands: ',', decimal: '.' },
+  CNY: { code: 'CNY', symbol: '¥', precision: 2, locale: 'zh-CN', position: 'before', thousands: ',', decimal: '.' },
+  JPY: { code: 'JPY', symbol: '¥', precision: 0, locale: 'ja-JP', position: 'before', thousands: ',', decimal: '.' },
+  AUD: { code: 'AUD', symbol: 'A$', precision: 2, locale: 'en-AU', position: 'before', thousands: ',', decimal: '.' },
+  CAD: { code: 'CAD', symbol: 'C$', precision: 2, locale: 'en-CA', position: 'before', thousands: ',', decimal: '.' },
+  TRY: { code: 'TRY', symbol: '₺', precision: 2, locale: 'tr-TR', position: 'before', thousands: '.', decimal: ',' },
+  BDT: { code: 'BDT', symbol: '৳', precision: 2, locale: 'bn-BD', position: 'before', thousands: ',', decimal: '.' },
+}
+
+const STORAGE_KEY = 'marcopolo_currency'
+
+// Default: base + display = PKR (per the commercial baseline).
+const DEFAULTS = {
+  code: 'PKR',
+  symbol: 'Rs',
+  precision: 2,
+  locale: 'en-PK',
+  position: 'before',
+  thousands: ',',
+  decimal: '.',
+  baseCurrency: 'PKR',
+  rates: {},
+  ratesSource: null,
+  ratesUpdatedAt: null,
+}
+
+let config = loadStoredConfig()
+const listeners = new Set()
+
+function loadStoredConfig() {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY)
+    if (raw) return { ...DEFAULTS, ...JSON.parse(raw) }
+  } catch { /* ignore corrupt storage */ }
+  return { ...DEFAULTS }
+}
+
+function notify() {
+  listeners.forEach((fn) => fn())
+}
+
+/**
+ * Apply a currency config (from the backend settings payload) and persist it.
+ * Accepts either a full config object or just a currency code. The payload may
+ * carry `base_currency`, `exchange_rates`, `exchange_rates_source` and
+ * `exchange_rates_updated_at` (see CurrencyService::rateMeta()).
+ */
+export function applyCurrencyConfig(cfg) {
+  if (!cfg) return
+  let next
+  if (typeof cfg === 'string') {
+    const meta = CURRENCIES[cfg.toUpperCase()]
+    next = { ...DEFAULTS, ...meta }
+  } else {
+    const code = String(cfg.code || cfg.currency || '').toUpperCase()
+    const meta = CURRENCIES[code] || {}
+    next = {
+      ...DEFAULTS,
+      ...meta,
+      ...cfg,
+      code: code || DEFAULTS.code,
+      baseCurrency: String(cfg.base_currency || DEFAULTS.baseCurrency).toUpperCase(),
+      rates: (cfg.exchange_rates && typeof cfg.exchange_rates === 'object' ? cfg.exchange_rates : DEFAULTS.rates),
+      ratesSource: cfg.exchange_rates_source ?? null,
+      ratesUpdatedAt: cfg.exchange_rates_updated_at ?? null,
+    }
+    if (cfg.symbol == null) next.symbol = meta.symbol || DEFAULTS.symbol
+  }
+  config = next
+  try { localStorage.setItem(STORAGE_KEY, JSON.stringify(config)) } catch { /* quota */ }
+  notify()
+}
+
+export function getCurrencyConfig() {
+  return config
+}
+
+/**
+ * The currency that amounts are ACTUALLY shown in. When the display currency
+ * has no configured exchange rate, formatMoney falls back to the base currency
+ * (a correct number is preferred over a wrong conversion) — so the *effective*
+ * display currency is the base currency in that case. Input controls (discount,
+ * amount-received) must use this so the symbol they show and the conversion
+ * they apply match what the cashier sees, and a foreign input is never
+ * silently reinterpreted as base.
+ */
+export function effectiveDisplayConfig(cfg = config) {
+  const base = cfg.baseCurrency || DEFAULTS.baseCurrency
+  const to = String(cfg.code || base).toUpperCase()
+  if (to === base) return cfg
+  const rate = (cfg.rates && cfg.rates[to]) || null
+  if (rate) return cfg
+  const meta = CURRENCIES[base] || {}
+  return {
+    ...cfg,
+    code: base,
+    symbol: meta.symbol ?? cfg.symbol,
+    precision: meta.precision ?? cfg.precision,
+    locale: meta.locale ?? cfg.locale,
+    position: meta.position ?? cfg.position,
+  }
+}
+
+/**
+ * Exchange rate from the base currency to `code`. 1 when code === base; null
+ * when no valid rate is configured.
+ */
+export function getExchangeRate(code, cfg = config) {
+  const to = String(code || cfg.code).toUpperCase()
+  if (to === cfg.baseCurrency) return 1
+  return (cfg.rates && cfg.rates[to]) || null
+}
+
+/**
+ * Convert a base-currency amount to the display currency. Returns the converted
+ * number (rounded to the display currency's precision), or null when no rate is
+ * configured (callers must not treat null as a valid conversion). Never mutates.
+ */
+export function convertAmount(value, cfg = config) {
+  const n = Number(value || 0)
+  if (!Number.isFinite(n)) return null
+  const rate = getExchangeRate(cfg.code, cfg)
+  if (rate == null) return null
+  if (rate === 1) return n
+  const p = Number(CURRENCIES[cfg.code]?.precision ?? cfg.precision ?? 2)
+  return Number((n / rate).toFixed(p))
+}
+
+/**
+ * Inverse of convertAmount: convert a DISPLAY-currency input amount into the
+ * base currency (rounded to the base currency's precision) so it can be
+ * persisted/compared against stored base amounts. Returns null when no rate is
+ * configured (callers must decide a safe fallback rather than silently
+ * reinterpreting a foreign amount as base). Never mutates.
+ */
+export function convertFromDisplay(value, cfg = config) {
+  const n = Number(value || 0)
+  if (!Number.isFinite(n)) return null
+  const rate = getExchangeRate(cfg.code, cfg)
+  if (rate == null) return null
+  if (rate === 1) return n
+  const basePrec = Number(CURRENCIES[cfg.baseCurrency]?.precision ?? cfg.precision ?? 2)
+  return Number((n * rate).toFixed(basePrec))
+}
+
+function subscribe(fn) {
+  listeners.add(fn)
+  return () => listeners.delete(fn)
+}
+
+/**
+ * Format a numeric amount. The value is assumed to be in the base currency; it
+ * is converted to the display currency on the fly. When the display currency
+ * has no configured rate, the amount is rendered in the base currency instead
+ * (so the shown number is never a wrong conversion).
+ */
+export function formatMoney(value, cfg = config) {
+  const n = Number(value || 0)
+  if (!Number.isFinite(n)) return value
+
+  let displayCfg = cfg
+  let amount = n
+
+  const base = cfg.baseCurrency || 'PKR'
+  const to = String(cfg.code || base).toUpperCase()
+  if (to !== base) {
+    const rate = (cfg.rates && cfg.rates[to]) || null
+    if (rate) {
+      amount = n / rate
+    } else {
+      // No rate for the display currency: show the base amount with the base
+      // symbol rather than a wrong converted number.
+      const meta = CURRENCIES[base]
+      displayCfg = {
+        ...cfg,
+        code: base,
+        symbol: meta?.symbol ?? cfg.symbol,
+        precision: meta?.precision ?? cfg.precision,
+        locale: meta?.locale ?? cfg.locale,
+        position: meta?.position ?? cfg.position,
+      }
+      amount = n
+    }
+  }
+
+  const p = Number(displayCfg.precision ?? 2)
+  const rounded = Number(amount.toFixed(p))
+  const [intPart, frac] = rounded.toFixed(p).split('.')
+  // Grouping uses the configured thousands separator (the currency's intrinsic
+  // default, or an admin override) when present — deterministic across
+  // browsers. Falls back to the Intl locale only for a legacy config that
+  // carries no separator.
+  const thousands = displayCfg.thousands
+  let grouped
+  if (thousands) {
+    grouped = intPart.replace(/\B(?=(\d{3})+(?!\d))/g, thousands)
+  } else {
+    try {
+      grouped = Number(intPart).toLocaleString(displayCfg.locale || 'en-PK')
+    } catch {
+      grouped = intPart
+    }
+  }
+  // The decimal separator is the configured one (currency default or admin
+  // override) — never hardcoded, so EUR/TRY comma decimals render correctly.
+  const decimalSep = displayCfg.decimal ?? '.'
+  const body = p > 0 ? `${grouped}${decimalSep}${frac}` : grouped
+  const symbol = displayCfg.symbol ?? ''
+  return displayCfg.position === 'after' ? `${body} ${symbol}`.trim() : `${symbol}${body}`.trim()
+}
+
+/**
+ * React hook: returns the active currency config and a stable `format` fn.
+ * Re-renders whenever the config changes (e.g. an admin switches currency).
+ */
+export function useCurrency() {
+  useSyncExternalStore(subscribe, getCurrencyConfig, getCurrencyConfig)
+  return { config, format: formatMoney }
+}

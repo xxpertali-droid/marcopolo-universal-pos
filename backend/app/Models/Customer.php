@@ -1,0 +1,245 @@
+<?php
+
+namespace App\Models;
+
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Factories\HasFactory;
+use Illuminate\Validation\ValidationException;
+
+class Customer extends Model
+{
+    use HasFactory;
+
+    protected $fillable = [
+        'name',
+        'phone',
+        'email',
+        'address',
+        'balance',
+        'group_id',
+        'card_number',
+        'price_level',
+        'salesman_id',
+        'route_id',
+        'credit_limit',
+        'credit_due_days',
+        'loyalty_points',
+        'total_spent',
+    ];
+
+    protected $casts = [
+        'balance' => 'decimal:2',
+        'credit_limit' => 'decimal:2',
+        'loyalty_points' => 'integer',
+        'total_spent' => 'decimal:2',
+    ];
+
+    public function orders(): HasMany
+    {
+        return $this->hasMany(PosOrder::class);
+    }
+
+    public function ledgerEntries(): HasMany
+    {
+        return $this->hasMany(CustomerLedgerEntry::class);
+    }
+
+    public function group(): BelongsTo
+    {
+        return $this->belongsTo(CustomerGroup::class, 'group_id');
+    }
+
+    public function salesman(): BelongsTo
+    {
+        return $this->belongsTo(Salesman::class);
+    }
+
+    public function route(): BelongsTo
+    {
+        return $this->belongsTo(Route::class);
+    }
+
+    /**
+     * The price a product is billed at for this customer, based on their price
+     * level. Wholesale / Dealer customers use the product's wholesale_price when
+     * set; Retail customers (and anything without a level) use selling_price.
+     */
+    public function priceFor(Product $product): float
+    {
+        if (in_array($this->price_level, ['wholesale', 'dealer'], true)) {
+            $wholesale = (float) $product->wholesale_price;
+            if ($wholesale > 0) {
+                return $wholesale;
+            }
+        }
+
+        return (float) $product->selling_price;
+    }
+
+    public function loyaltyEntries(): HasMany
+    {
+        return $this->hasMany(CustomerLoyaltyEntry::class);
+    }
+
+    /**
+     * The effective credit limit: the customer's own value, else the group's.
+     */
+    public function effectiveCreditLimit(): ?float
+    {
+        if ($this->credit_limit !== null) {
+            return (float) $this->credit_limit;
+        }
+
+        return $this->group?->credit_limit !== null ? (float) $this->group->credit_limit : null;
+    }
+
+    /**
+     * True when the customer is over their credit limit (outstanding > limit).
+     */
+    public function isOverCreditLimit(): bool
+    {
+        $limit = $this->effectiveCreditLimit();
+
+        return $limit !== null && (float) $this->balance > $limit;
+    }
+
+    /**
+     * Accrue loyalty points (1 point per whole currency unit spent) and track
+     * lifetime spend, writing an auditable ledger entry. Call inside a
+     * transaction on a completed sale. Returns the ledger row (or null when the
+     * amount accrues no whole points).
+     */
+    public function accrueLoyalty(float $amount, ?string $reference = null, ?string $description = null, ?int $userId = null): ?CustomerLoyaltyEntry
+    {
+        $this->total_spent = round((float) $this->total_spent + $amount, 2);
+        $points = (int) floor($amount);
+        if ($points > 0) {
+            $this->loyalty_points = (int) $this->loyalty_points + $points;
+        }
+        $this->save();
+
+        if ($points <= 0) {
+            return null;
+        }
+
+        return $this->loyaltyEntries()->create([
+            'points' => $points,
+            'balance_after' => (int) $this->loyalty_points,
+            'type' => 'earned',
+            'reference' => $reference,
+            'description' => $description,
+            'user_id' => $userId,
+        ]);
+    }
+
+    /**
+     * Redeem loyalty points for a discount (1 point = 1 currency unit). Throws
+     * a ValidationException when the balance is insufficient. Call inside a
+     * transaction. Returns the ledger row.
+     */
+    public function redeemLoyalty(int $points, ?string $reference = null, ?string $description = null, ?int $userId = null): CustomerLoyaltyEntry
+    {
+        if ($points <= 0) {
+            throw ValidationException::withMessages(['points' => 'Points to redeem must be greater than zero.']);
+        }
+        if ((int) $this->loyalty_points < $points) {
+            throw ValidationException::withMessages(['points' => 'The customer does not have enough loyalty points.']);
+        }
+
+        $this->loyalty_points = (int) $this->loyalty_points - $points;
+        $this->save();
+
+        return $this->loyaltyEntries()->create([
+            'points' => -$points,
+            'balance_after' => (int) $this->loyalty_points,
+            'type' => 'redeemed',
+            'reference' => $reference,
+            'description' => $description,
+            'user_id' => $userId,
+        ]);
+    }
+
+    /**
+     * Reverse the loyalty entries for a sale when it is refunded: earned points
+     * are clawed back (never below zero — already-spent points are not chased),
+     * and redeemed points are returned to the balance. Call inside a transaction.
+     */
+    public function reverseLoyaltyForReference(?string $reference, ?int $userId = null): void
+    {
+        if (! $reference) {
+            return;
+        }
+
+        $entries = $this->loyaltyEntries()->where('reference', $reference)->get();
+
+        foreach ($entries as $entry) {
+            $pts = (int) $entry->points;
+
+            if ($entry->type === 'earned' && $pts > 0) {
+                $deduct = min($pts, (int) $this->loyalty_points);
+                if ($deduct <= 0) {
+                    continue;
+                }
+                $this->loyalty_points = (int) $this->loyalty_points - $deduct;
+                $this->save();
+                $this->loyaltyEntries()->create([
+                    'points' => -$deduct,
+                    'balance_after' => (int) $this->loyalty_points,
+                    'type' => 'redeemed',
+                    'reference' => 'REV-'.$reference,
+                    'description' => 'Refund reversal '.$reference,
+                    'user_id' => $userId,
+                ]);
+            } elseif ($entry->type === 'redeemed' && $pts < 0) {
+                $this->loyalty_points = (int) $this->loyalty_points + abs($pts);
+                $this->save();
+                $this->loyaltyEntries()->create([
+                    'points' => abs($pts),
+                    'balance_after' => (int) $this->loyalty_points,
+                    'type' => 'earned',
+                    'reference' => 'REV-'.$reference,
+                    'description' => 'Refund reversal '.$reference,
+                    'user_id' => $userId,
+                ]);
+            }
+        }
+    }
+
+    /**
+     * Record a credit sale (customer owes more). Call inside a transaction.
+     */
+    public function charge(float $amount, ?string $reference, ?string $description, ?int $userId): CustomerLedgerEntry
+    {
+        $this->balance = round((float) $this->balance + $amount, 2);
+        $this->save();
+
+        return $this->ledgerEntries()->create([
+            'type' => 'sale',
+            'amount' => $amount,
+            'balance_after' => $this->balance,
+            'reference' => $reference,
+            'description' => $description,
+            'user_id' => $userId,
+        ]);
+    }
+
+    /**
+     * Record a payment received (customer owes less). Call inside a transaction.
+     */
+    public function receivePayment(float $amount, ?string $reference, ?string $description, ?int $userId): CustomerLedgerEntry
+    {
+        $this->balance = round((float) $this->balance - $amount, 2);
+        $this->save();
+
+        return $this->ledgerEntries()->create([
+            'type' => 'payment',
+            'amount' => $amount,
+            'balance_after' => $this->balance,
+            'reference' => $reference,
+            'description' => $description,
+            'user_id' => $userId,
+        ]);
+    }
+}

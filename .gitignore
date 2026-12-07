@@ -1,0 +1,47 @@
+# ============================================================
+# MarcoPolo POS — root .gitignore (repo root = C:\Projects)
+# Single repo: backend/ (Laravel) + pos-dashboard/ (React) + docs.
+# ============================================================
+
+# --- Secrets & local env (NEVER commit) ----------------------
+# .env, .env.testing, .env.production, etc. — keep .env.example
+.env
+.env.*
+!.env.example
+!.env.testing.example
+
+# --- Composer / PHP ------------------------------------------
+vendor/
+/auth.json
+.phpunit.result.cache
+.phpunit.cache/
+.phpactor.json
+
+# --- Node / Vite ---------------------------------------------
+node_modules/
+dist/
+
+# --- Laravel cache / logs (nested storage/.gitignore also covers) --
+storage/logs/*.log
+public/storage
+public/hot
+public/build
+storage/*.key
+
+# --- Deployment staging: redundant copies + build artifacts ---
+production-prep/backend/
+production-prep/frontend/
+production-prep/packages/*.zip
+
+# --- Scratch / non-POS files ---------------------------------
+sample.html
+litellm-config.yaml
+
+# --- OS / IDE ------------------------------------------------
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+.fleet/
+.nova/
+.zed/

@@ -1,0 +1,180 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Models\Category;
+use App\Models\Product;
+use App\Models\Supplier;
+use App\Models\User;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Hash;
+use Laravel\Sanctum\Sanctum;
+use Tests\TestCase;
+
+class PurchaseTest extends TestCase
+{
+    use RefreshDatabase;
+
+    private function user(string $role): User
+    {
+        return User::create([
+            'name' => ucfirst($role), 'email' => $role.'@purchase.local', 'phone' => '+1000'.rand(100000, 999999),
+            'password' => Hash::make('password123'), 'role' => $role, 'status' => 'active',
+        ]);
+    }
+
+    private function product(int $stock = 5): Product
+    {
+        $cat = Category::create(['name' => 'Cat', 'slug' => 'cat']);
+        return Product::create([
+            'category_id' => $cat->id, 'name' => 'Item', 'sku' => 'ITM-'.rand(1000, 9999),
+            'selling_price' => 10, 'purchase_price' => 2, 'stock_quantity' => $stock, 'low_stock_threshold' => 1, 'is_active' => true,
+        ]);
+    }
+
+    public function test_admin_can_receive_stock_and_increases_supplier_payable(): void
+    {
+        $admin = $this->user('admin');
+        Sanctum::actingAs($admin);
+        $supplier = Supplier::create(['name' => 'Fresh Co.', 'phone' => '+1000111000']);
+        $product = $this->product(stock: 5);
+
+        $r = $this->postJson('/api/v1/purchases', [
+            'supplier_id' => $supplier->id,
+            'items' => [['product_id' => $product->id, 'quantity' => 10, 'unit_cost' => 2.00]],
+            'paid_amount' => 0,
+            'reference' => 'PUR-TEST',
+        ]);
+
+        $r->assertStatus(201)->assertJsonPath('data.status', 'partial');
+        $this->assertDatabaseHas('products', ['id' => $product->id, 'stock_quantity' => 15]);
+        $this->assertDatabaseHas('suppliers', ['id' => $supplier->id, 'payable' => '20.00']);
+        $this->assertDatabaseHas('stock_adjustments', ['product_id' => $product->id, 'type' => 'purchase', 'quantity_change' => 10]);
+    }
+
+    public function test_admin_can_return_purchase_and_reverse_stock(): void
+    {
+        $admin = $this->user('admin');
+        Sanctum::actingAs($admin);
+        $supplier = Supplier::create(['name' => 'Fresh Co.', 'phone' => '+1000111000']);
+        $product = $this->product(stock: 5);
+
+        $id = $this->postJson('/api/v1/purchases', [
+            'supplier_id' => $supplier->id,
+            'items' => [['product_id' => $product->id, 'quantity' => 10, 'unit_cost' => 2.00]],
+            'paid_amount' => 0,
+        ])->json('data.id');
+
+        $this->postJson("/api/v1/purchases/{$id}/return")->assertStatus(200)->assertJsonPath('data.status', 'returned');
+        $this->assertDatabaseHas('products', ['id' => $product->id, 'stock_quantity' => 5]);
+        $this->assertDatabaseHas('suppliers', ['id' => $supplier->id, 'payable' => '0.00']);
+    }
+
+    public function test_cashier_cannot_create_purchase(): void
+    {
+        Sanctum::actingAs($this->user('cashier'));
+        $supplier = Supplier::create(['name' => 'Fresh Co.', 'phone' => '+1000111000']);
+        $product = $this->product();
+        $this->postJson('/api/v1/purchases', [
+            'supplier_id' => $supplier->id,
+            'items' => [['product_id' => $product->id, 'quantity' => 1, 'unit_cost' => 2.00]],
+        ])->assertStatus(403);
+    }
+
+    public function test_admin_can_create_multi_item_purchase_with_totals_and_notes(): void
+    {
+        $admin = $this->user('admin');
+        Sanctum::actingAs($admin);
+        $supplier = Supplier::create(['name' => 'Fresh Co.', 'phone' => '+1000111000']);
+        $p1 = $this->product(stock: 5);
+        $p2 = Product::create([
+            'category_id' => Category::create(['name' => 'Cat2', 'slug' => 'cat2'])->id,
+            'name' => 'Item2', 'sku' => 'ITM-'.rand(1000, 9999),
+            'selling_price' => 9, 'purchase_price' => 3.50, 'stock_quantity' => 3, 'low_stock_threshold' => 1, 'is_active' => true,
+        ]);
+
+        $r = $this->postJson('/api/v1/purchases', [
+            'supplier_id' => $supplier->id,
+            'items' => [
+                ['product_id' => $p1->id, 'quantity' => 10, 'unit_cost' => 2.00],
+                ['product_id' => $p2->id, 'quantity' => 4, 'unit_cost' => 3.50],
+            ],
+            'paid_amount' => 10.00,
+            'reference' => 'INV-1001',
+            'notes' => 'Weekly restock',
+            'purchase_date' => '2026-11-28',
+        ]);
+
+        $id = $r->json('data.id');
+        $r->assertStatus(201)
+            ->assertJsonPath('data.subtotal', '34.00')
+            ->assertJsonPath('data.total', '34.00')
+            ->assertJsonPath('data.credit_amount', '24.00')
+            ->assertJsonPath('data.status', 'partial')
+            ->assertJsonPath('data.notes', 'Weekly restock');
+
+        // Purchase + items persisted inside a transaction
+        $this->assertDatabaseHas('purchases', [
+            'supplier_id' => $supplier->id, 'reference' => 'INV-1001',
+            'subtotal' => '34.00', 'total' => '34.00', 'paid_amount' => '10.00',
+            'credit_amount' => '24.00', 'notes' => 'Weekly restock', 'purchase_date' => '2026-11-28',
+        ]);
+        $this->assertDatabaseHas('purchase_items', ['purchase_id' => $id, 'product_id' => $p1->id, 'quantity' => 10, 'unit_cost' => '2.00', 'line_total' => '20.00']);
+        $this->assertDatabaseHas('purchase_items', ['purchase_id' => $id, 'product_id' => $p2->id, 'quantity' => 4, 'unit_cost' => '3.50', 'line_total' => '14.00']);
+
+        // Stock updated per line
+        $this->assertDatabaseHas('products', ['id' => $p1->id, 'stock_quantity' => 15]);
+        $this->assertDatabaseHas('products', ['id' => $p2->id, 'stock_quantity' => 7]);
+
+        // Supplier payable = outstanding credit, with purchase + payment ledger entries
+        $this->assertDatabaseHas('suppliers', ['id' => $supplier->id, 'payable' => '24.00']);
+        $this->assertDatabaseHas('supplier_ledger_entries', ['supplier_id' => $supplier->id, 'type' => 'purchase', 'amount' => '34.00', 'balance_after' => '34.00']);
+        $this->assertDatabaseHas('supplier_ledger_entries', ['supplier_id' => $supplier->id, 'type' => 'payment', 'amount' => '10.00', 'balance_after' => '24.00']);
+    }
+
+    public function test_purchase_rejects_invalid_quantity(): void
+    {
+        $admin = $this->user('admin');
+        Sanctum::actingAs($admin);
+        $supplier = Supplier::create(['name' => 'Fresh Co.', 'phone' => '+1000111000']);
+        $product = $this->product();
+        $this->postJson('/api/v1/purchases', [
+            'supplier_id' => $supplier->id,
+            'items' => [['product_id' => $product->id, 'quantity' => 0, 'unit_cost' => 2.00]],
+        ])->assertStatus(422);
+        $this->assertDatabaseHas('products', ['id' => $product->id, 'stock_quantity' => 5]);
+    }
+
+    public function test_purchase_requires_supplier_and_line_items(): void
+    {
+        $admin = $this->user('admin');
+        Sanctum::actingAs($admin);
+        $this->postJson('/api/v1/purchases', ['supplier_id' => null, 'items' => []])
+            ->assertStatus(422)
+            ->assertJsonValidationErrors(['supplier_id', 'items']);
+    }
+
+    public function test_unauthenticated_cannot_create_purchase(): void
+    {
+        $supplier = Supplier::create(['name' => 'Fresh Co.', 'phone' => '+1000111000']);
+        $product = $this->product();
+        $this->postJson('/api/v1/purchases', [
+            'supplier_id' => $supplier->id,
+            'items' => [['product_id' => $product->id, 'quantity' => 1, 'unit_cost' => 2.00]],
+        ])->assertStatus(401);
+    }
+
+    public function test_index_filters_purchases_by_supplier(): void
+    {
+        Sanctum::actingAs($this->user('admin'));
+        $s1 = Supplier::create(['name' => 'Fresh Co.', 'phone' => '+1000111000']);
+        $s2 = Supplier::create(['name' => 'Other Co.', 'phone' => '+1000111001']);
+        $product = $this->product();
+        $this->postJson('/api/v1/purchases', ['supplier_id' => $s1->id, 'items' => [['product_id' => $product->id, 'quantity' => 2, 'unit_cost' => 2.00]], 'paid_amount' => 0]);
+        $this->postJson('/api/v1/purchases', ['supplier_id' => $s2->id, 'items' => [['product_id' => $product->id, 'quantity' => 2, 'unit_cost' => 2.00]], 'paid_amount' => 0]);
+
+        $r = $this->getJson('/api/v1/purchases?supplier_id='.$s1->id);
+        $r->assertStatus(200)->assertJsonPath('data.meta.total', 1);
+        $this->assertSame($s1->id, $r->json('data.items.0.supplier.id'));
+    }
+}

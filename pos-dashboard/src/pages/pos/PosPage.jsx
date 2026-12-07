@@ -1,0 +1,659 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { Link } from 'react-router-dom'
+import api from '../../api/client.js'
+import { useAuth } from '../../context/AuthContext.jsx'
+import { useLocale } from '../../i18n/LocaleContext.jsx'
+import ProductGrid from '../../components/ProductGrid.jsx'
+import CartPanel from '../../components/CartPanel.jsx'
+import CheckoutModal from '../../components/CheckoutModal.jsx'
+import ReceiptModal from '../../components/pos/ReceiptModal.jsx'
+import { isOnline, onOnline, onOffline } from '../../utils/offline.js'
+import {
+  saveProducts, getProducts,
+  getHeldOrders, addHeldOrder, removeHeldOrder,
+  queueOrder, getQueuedOrders, removeQueuedOrder,
+  logSync,
+} from '../../utils/db.js'
+import { Icon } from '../../icons.jsx'
+import { applyCurrencyConfig, useCurrency, convertFromDisplay, effectiveDisplayConfig } from '../../utils/currency.js'
+import { useBusiness } from '../../context/BusinessContext.jsx'
+import { matchesBusinessType, businessTypeLabel, roleAtLeast } from '../../utils/business.js'
+
+const DEFAULT_TAX_RATE = 0.0875
+
+const uuid = () =>
+  (crypto.randomUUID ? crypto.randomUUID() : `o-${Date.now()}-${Math.random().toString(36).slice(2, 9)}`)
+
+export default function PosPage() {
+  const { config: curCfg } = useCurrency()
+  const { user, logout } = useAuth()
+  const { t } = useLocale()
+  const { businessType } = useBusiness()
+  const [products, setProducts] = useState([])
+  const [categories, setCategories] = useState(['All'])
+  const [customers, setCustomers] = useState([])
+  const [taxRate, setTaxRate] = useState(DEFAULT_TAX_RATE)
+  const [cart, setCart] = useState({})
+  const [category, setCategory] = useState('All')
+  const [search, setSearch] = useState('')
+  const [barcode, setBarcode] = useState('')
+  const [customerId, setCustomerId] = useState('')
+  const [redeemPoints, setRedeemPoints] = useState('')
+  const [loyaltyBalance, setLoyaltyBalance] = useState(0)
+  const [discount, setDiscount] = useState('')
+  const [checkoutOpen, setCheckoutOpen] = useState(false)
+  const [serverHeld, setServerHeld] = useState([])
+  const [localHeld, setLocalHeld] = useState([])
+  const [hotelReservations, setHotelReservations] = useState([])
+  const [online, setOnline] = useState(isOnline())
+  const [lastOrder, setLastOrder] = useState(null)
+  const [mobileCartOpen, setMobileCartOpen] = useState(false)
+  const [fullscreen, setFullscreen] = useState(false)
+  const [error, setError] = useState('')
+  const [toast, setToast] = useState('')
+  const [pendingSync, setPendingSync] = useState(0)
+  const [syncState, setSyncState] = useState('idle') // idle | syncing | error
+  const barcodeRef = useRef(null)
+
+  const refreshHeld = useCallback(async () => {
+    if (!isOnline()) return
+    try {
+      const r = await api.get('/held-orders', { params: { per_page: 50 } })
+      setServerHeld(r.data.data.items)
+    } catch { /* held orders are non-fatal */ }
+  }, [])
+
+  const refreshPending = useCallback(async () => {
+    try { setPendingSync((await getQueuedOrders()).length) } catch { /* ignore */ }
+  }, [])
+
+  const load = useCallback(async () => {
+    try {
+      // Ask the backend for products/categories scoped to the active business
+      // type, and also filter client-side as a safety net so a product tagged
+      // with another business can never appear here.
+      const biz = businessType ? { business_type: businessType } : undefined
+      const [p, c, cust, s] = await Promise.all([
+        api.get('/products', { params: biz }),
+        api.get('/categories', { params: biz }),
+        api.get('/customers', { params: { per_page: 100 } }),
+        api.get('/settings'),
+      ])
+      setProducts((p.data.data || []).filter((x) => matchesBusinessType(x, businessType)))
+      setCategories(['All', ...c.data.data.map((x) => x.name)])
+      setCustomers(cust.data.data.items)
+      setTaxRate(Number(s.data.data.tax_rate) || DEFAULT_TAX_RATE)
+      // Keep the active currency config in sync (symbol/precision/locale).
+      if (s.data.data.currency_config || s.data.data.currency) {
+        applyCurrencyConfig(s.data.data.currency_config || s.data.data.currency)
+      }
+      setError('')
+      // Cache the catalog (business-scoped) so the POS still works offline.
+      await saveProducts((p.data.data || []).filter((x) => matchesBusinessType(x, businessType)))
+    } catch (e) {
+      // Offline fallback: serve the cached product catalog.
+      try {
+        const cached = await getProducts()
+        if (cached.length) {
+          setProducts(cached.filter((x) => matchesBusinessType(x, businessType)))
+          setCategories(['All', ...Array.from(new Set(cached.map((x) => x.category?.name).filter(Boolean)))])
+          setTaxRate(Number(localStorage.getItem('marcopolo_tax') || DEFAULT_TAX_RATE))
+          setError('You are offline — showing cached catalog. Sales will sync when you reconnect.')
+        } else {
+          setError(e.response?.data?.message || 'Failed to load data and no offline cache is available.')
+        }
+      } catch {
+        setError(e.response?.data?.message || 'Failed to load data.')
+      }
+    }
+  }, [businessType])
+
+  useEffect(() => { load(); refreshHeld(); setLocalHeld([]); getHeldOrders().then(setLocalHeld).catch(() => {}); refreshPending() }, [load, refreshHeld, refreshPending])
+
+  // Connectivity + automatic sync of queued offline sales and held orders.
+  const syncAll = useCallback(async () => {
+    if (!isOnline()) return
+    setSyncState('syncing')
+    let orders = 0, held = 0, failed = 0
+
+    // 1. Push queued offline sales (idempotent via client_ref).
+    for (const o of await getQueuedOrders()) {
+      try {
+        const payload = {
+          items: o.items.map((i) => ({ product_id: i.product_id, quantity: i.quantity })),
+          payment_method: o.payment_method,
+          discount: o.discount,
+          client_ref: o.clientRef,
+        }
+        if (o.customer_id) payload.customer_id = o.customer_id
+        if (o.payment_method === 'partial') payload.paid_amount = o.paid_amount
+        if (o.redeem_points > 0) payload.redeem_points = o.redeem_points
+        await api.post('/orders', payload)
+        await removeQueuedOrder(o.clientRef)
+        orders++
+      } catch { failed++ }
+    }
+
+    // 2. Push held orders saved while offline.
+    for (const h of await getHeldOrders()) {
+      if (h.sync !== 'pending') continue
+      try {
+        await api.post('/held-orders', {
+          items: (h.items || []).map((i) => ({ product_id: i.product_id, quantity: i.quantity })),
+          discount: h.discount_amount || 0,
+          customer_id: h.customer_id || null,
+          customer_name: h.customer_name || null,
+          notes: h.notes || null,
+        })
+        await removeHeldOrder(h.localId)
+        held++
+      } catch { failed++ }
+    }
+
+    await Promise.all([refreshPending(), refreshHeld()])
+    getHeldOrders().then(setLocalHeld).catch(() => {})
+    await logSync({ type: 'sync', ok: failed === 0, orders, held, failed })
+
+    if (failed === 0) {
+      setSyncState('idle')
+      setToast(`Back online — ${orders} sale(s), ${held} held order(s) synced`)
+    } else {
+      setSyncState('error')
+      setToast(`${failed} item(s) failed to sync and will retry`)
+    }
+  }, [refreshPending, refreshHeld])
+
+  useEffect(() => {
+    const off = onOnline(async () => {
+      setOnline(true)
+      await load()
+      await syncAll()
+    })
+    const onf = onOffline(() => { setOnline(false); setError('You are offline — you can still sell and hold orders.') })
+    return () => { off(); onf() }
+  }, [load, syncAll])
+
+  // Resume via sessionStorage (admin "Resume" button navigates here).
+  useEffect(() => {
+    const id = sessionStorage.getItem('resume_held_order')
+    if (!id) return
+    sessionStorage.removeItem('resume_held_order')
+    const held = serverHeld.find((h) => String(h.id) === String(id))
+    if (held) applyResume(held)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [serverHeld])
+
+  useEffect(() => {
+    if (!toast) return
+    const t = setTimeout(() => setToast(''), 2600)
+    return () => clearTimeout(t)
+  }, [toast])
+
+  // Hotel: refresh the list of checked-in guests whenever checkout opens, so the
+  // "Charge to Room" tender always shows the current in-house guests.
+  useEffect(() => {
+    if (!checkoutOpen || businessType !== 'hotel') return
+    let live = true
+    api.get('/hotel-reservations', { params: { status: 'checked_in', per_page: 100 } })
+      .then((r) => { if (live) setHotelReservations(r?.data?.data?.items || []) })
+      .catch(() => { if (live) setHotelReservations([]) })
+    return () => { live = false }
+  }, [checkoutOpen, businessType])
+
+  useEffect(() => {
+    const onFs = () => setFullscreen(Boolean(document.fullscreenElement))
+    document.addEventListener('fullscreenchange', onFs)
+    return () => document.removeEventListener('fullscreenchange', onFs)
+  }, [])
+
+  const toggleFullscreen = () => {
+    if (document.fullscreenElement) document.exitFullscreen().catch(() => {})
+    else document.documentElement.requestFullscreen().catch(() => {})
+  }
+
+  const cartItems = useMemo(
+    () =>
+      Object.entries(cart)
+        .map(([id, qty]) => ({ product: products.find((p) => String(p.id) === String(id)), qty }))
+        .filter((i) => i.product),
+    [cart, products]
+  )
+
+  const subtotal = cartItems.reduce((s, i) => s + Number(i.product.selling_price) * i.qty, 0)
+  // The discount input is entered in the DISPLAY currency (the cashier sees the
+  // converted totals) but is applied to the BASE-currency subtotal and persisted
+  // in the base currency. Convert display -> base before applying, so the saved
+  // discount and the resulting total are correct in every currency.
+  const discountInBase = convertFromDisplay(discount, effectiveDisplayConfig(curCfg)) ?? (Number(discount) || 0)
+  const discountAmount = Math.min(Math.max(Number(discountInBase) || 0, 0), subtotal)
+  // Loyalty points redeemed at checkout: 1 point = 1 currency unit, capped at
+  // the customer's balance and at the remaining taxable subtotal.
+  const redeemPointsNum = Math.max(Math.floor(Number(redeemPoints) || 0), 0)
+  const loyaltyDiscount = Math.min(redeemPointsNum, loyaltyBalance, Math.max(subtotal - discountAmount, 0))
+  const taxable = subtotal - discountAmount - loyaltyDiscount
+  const tax = taxable * taxRate
+  const total = taxable + tax
+  const itemCount = cartItems.reduce((s, i) => s + i.qty, 0)
+  const selectedCustomer = customers.find((c) => String(c.id) === String(customerId))
+
+  // Load the selected customer's loyalty balance so points can be redeemed.
+  useEffect(() => {
+    setRedeemPoints('')
+    if (!customerId) {
+      setLoyaltyBalance(0)
+      return
+    }
+    let live = true
+    api.get(`/customers/${customerId}/loyalty`)
+      .then((r) => { if (live) setLoyaltyBalance(Number(r.data.data.balance) || 0) })
+      .catch(() => { if (live) setLoyaltyBalance(0) })
+    return () => { live = false }
+  }, [customerId])
+
+  const add = (id) => {
+    const p = products.find((x) => String(x.id) === String(id))
+    if (!p) return
+    // Validate against the branch-aware sellable stock so the frontend agrees
+    // with the backend (which enforces availableAt(branch)). Fall back to the
+    // global quantity for cached/legacy payloads.
+    const avail = Number(p.available_stock ?? p.stock_quantity ?? 0)
+    if (avail <= (cart[id] || 0)) {
+      setToast(`No more stock for ${p.name}`)
+      return
+    }
+    setCart((c) => ({ ...c, [id]: (c[id] || 0) + 1 }))
+  }
+  const inc = add
+  const dec = (id) => setCart((c) => {
+    const next = { ...c }
+    if ((next[id] ?? 0) <= 1) delete next[id]
+    else next[id] -= 1
+    return next
+  })
+  const remove = (id) => setCart((c) => { const n = { ...c }; delete n[id]; return n })
+
+  const onBarcode = async (e) => {
+    e.preventDefault()
+    const code = barcode.trim()
+    if (!code) return
+    try {
+      const r = await api.get('/products/lookup', { params: { code, business_type: businessType || undefined } })
+      const p = r.data.data
+      add(p.id)
+      setToast(`Added ${p.name}`)
+    } catch {
+      setToast(`No product for "${code}"`)
+    } finally {
+      setBarcode('')
+      barcodeRef.current?.focus()
+    }
+  }
+
+  const applyResume = (held) => {
+    const cart = {}
+    for (const it of held.items || []) cart[it.product_id] = it.quantity
+    setCart(cart)
+    setCustomerId(held.customer_id ? String(held.customer_id) : '')
+    setDiscount(String(held.discount_amount || 0))
+    setMobileCartOpen(true)
+  }
+
+  const hold = async () => {
+    if (cartItems.length === 0) return
+    const payload = {
+      items: cartItems.map((i) => ({ product_id: i.product.id, quantity: i.qty })),
+      discount: discountAmount,
+      customer_id: customerId || null,
+      customer_name: selectedCustomer?.name || null,
+    }
+    if (isOnline()) {
+      try {
+        await api.post('/held-orders', payload)
+        await refreshHeld()
+        setToast('Order held')
+      } catch (e) {
+        setToast(e.response?.data?.message || 'Could not hold the order')
+        return
+      }
+    } else {
+      await addHeldOrder({
+        ...payload,
+        sync: 'pending',
+        held_at: new Date().toISOString(),
+        items: cartItems.map((i) => ({ product_id: i.product.id, name: i.product.name, quantity: i.qty, unit_price: i.product.selling_price, line_total: i.product.selling_price * i.qty })),
+        subtotal,
+        discount_amount: discountAmount,
+        tax,
+        total,
+      })
+      getHeldOrders().then(setLocalHeld).catch(() => {})
+      setToast('Order held offline — syncs when online')
+    }
+    setCart({})
+    setCustomerId('')
+    setDiscount('')
+  }
+
+  const resume = async (held) => {
+    if (!held) return
+    if (held.kind === 'server') {
+      applyResume(held.source)
+      try { await api.delete(`/held-orders/${held.source.id}`) } catch { /* already gone */ }
+      await refreshHeld()
+    } else {
+      applyResume(held.source)
+      await removeHeldOrder(held.source.localId)
+      getHeldOrders().then(setLocalHeld).catch(() => {})
+    }
+    setToast('Order resumed')
+  }
+
+  const completeOrder = async (method, paidAmount) => {
+    try {
+      const payload = {
+        items: cartItems.map((i) => ({ product_id: i.product.id, quantity: i.qty })),
+        payment_method: method,
+        discount: discountAmount,
+        client_ref: uuid(),
+      }
+      if (customerId) payload.customer_id = customerId
+      if (method === 'partial') payload.paid_amount = paidAmount
+      if (redeemPointsNum > 0) payload.redeem_points = redeemPointsNum
+
+      if (isOnline()) {
+        const r = await api.post('/orders', payload)
+        setLastOrder(r.data.data)
+        setToast(r.data.message || 'Order completed')
+      } else {
+        // Offline: queue the sale locally and show an immediate receipt.
+        const clientRef = payload.client_ref
+        const creditAmount = method === 'credit' ? total : method === 'partial' ? Math.round((total - (paidAmount || 0)) * 100) / 100 : 0
+        const paid = method === 'credit' ? 0 : method === 'partial' ? (paidAmount || 0) : total
+        const localOrder = {
+          client_ref: clientRef,
+          items: cartItems.map((i) => ({ product_id: i.product.id, name: i.product.name, quantity: i.qty, unit_price: i.product.selling_price, line_total: i.product.selling_price * i.qty })),
+          subtotal,
+          discount: discountAmount,
+          loyalty_discount: loyaltyDiscount,
+          redeem_points: redeemPointsNum,
+          tax,
+          total,
+          payment_method: method,
+          paid_amount: paid,
+          credit_amount: creditAmount,
+          customer_id: customerId || null,
+          customer_name: selectedCustomer?.name || null,
+          created_at: new Date().toISOString(),
+          synced: false,
+        }
+        await queueOrder(localOrder)
+        await refreshPending()
+        // Reflect the sale in the local catalog so the cashier can't oversell.
+        // Decrement the branch-aware available stock (and the legacy global
+        // quantity) so offline and online views stay consistent.
+        setProducts((prev) => prev.map((p) => {
+          const line = cartItems.find((i) => i.product.id === p.id)
+          if (!line) return p
+          const next = { ...p }
+          const avail = Number(p.available_stock ?? p.stock_quantity ?? 0)
+          next.available_stock = Math.max(0, avail - line.qty)
+          if (p.available_stock != null) next.stock_quantity = Math.max(0, (Number(p.stock_quantity) || 0) - line.qty)
+          return next
+        }))
+        setLastOrder({
+          id: 'offline',
+          order_number: `OFF-${clientRef.slice(0, 6).toUpperCase()}`,
+          customer: selectedCustomer ? { name: selectedCustomer.name } : null,
+          items: localOrder.items.map((i, idx) => ({ id: idx + 1, product_name: i.name, quantity: i.quantity, line_total: i.line_total })),
+          subtotal,
+          discount_amount: discountAmount,
+          tax,
+          total,
+          paid_amount: paid,
+          payment_method: method,
+          credit_amount: creditAmount,
+          created_at: localOrder.created_at,
+        })
+        setToast('Order saved offline — will sync when online')
+      }
+      setCart({})
+      setCustomerId('')
+      setDiscount('')
+      setCheckoutOpen(false)
+      setMobileCartOpen(false)
+      await load()
+    } catch (e) {
+      setToast(e.response?.data?.message || 'Could not complete the order')
+      setCheckoutOpen(false)
+    }
+  }
+
+  // "Charge to Room": ring up the sale with the `room` tender (no till cash
+  // collected), then post the order total to the selected guest's folio.
+  const chargeOrderToRoom = async (reservation) => {
+    try {
+      const payload = {
+        items: cartItems.map((i) => ({ product_id: i.product.id, quantity: i.qty })),
+        payment_method: 'room',
+        discount: discountAmount,
+        client_ref: uuid(),
+      }
+      if (customerId) payload.customer_id = customerId
+      if (redeemPointsNum > 0) payload.redeem_points = redeemPointsNum
+
+      const r = await api.post('/orders', payload)
+      const order = r.data.data
+      await api.post(`/hotel-reservations/${reservation.id}/folio/charge-to-room`, { order_id: order.id })
+
+      setLastOrder({ ...order, customer: { name: reservation.guest_name } })
+      setToast(`Charged to ${reservation.guest_name}'s room`)
+      setCart({})
+      setCustomerId('')
+      setDiscount('')
+      setCheckoutOpen(false)
+      setMobileCartOpen(false)
+      await load()
+    } catch (e) {
+      setToast(e.response?.data?.message || 'Could not charge the order to the room')
+      setCheckoutOpen(false)
+    }
+  }
+
+  const filtered = products.filter(
+    (p) =>
+      matchesBusinessType(p, businessType) &&
+      (category === 'All' || p.category?.name === category) &&
+      p.name.toLowerCase().includes(search.toLowerCase())
+  )
+
+  const heldTime = (iso) => (iso ? new Date(iso).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : '')
+  const heldList = [
+    ...serverHeld.map((h) => ({ id: `s-${h.id}`, kind: 'server', source: h, heldLabel: heldTime(h.held_at), count: h.items_count, total: h.total })),
+    ...localHeld.map((h) => ({ id: h.localId, kind: 'local', source: h, heldLabel: `offline ${heldTime(h.held_at)}`, count: (h.items || []).reduce((s, i) => s + Number(i.quantity || 0), 0), total: h.total })),
+  ]
+
+  const cartProps = {
+    items: cartItems,
+    subtotal,
+    discountAmount,
+    discount,
+    onDiscountChange: setDiscount,
+    onDiscountClear: () => setDiscount(''),
+    loyaltyBalance,
+    redeemPoints,
+    onRedeemChange: setRedeemPoints,
+    loyaltyDiscount,
+    taxRate,
+    tax,
+    total,
+    onInc: inc,
+    onDec: dec,
+    onRemove: remove,
+    onCheckout: () => setCheckoutOpen(true),
+    customers,
+    customerId,
+    onCustomerChange: setCustomerId,
+    onHold: hold,
+    heldOrders: heldList,
+    onResume: resume,
+    onClear: () => setDiscount(''),
+    touch: true,
+  }
+
+  return (
+    <div className="min-h-screen bg-[#f4f5f7] flex flex-col">
+      {/* POS header */}
+      <header className="sticky top-0 z-20 bg-navy text-white">
+        <div className="flex items-center gap-3 px-4 py-3">
+          <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-crimson text-xl">☕</span>
+          <div className="leading-tight hidden sm:block">
+            <h1 className="text-base font-bold">Brew &amp; Co.</h1>
+            <p className="text-[11px] text-slate-300">Cashier POS · {user?.name}</p>
+          </div>
+
+          {businessType && (
+            <span className="hidden md:inline-flex items-center rounded-full bg-white/10 px-2.5 py-1 text-[10px] font-bold uppercase tracking-wide text-slate-200 ring-1 ring-white/20">
+              {businessTypeLabel(businessType)}
+            </span>
+          )}
+
+          {/* Search */}
+          <div className="relative flex-1 max-w-xl ml-2">
+            <Icon name="search" className="absolute start-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+            <input
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder={t('pos.searchProducts')}
+              className="w-full rounded-xl bg-white/10 ps-9 pe-3 py-2.5 text-sm text-white placeholder:text-slate-300 outline-none focus:bg-white/20"
+            />
+          </div>
+
+          {/* Barcode scanner */}
+          <form onSubmit={onBarcode} className="relative hidden md:block w-64">
+            <Icon name="tag" className="absolute start-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-300" />
+            <input
+              ref={barcodeRef}
+              value={barcode}
+              onChange={(e) => setBarcode(e.target.value)}
+              placeholder="Scan barcode / SKU…"
+              className="w-full rounded-xl bg-white/10 ps-9 pe-3 py-2.5 text-sm text-white placeholder:text-slate-300 outline-none focus:bg-white/20"
+            />
+          </form>
+
+          <div className="flex-1" />
+
+          {!online ? (
+            <span className="mr-2 inline-flex items-center gap-1.5 rounded-full bg-amber-500/20 px-3 py-1.5 text-xs font-semibold text-amber-200 ring-1 ring-amber-400/40">
+              <span className="h-1.5 w-1.5 rounded-full bg-amber-400 animate-pulse" /> Offline — selling &amp; syncing later
+            </span>
+          ) : pendingSync > 0 ? (
+            <span className="mr-2 inline-flex items-center gap-1.5 rounded-full bg-emerald-500/20 px-3 py-1.5 text-xs font-semibold text-emerald-200 ring-1 ring-emerald-400/40">
+              <span className={`h-1.5 w-1.5 rounded-full ${syncState === 'syncing' ? 'bg-emerald-300 animate-pulse' : 'bg-emerald-400'}`} />
+              {syncState === 'syncing' ? 'Syncing…' : `${pendingSync} pending sync`}
+              {syncState === 'error' && (
+                <button onClick={syncAll} className="ms-1 underline hover:text-white">Retry</button>
+              )}
+            </span>
+          ) : null}
+
+          <button onClick={toggleFullscreen} className="rounded-lg p-2 text-slate-300 hover:bg-white/10 hover:text-white" title="Fullscreen">
+            <Icon name="fullscreen" className="h-5 w-5" />
+          </button>
+
+          {roleAtLeast(user?.role, 'admin') && (
+            <Link to="/admin/dashboard" className="rounded-lg px-3 py-2 text-sm font-medium text-slate-300 hover:bg-white/10 hover:text-white">
+              Admin
+            </Link>
+          )}
+
+          <button
+            onClick={async () => { await logout(); window.location.assign('/login') }}
+            className="flex items-center gap-1.5 rounded-lg px-3 py-2 text-sm text-slate-300 hover:bg-white/10 hover:text-white"
+          >
+            <Icon name="logout" className="h-4 w-4" />
+            <span className="hidden sm:inline">Logout</span>
+          </button>
+        </div>
+      </header>
+
+      {error && (
+        <div className="bg-crimson-50 text-crimson-700 rounded-xl mx-4 mt-4 px-4 py-3 text-sm">
+          {error} <button className="underline" onClick={load}>Retry</button>
+        </div>
+      )}
+
+      <main className="flex gap-4 p-4 flex-1 items-start">
+        <section className="flex-1 min-w-0">
+          <ProductGrid
+            products={filtered}
+            categories={categories}
+            cart={cart}
+            onAdd={add}
+            category={category}
+            setCategory={setCategory}
+            touch
+          />
+        </section>
+
+        <aside className="hidden lg:block w-[380px] shrink-0 sticky top-20">
+          <CartPanel {...cartProps} />
+        </aside>
+      </main>
+
+      {/* Mobile cart toggle */}
+      {!mobileCartOpen && (
+        <button
+          onClick={() => setMobileCartOpen(true)}
+          className="lg:hidden fixed bottom-4 end-4 z-30 inline-flex items-center gap-2 rounded-full bg-navy text-white px-5 py-4 shadow-lg"
+        >
+          🛒 Cart
+          {itemCount > 0 && (
+            <span className="flex h-6 w-6 items-center justify-center rounded-full bg-crimson text-xs font-bold">{itemCount}</span>
+          )}
+        </button>
+      )}
+
+      {mobileCartOpen && (
+        <div className="lg:hidden fixed inset-0 z-40">
+          <div className="absolute inset-0 bg-slate-900/40" onClick={() => setMobileCartOpen(false)} />
+          <div className="absolute end-0 top-0 h-full w-full max-w-sm bg-[#f4f5f7] p-3 overflow-y-auto">
+            <button onClick={() => setMobileCartOpen(false)} className="mb-2 ms-auto flex items-center gap-1 rounded-lg bg-white px-3 py-1.5 text-sm text-slate-600 ring-1 ring-slate-200">
+              <Icon name="x" className="h-4 w-4" /> Close
+            </button>
+            <CartPanel {...cartProps} />
+          </div>
+        </div>
+      )}
+
+      <CheckoutModal
+        open={checkoutOpen}
+        subtotal={subtotal}
+        discountAmount={discountAmount}
+        tax={tax}
+        total={total}
+        customerId={customerId}
+        customerName={selectedCustomer?.name}
+        onClose={() => setCheckoutOpen(false)}
+        onComplete={completeOrder}
+        showChargeToRoom={businessType === 'hotel'}
+        hotelReservations={hotelReservations}
+        onChargeToRoom={chargeOrderToRoom}
+        touch
+      />
+
+      <ReceiptModal
+        open={Boolean(lastOrder)}
+        order={lastOrder}
+        cashierName={user?.name}
+        onClose={() => setLastOrder(null)}
+        onNewOrder={() => setLastOrder(null)}
+      />
+
+      {toast && (
+        <div className="fixed bottom-5 left-1/2 -translate-x-1/2 z-50 bg-slate-900 text-white text-sm rounded-xl px-4 py-2.5 shadow-lg">
+          {toast}
+        </div>
+      )}
+    </div>
+  )
+}

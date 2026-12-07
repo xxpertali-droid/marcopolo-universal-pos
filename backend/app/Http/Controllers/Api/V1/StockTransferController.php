@@ -1,0 +1,123 @@
+<?php
+
+namespace App\Http\Controllers\Api\V1;
+
+use App\Http\Controllers\Controller;
+use App\Models\Branch;
+use App\Models\Product;
+use App\Models\Setting;
+use App\Models\StockTransfer;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
+
+class StockTransferController extends Controller
+{
+    /**
+     * Transfer history (newest first) with product / branch / user names.
+     */
+    public function index(Request $request)
+    {
+        $per = min(max((int) $request->input('per_page', 20), 1), 100);
+
+        $transfers = StockTransfer::with('product:id,name,sku', 'fromBranch:id,name,code', 'toBranch:id,name,code', 'user:id,name')
+            ->latest()
+            ->paginate($per)
+            ->withQueryString();
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Stock transfers retrieved',
+            'data' => [
+                'items' => $transfers->items(),
+                'meta' => [
+                    'current_page' => $transfers->currentPage(),
+                    'last_page' => $transfers->lastPage(),
+                    'per_page' => $transfers->perPage(),
+                    'total' => $transfers->total(),
+                ],
+            ],
+        ]);
+    }
+
+    /**
+     * Transfer stock between a source and a destination.
+     *
+     * `from_branch_id` may be null to draw from the warehouse / head-office pool
+     * (the global product stock). Branch-to-branch transfers conserve the total.
+     */
+    public function store(Request $request)
+    {
+        $data = $request->validate([
+            'product_id' => 'required|exists:products,id',
+            'from_branch_id' => 'nullable|exists:branches,id',
+            'to_branch_id' => 'required|exists:branches,id|different:from_branch_id',
+            'quantity' => 'required|integer|min:1',
+            'notes' => 'nullable|string|max:300',
+        ]);
+
+        $fromBranch = ($data['from_branch_id'] ?? null) ? Branch::find($data['from_branch_id']) : null;
+        $toBranch = Branch::find($data['to_branch_id']);
+
+        try {
+            $transfer = DB::transaction(function () use ($request, $data, $fromBranch, $toBranch) {
+                $product = Product::with('branchStock')->lockForUpdate()->findOrFail($data['product_id']);
+
+                // Ownership: a transfer can only move the active business's products.
+                // Untagged (legacy) products are treated as belonging.
+                if (! $this->belongsToActiveBusiness($product->business_type)) {
+                    abort(403, 'This product belongs to another business type.');
+                }
+
+                if ($fromBranch) {
+                    // Branch → branch: move stock between allocations, total conserved.
+                    if (! $product->removeFromBranchStock($fromBranch->id, $data['quantity'])) {
+                        throw ValidationException::withMessages([
+                            'quantity' => "Insufficient stock at {$fromBranch->name} (available: {$product->availableAt($fromBranch->id)}).",
+                        ]);
+                    }
+                    $product->addToBranchStock($data['to_branch_id'], $data['quantity']);
+                } else {
+                    // Warehouse → branch: draw from the undivided global pool.
+                    if ($product->warehouseAt() < $data['quantity']) {
+                        throw ValidationException::withMessages([
+                            'quantity' => "Insufficient warehouse stock (available: {$product->warehouseAt()}).",
+                        ]);
+                    }
+                    $product->adjustStock(-$data['quantity'], 'transfer', "Transfer to {$toBranch->name}", $request->user()->id);
+                    $product->addToBranchStock($data['to_branch_id'], $data['quantity']);
+                }
+
+                return StockTransfer::create([
+                    'product_id' => $product->id,
+                    'from_branch_id' => $fromBranch?->id,
+                    'to_branch_id' => $data['to_branch_id'],
+                    'quantity' => $data['quantity'],
+                    'user_id' => $request->user()->id,
+                    'notes' => $data['notes'] ?? null,
+                ]);
+            });
+        } catch (ValidationException $e) {
+            return response()->json([
+                'success' => false,
+                'message' => $e->getMessage(),
+                'errors' => $e->errors(),
+            ], 422);
+        }
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Stock transferred',
+            'data' => $transfer->load('product:id,name,sku', 'fromBranch:id,name,code', 'toBranch:id,name,code', 'user:id,name'),
+        ], 201);
+    }
+
+    /**
+     * A record belongs to the active business when it is untagged (legacy) or
+     * explicitly tagged with the active type. Mirrors GuardsBusinessType.
+     */
+    private function belongsToActiveBusiness(?string $businessType): bool
+    {
+        return $businessType === null || $businessType === Setting::activeBusinessType();
+    }
+}

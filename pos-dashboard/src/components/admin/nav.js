@@ -31,6 +31,10 @@ export const NAV = [
       { label: 'Hotel', icon: 'branch', path: '/admin/hotel', module: 'rooms' },
       { label: 'Catering', icon: 'tag', path: '/admin/catering', module: 'events' },
       { label: 'Grocery Store', icon: 'cart', path: '/admin/grocery', module: 'grocery_store' },
+      { label: 'Retail Store', icon: 'box', path: '/admin/retail', module: 'retail_store' },
+      { label: 'Electronics Store', icon: 'management', path: '/admin/electronics', module: 'electronics_store' },
+      { label: 'Wholesale Store', icon: 'cart', path: '/admin/wholesale', module: 'wholesale_store' },
+      { label: 'Garments', icon: 'box', path: '/admin/garments', module: 'variant_matrix' },
     ],
   },
   {

@@ -8,12 +8,13 @@ import { Card, PageHeader, fmt } from '../../components/ui.jsx'
 import { Icon } from '../../icons.jsx'
 import { useLocale } from '../../i18n/LocaleContext.jsx'
 import { useCurrency } from '../../utils/currency.js'
+import { formatDate, formatTime } from '../../utils/date.js'
 
 const timeStr = (iso) => {
   if (!iso) return ''
   const d = new Date(iso)
-  return d.toLocaleDateString([], { month: 'short', day: 'numeric' }) + ' ' +
-    d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
+  return formatDate(d, { month: 'short', day: 'numeric' }) + ' ' +
+    formatTime(d, { hour: 'numeric', minute: '2-digit' })
 }
 
 export default function AdminDashboard() {
@@ -28,7 +29,7 @@ export default function AdminDashboard() {
     })
   }, [t])
 
-  const today = new Date().toLocaleDateString([], { weekday: 'long', month: 'long', day: 'numeric' })
+  const today = formatDate(new Date(), { weekday: 'long', month: 'long', day: 'numeric' })
 
   return (
     <div className="space-y-6">

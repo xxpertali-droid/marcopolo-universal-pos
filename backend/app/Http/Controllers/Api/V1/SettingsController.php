@@ -30,6 +30,11 @@ class SettingsController extends Controller
         'expiry_tracking_enabled', 'prescriptions_enabled', 'folio_billing_enabled',
         'per_person_pricing_enabled', 'wholesale_pricing_enabled', 'min_order_enabled',
         'serials_enabled', 'size_color_charts_enabled',
+        // Restaurant business options: kitchen display, table service, a
+        // percentage service charge (with its rate), delivery, auto-send KOT
+        // and the post-bill cleaning step.
+        'service_charge_enabled', 'service_charge_rate', 'delivery_enabled', 'auto_send_kot',
+        'table_cleaning_enabled', 'table_cleaning_minutes', 'reservation_grace_minutes',
     ];
 
     /**
@@ -39,6 +44,8 @@ class SettingsController extends Controller
 
     /**
      * Boolean business-specific configuration flags (persisted as '1'/'0').
+     * `service_charge_rate` is deliberately absent: it is a numeric percentage,
+     * not a boolean flag, and is stored via the default string path below.
      */
     public const BUSINESS_FLAG_KEYS = [
         'loyalty_enabled', 'discounts_enabled', 'weight_pricing_enabled', 'perishable_tracking_enabled',
@@ -46,6 +53,8 @@ class SettingsController extends Controller
         'expiry_tracking_enabled', 'prescriptions_enabled', 'folio_billing_enabled',
         'per_person_pricing_enabled', 'wholesale_pricing_enabled', 'min_order_enabled',
         'serials_enabled', 'size_color_charts_enabled',
+        'service_charge_enabled', 'delivery_enabled', 'auto_send_kot',
+        'table_cleaning_enabled',
     ];
 
     /**
@@ -173,6 +182,9 @@ class SettingsController extends Controller
             'min_order_enabled' => 'nullable|boolean',
             'serials_enabled' => 'nullable|boolean',
             'size_color_charts_enabled' => 'nullable|boolean',
+            'service_charge_enabled' => 'nullable|boolean',
+            'service_charge_rate' => 'nullable|numeric|min:0|max:100',
+            'delivery_enabled' => 'nullable|boolean',
         ]);
 
         // Changing the global business type is a system-level operation — only

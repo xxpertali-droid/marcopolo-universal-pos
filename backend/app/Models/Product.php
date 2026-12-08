@@ -42,6 +42,7 @@ class Product extends Model
         'generic_name',
         'dosage_strength',
         'is_controlled',
+        'kitchen_station_id',
         'season',
         'is_clearance',
         'discount_percent',
@@ -77,6 +78,14 @@ class Product extends Model
     public function category(): BelongsTo
     {
         return $this->belongsTo(Category::class);
+    }
+
+    /**
+     * The kitchen station a menu item is routed to (per-item KOT station).
+     */
+    public function kitchenStation(): BelongsTo
+    {
+        return $this->belongsTo(KitchenStation::class, 'kitchen_station_id');
     }
 
     /**

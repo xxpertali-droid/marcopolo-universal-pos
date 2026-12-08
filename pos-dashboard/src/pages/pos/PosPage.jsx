@@ -3,10 +3,12 @@ import { Link } from 'react-router-dom'
 import api from '../../api/client.js'
 import { useAuth } from '../../context/AuthContext.jsx'
 import { useLocale } from '../../i18n/LocaleContext.jsx'
+import { formatTime } from '../../utils/date.js'
 import ProductGrid from '../../components/ProductGrid.jsx'
 import CartPanel from '../../components/CartPanel.jsx'
 import CheckoutModal from '../../components/CheckoutModal.jsx'
 import ReceiptModal from '../../components/pos/ReceiptModal.jsx'
+import RestaurantPosBar from '../../components/RestaurantPosBar.jsx'
 import { isOnline, onOnline, onOffline } from '../../utils/offline.js'
 import {
   saveProducts, getProducts,
@@ -18,6 +20,7 @@ import { Icon } from '../../icons.jsx'
 import { applyCurrencyConfig, useCurrency, convertFromDisplay, effectiveDisplayConfig } from '../../utils/currency.js'
 import { useBusiness } from '../../context/BusinessContext.jsx'
 import { matchesBusinessType, businessTypeLabel, roleAtLeast } from '../../utils/business.js'
+import { isModuleActive } from '../../components/admin/nav.js'
 
 const DEFAULT_TAX_RATE = 0.0875
 
@@ -28,7 +31,7 @@ export default function PosPage() {
   const { config: curCfg } = useCurrency()
   const { user, logout } = useAuth()
   const { t } = useLocale()
-  const { businessType } = useBusiness()
+  const { businessType, activeModules } = useBusiness()
   const [products, setProducts] = useState([])
   const [categories, setCategories] = useState(['All'])
   const [customers, setCustomers] = useState([])
@@ -47,6 +50,8 @@ export default function PosPage() {
   const [hotelReservations, setHotelReservations] = useState([])
   const [online, setOnline] = useState(isOnline())
   const [lastOrder, setLastOrder] = useState(null)
+  const [restCtx, setRestCtx] = useState({ orderType: 'dine_in', restaurantTableId: null, tableName: null })
+  const [restOptions, setRestOptions] = useState({ autoSendKot: true, kitchenDisplay: true })
   const [mobileCartOpen, setMobileCartOpen] = useState(false)
   const [fullscreen, setFullscreen] = useState(false)
   const [error, setError] = useState('')
@@ -83,6 +88,13 @@ export default function PosPage() {
       setCategories(['All', ...c.data.data.map((x) => x.name)])
       setCustomers(cust.data.data.items)
       setTaxRate(Number(s.data.data.tax_rate) || DEFAULT_TAX_RATE)
+      // Restaurant options that drive the POS bar (auto-send KOT + KDS badge).
+      if (s.data.data.auto_send_kot !== undefined || s.data.data.kitchen_display_enabled !== undefined) {
+        setRestOptions({
+          autoSendKot: s.data.data.auto_send_kot !== undefined ? !!Number(s.data.data.auto_send_kot) : true,
+          kitchenDisplay: s.data.data.kitchen_display_enabled !== undefined ? !!Number(s.data.data.kitchen_display_enabled) : true,
+        })
+      }
       // Keep the active currency config in sync (symbol/precision/locale).
       if (s.data.data.currency_config || s.data.data.currency) {
         applyCurrencyConfig(s.data.data.currency_config || s.data.data.currency)
@@ -189,16 +201,17 @@ export default function PosPage() {
     return () => clearTimeout(t)
   }, [toast])
 
-  // Hotel: refresh the list of checked-in guests whenever checkout opens, so the
-  // "Charge to Room" tender always shows the current in-house guests.
+  // Folio billing: refresh the list of checked-in guests whenever checkout
+  // opens, so the "Charge to Room" tender always shows the current in-house
+  // guests. Gated by the `folio_billing` module (universal across businesses).
   useEffect(() => {
-    if (!checkoutOpen || businessType !== 'hotel') return
+    if (!checkoutOpen || !isModuleActive(activeModules, 'folio_billing')) return
     let live = true
     api.get('/hotel-reservations', { params: { status: 'checked_in', per_page: 100 } })
       .then((r) => { if (live) setHotelReservations(r?.data?.data?.items || []) })
       .catch(() => { if (live) setHotelReservations([]) })
     return () => { live = false }
-  }, [checkoutOpen, businessType])
+  }, [checkoutOpen, activeModules])
 
   useEffect(() => {
     const onFs = () => setFullscreen(Boolean(document.fullscreenElement))
@@ -359,6 +372,13 @@ export default function PosPage() {
       if (customerId) payload.customer_id = customerId
       if (method === 'partial') payload.paid_amount = paidAmount
       if (redeemPointsNum > 0) payload.redeem_points = redeemPointsNum
+      // Universal: gate the dine-in context by the `tables` module (available
+      // in every business), so the kitchen gets a table context and the table
+      // is seated / freed correctly whenever the feature is on.
+      if (isModuleActive(activeModules, 'tables')) {
+        if (restCtx.orderType) payload.order_type = restCtx.orderType
+        if (restCtx.restaurantTableId) payload.restaurant_table_id = restCtx.restaurantTableId
+      }
 
       if (isOnline()) {
         const r = await api.post('/orders', payload)
@@ -466,7 +486,7 @@ export default function PosPage() {
       p.name.toLowerCase().includes(search.toLowerCase())
   )
 
-  const heldTime = (iso) => (iso ? new Date(iso).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : '')
+  const heldTime = (iso) => (iso ? formatTime(iso, { hour: 'numeric', minute: '2-digit' }) : '')
   const heldList = [
     ...serverHeld.map((h) => ({ id: `s-${h.id}`, kind: 'server', source: h, heldLabel: heldTime(h.held_at), count: h.items_count, total: h.total })),
     ...localHeld.map((h) => ({ id: h.localId, kind: 'local', source: h, heldLabel: `offline ${heldTime(h.held_at)}`, count: (h.items || []).reduce((s, i) => s + Number(i.quantity || 0), 0), total: h.total })),
@@ -582,6 +602,17 @@ export default function PosPage() {
         </div>
       )}
 
+      {isModuleActive(activeModules, 'tables') && (
+        <div className="px-4 pt-3">
+          <RestaurantPosBar
+            onContextChange={(ctx) => setRestCtx((c) => ({ ...c, ...(typeof ctx === 'function' ? ctx(c) : ctx) }))}
+            lastOrderId={lastOrder?.id}
+            autoSendKot={restOptions.autoSendKot}
+            kitchenDisplayEnabled={restOptions.kitchenDisplay}
+          />
+        </div>
+      )}
+
       <main className="flex gap-4 p-4 flex-1 items-start">
         <section className="flex-1 min-w-0">
           <ProductGrid
@@ -635,7 +666,7 @@ export default function PosPage() {
         customerName={selectedCustomer?.name}
         onClose={() => setCheckoutOpen(false)}
         onComplete={completeOrder}
-        showChargeToRoom={businessType === 'hotel'}
+        showChargeToRoom={isModuleActive(activeModules, 'folio_billing')}
         hotelReservations={hotelReservations}
         onChargeToRoom={chargeOrderToRoom}
         touch

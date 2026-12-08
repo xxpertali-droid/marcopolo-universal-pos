@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Models\PosOrder;
+use App\Models\InvoiceSequence;
 use App\Models\Setting;
 use App\Models\User;
 use App\Support\RoleHierarchy;
@@ -284,8 +285,19 @@ class RoleHierarchyTest extends TestCase
 
     // ---- Invoice numbers are unique and sequence-safe ----------------------
 
+    /**
+     * Reset the invoice sequence + POS-% orders so these tests never depend on
+     * the state a prior test left behind (order-independent).
+     */
+    private function resetInvoiceSequence(): void
+    {
+        \DB::table('invoice_sequences')->where('prefix', 'POS-')->delete();
+        PosOrder::where('order_number', 'like', 'POS-%')->delete();
+    }
+
     public function test_consecutive_sales_get_distinct_invoice_numbers(): void
     {
+        $this->resetInvoiceSequence();
         Setting::set('tax_rate', (string) Setting::DEFAULT_TAX_RATE);
         $cashier = $this->user('cashier');
         $cat = \App\Models\Category::create(['name' => 'C', 'slug' => 'c-'.uniqid()]);
@@ -312,6 +324,7 @@ class RoleHierarchyTest extends TestCase
 
     public function test_invoice_sequence_seeds_from_existing_max(): void
     {
+        $this->resetInvoiceSequence();
         Setting::set('tax_rate', (string) Setting::DEFAULT_TAX_RATE);
         $cashier = $this->user('cashier');
         // Pre-existing order with a high number.
@@ -352,7 +365,8 @@ class RoleHierarchyTest extends TestCase
         $first = true;
         $completed = [];
 
-        $result = $service->withRetry(function (string $number) use (&$first, &$completed) {
+        $result = $service->withRetry(function (callable $allocateNumber) use (&$first, &$completed) {
+            $number = $allocateNumber();
             if ($first) {
                 // Simulate a duplicate order_number on the first attempt.
                 $first = false;

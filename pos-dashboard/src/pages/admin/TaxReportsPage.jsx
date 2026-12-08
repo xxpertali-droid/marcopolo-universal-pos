@@ -4,12 +4,13 @@ import { Card, PageHeader, fmt, EmptyState } from '../../components/ui.jsx'
 import ReportToolbar from '../../components/admin/ReportToolbar.jsx'
 import { useLocale } from '../../i18n/LocaleContext.jsx'
 import { useCurrency } from '../../utils/currency.js'
+import { formatDate } from '../../utils/date.js'
 
 const monthLabel = (ym) => {
   if (!ym) return ym
   const [y, m] = String(ym).split('-')
   const d = new Date(Number(y), Number(m) - 1, 1)
-  return d.toLocaleDateString([], { month: 'short', year: 'numeric' })
+  return formatDate(d, { month: 'short', year: 'numeric' })
 }
 
 export default function TaxReportsPage() {

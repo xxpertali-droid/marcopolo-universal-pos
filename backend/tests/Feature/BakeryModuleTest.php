@@ -517,50 +517,55 @@ class BakeryModuleTest extends TestCase
         $this->assertEquals(-40.0, (float) $row['gross_margin']);
     }
 
-    // ---- 7. Module gating: enabled only for Bakery ------------------------
+    // ---- 7. Module availability: bakery routes are universal ---------------
+    // The platform is UNIVERSAL (see BusinessType::modules()): every module is
+    // enabled for every business type, so bakery routes stay reachable even
+    // when the active business type is not bakery.
 
-    public function test_cake_orders_blocked_for_non_bakery(): void
+    public function test_cake_orders_available_across_business_types(): void
     {
         Setting::set('business_type', 'restaurant');
 
         $this->actingAs($this->admin(), 'sanctum')
             ->getJson('/api/v1/cake-orders')
-            ->assertStatus(403);
+            ->assertOk();
     }
 
-    public function test_batch_production_blocked_for_non_bakery(): void
+    public function test_batch_production_passes_gate_for_non_bakery(): void
     {
         Setting::set('business_type', 'restaurant');
 
+        // The module gate is open (universal); the empty-items payload is now
+        // rejected by VALIDATION (422), not by the module flag (403).
         $this->actingAs($this->admin(), 'sanctum')
             ->postJson('/api/v1/bakery/plans', ['plan_date' => now()->toDateString(), 'items' => []])
-            ->assertStatus(403);
+            ->assertStatus(422);
     }
 
-    public function test_wastage_blocked_for_non_bakery(): void
+    public function test_wastage_available_across_business_types(): void
     {
         Setting::set('business_type', 'restaurant');
 
         $this->actingAs($this->admin(), 'sanctum')
             ->getJson('/api/v1/wastages')
-            ->assertStatus(403);
+            ->assertOk();
     }
 
-    public function test_discount_rules_blocked_for_non_bakery(): void
+    public function test_discount_rules_available_across_business_types(): void
     {
         Setting::set('business_type', 'restaurant');
 
         $this->actingAs($this->admin(), 'sanctum')
             ->getJson('/api/v1/bakery/discount-rules')
-            ->assertStatus(403);
+            ->assertOk();
     }
 
-    public function test_bakery_reports_blocked_for_non_bakery(): void
+    public function test_bakery_reports_available_across_business_types(): void
     {
         Setting::set('business_type', 'grocery');
 
         $this->actingAs($this->admin(), 'sanctum')
             ->getJson('/api/v1/bakery/reports/order-calendar')
-            ->assertStatus(403);
+            ->assertOk();
     }
 }

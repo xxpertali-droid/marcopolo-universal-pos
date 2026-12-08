@@ -3,10 +3,11 @@ import api from '../../api/client.js'
 import { PageHeader, TableShell, EmptyState, Card, fmt, thCls, tdCls } from '../../components/ui.jsx'
 import { useLocale } from '../../i18n/LocaleContext.jsx'
 import { useCurrency } from '../../utils/currency.js'
+import { formatDateTime } from '../../utils/date.js'
 
 const timeStr = (iso) => {
   if (!iso) return ''
-  return new Date(iso).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })
+  return formatDateTime(iso, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })
 }
 
 export default function PaymentsPage() {

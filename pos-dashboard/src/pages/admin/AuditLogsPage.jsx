@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import api from '../../api/client.js'
 import { Card, PageHeader, EmptyState, inputCls, GhostBtn, StatusBadge } from '../../components/ui.jsx'
+import { formatDateTime } from '../../utils/date.js'
 
 // Security audit trail — who did what, when, from where.
 // GET /audit-logs?action=&q=&from=&to=&per_page=&page=
@@ -88,7 +89,7 @@ export default function AuditLogsPage() {
               <tbody className="divide-y divide-slate-100">
                 {rows.map((row) => (
                   <tr key={row.id} className="hover:bg-slate-50/60">
-                    <td className="px-5 py-3 text-sm text-slate-500 whitespace-nowrap">{new Date(row.created_at).toLocaleString()}</td>
+                    <td className="px-5 py-3 text-sm text-slate-500 whitespace-nowrap">{formatDateTime(row.created_at)}</td>
                     <td className="px-5 py-3 text-sm text-slate-700">{row.user?.name || 'System'}</td>
                     <td className="px-5 py-3"><StatusBadge value={row.action} /></td>
                     <td className="px-5 py-3 text-sm text-slate-600">{row.description || '—'}</td>

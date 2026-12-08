@@ -103,6 +103,13 @@ class OrderController extends Controller
                     }
                 }
 
+                // Restaurant: a sale deducted the RECIPE ingredients (not just the
+                // finished product). Return them so a refund restores both. Lines
+                // already cancelled were reversed at cancellation and are skipped.
+                if (\App\Support\BusinessType::activeModuleEnabled('recipes')) {
+                    app(RestaurantService::class)->reverseOrderDeduction($order, $request->user()->id, $order->branch_id);
+                }
+
                 if ($order->customer_id && (float) $order->credit_amount > 0) {
                     $customer = Customer::find($order->customer_id);
                     if ($customer) {
@@ -187,8 +194,8 @@ class OrderController extends Controller
             // InvoiceNumberService) so concurrent sales never collide, and the
             // whole sale is wrapped in a bounded retry as a safety net.
             $order = app(\App\Services\InvoiceNumberService::class)->withRetry(
-                function (string $orderNumber) use ($request, $clientRef) {
-                    return $this->createSale($request, $clientRef, $orderNumber);
+                function (callable $allocateNumber) use ($request, $clientRef) {
+                    return $this->createSale($request, $clientRef, $allocateNumber);
                 }
             );
         } catch (ValidationException $e) {
@@ -214,9 +221,14 @@ class OrderController extends Controller
      * The transactional body of a sale. Extracted so InvoiceNumberService can
      * retry the whole unit of work with a fresh invoice number on collision.
      */
-    private function createSale(StoreOrderRequest $request, ?string $clientRef, string $orderNumber): PosOrder
+    private function createSale(StoreOrderRequest $request, ?string $clientRef, callable $allocateNumber): PosOrder
     {
-        return DB::transaction(function () use ($request, $clientRef, $orderNumber) {
+        return DB::transaction(function () use ($request, $clientRef, $allocateNumber) {
+                // Allocate the invoice number INSIDE the sale transaction so a
+                // rollback also rolls back the sequence increment — a failed sale
+                // never burns a number (no gaps). On a rare order_number collision
+                // the bounded retry re-allocates a fresh number.
+                $orderNumber = $allocateNumber();
                 $lines = collect($request->validated('items'));
                 $branchId = $request->user()->branch_id;
                 // Resolve the customer early so price-level (Retail/Wholesale/
@@ -369,7 +381,15 @@ class OrderController extends Controller
                 // Restaurant: a configurable service charge (%) on the taxable
                 // amount plus an optional flat delivery charge are added on top
                 // of tax. Both default to 0 so non-restaurant sales are unchanged.
-                $serviceChargeRate = min(max((float) $request->input('service_charge_rate', 0), 0), 100);
+                // The service_charge_enabled business option gates the charge: when
+                // off, the charge is forced to 0 no matter what the client sends.
+                // When on, the configured default rate applies unless the order
+                // supplies its own.
+                $serviceChargeEnabled = \App\Support\BusinessType::activeFlagEnabled('service_charge_enabled');
+                $defaultServiceChargeRate = (float) \App\Models\Setting::value('service_charge_rate');
+                $serviceChargeRate = $serviceChargeEnabled
+                    ? min(max((float) $request->input('service_charge_rate', $defaultServiceChargeRate), 0), 100)
+                    : 0;
                 $serviceCharge = round($taxable * $serviceChargeRate / 100, 2);
                 $deliveryCharge = round((float) $request->input('delivery_charge', 0), 2);
 
@@ -670,19 +690,33 @@ class OrderController extends Controller
                 if ($isRestaurant) {
                     $restaurant = app(RestaurantService::class);
 
-                    if ($request->input('restaurant_table_id')) {
-                        $table = RestaurantTable::find($request->input('restaurant_table_id'));
+                    $tableId = $request->input('restaurant_table_id');
+                    if ($tableId) {
+                        $table = RestaurantTable::find($tableId);
                         if ($table) {
+                            // A table that already has an UNPAID (pending) order is
+                            // still in use by a party that has not paid — a second
+                            // dine-in sale would bill the same table twice.
+                            $unsettled = $table->activeOrders()->where('status', 'pending')
+                                ->where('id', '!=', $order->id)->exists();
+                            if ($unsettled) {
+                                throw ValidationException::withMessages([
+                                    'restaurant_table_id' => 'Table "'.$table->name.'" already has an open (unpaid) order. Settle it before billing this table again.',
+                                ]);
+                            }
                             $restaurant->seatOrderAtTable($order, $table);
                         }
                     }
 
                     $restaurant->applyRecipeCostsAndDeduct($order, $request->user()->id, $branchId);
 
-                    // A KOT is printed for every restaurant order so the kitchen
-                    // can prepare (dine-in, takeaway and delivery alike).
-                    $stationId = $request->input('kitchen_station_id');
-                    $restaurant->generateKot($order, $stationId ? (int) $stationId : null, $request->user()->id);
+                    // A KOT is printed for every restaurant order unless the
+                    // auto_send_kot option is off (then the cashier presses the
+                    // POS "Send to Kitchen" button instead).
+                    if ((bool) Setting::value('auto_send_kot', true)) {
+                        $stationId = $request->input('kitchen_station_id');
+                        $restaurant->generateKots($order, $stationId ? (int) $stationId : null, $request->user()->id);
+                    }
                 }
 
                 // Split / multi-method tender (optional). When supplied, the
@@ -701,6 +735,27 @@ class OrderController extends Controller
 
                 if ($creditAmount > 0 && $customerId) {
                     $customer = Customer::find($customerId);
+
+                    // Credit-limit gate: block a credit sale that would push the
+                    // customer over their limit unless an admin explicitly
+                    // overrides (audited as a permissioned action).
+                    $limit = $customer->effectiveCreditLimit();
+                    $isOverride = (bool) $request->boolean('ignore_credit_limit');
+                    $wouldExceed = $limit !== null && ((float) $customer->balance + $creditAmount) > $limit;
+                    if ($wouldExceed && ! $isOverride) {
+                        throw ValidationException::withMessages([
+                            'customer_id' => 'This customer is over their credit limit ('.number_format($limit, 2).'). An admin override is required to continue.',
+                        ]);
+                    }
+                    if ($wouldExceed && $isOverride) {
+                        app(AuditService::class)->log('wholesale.credit_limit.overridden', $request->user()->id, [
+                            'customer_id' => $customer->id,
+                            'order_number' => $order->order_number,
+                            'credit_amount' => $creditAmount,
+                            'credit_limit' => $limit,
+                        ], 'Credit limit override used on sale', Customer::class, $customer->id);
+                    }
+
                     $customer->charge($creditAmount, $order->order_number, 'Credit sale '.$order->order_number, $request->user()->id);
                 }
 
@@ -708,6 +763,16 @@ class OrderController extends Controller
                     $this->postSplitSaleToLedger($order, $request->user());
                 } else {
                     $this->postSaleToLedger($order, $method, $total, $paidAmount, $creditAmount, $request->user());
+                }
+
+                // Restaurant dine-in: closing the bill releases the table (an
+                // optional cleaning step when enabled). A table with another
+                // unpaid order is never released.
+                if ($isRestaurant && $order->order_type === 'dine_in' && $order->restaurant_table_id) {
+                    $table = RestaurantTable::find($order->restaurant_table_id);
+                    if ($table) {
+                        app(RestaurantService::class)->settleAndReleaseTable($table);
+                    }
                 }
 
                 return $order;

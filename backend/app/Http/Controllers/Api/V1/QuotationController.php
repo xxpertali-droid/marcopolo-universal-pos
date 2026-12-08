@@ -185,8 +185,9 @@ class QuotationController extends Controller
             // Concurrency-safe invoice number (row-locked sequence) + bounded
             // retry on collision — see InvoiceNumberService.
             $order = app(\App\Services\InvoiceNumberService::class)->withRetry(
-                function (string $orderNumber) use ($request, $quotation, $data) {
-                    return DB::transaction(function () use ($request, $quotation, $data, $orderNumber) {
+                function (callable $allocateNumber) use ($request, $quotation, $data) {
+                    return DB::transaction(function () use ($request, $quotation, $data, $allocateNumber) {
+                $orderNumber = $allocateNumber(); // allocated inside the transaction (no burn on rollback)
                 $lines = collect($quotation->items);
                 $branchId = $request->user()->branch_id;
                 $products = Product::whereIn('id', $lines->pluck('product_id'))

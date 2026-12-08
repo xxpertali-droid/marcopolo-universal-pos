@@ -138,11 +138,12 @@ class WholesaleModuleTest extends TestCase
         $this->getJson('/api/v1/wholesale/cheques?status=pending')->assertOk();
     }
 
-    public function test_wholesale_routes_module_gated(): void
+    public function test_wholesale_routes_are_universally_available(): void
     {
         Sanctum::actingAs($this->admin());
+        // UNIVERSAL: the wholesale_store module is live for every business type.
         Setting::set('business_type', 'retail');
-        $this->getJson('/api/v1/wholesale/salesmen')->assertStatus(403);
+        $this->getJson('/api/v1/wholesale/salesmen')->assertStatus(200);
 
         Setting::set('business_type', 'wholesale');
         $this->getJson('/api/v1/wholesale/salesmen')->assertStatus(200);

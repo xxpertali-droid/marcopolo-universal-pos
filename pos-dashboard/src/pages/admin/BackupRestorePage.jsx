@@ -3,6 +3,7 @@ import api from '../../api/client.js'
 import { Card, PageHeader, EmptyState, inputCls, labelCls, PrimaryBtn, GhostBtn, StatusBadge } from '../../components/ui.jsx'
 import { Icon } from '../../icons.jsx'
 import { useBusiness } from '../../context/BusinessContext.jsx'
+import { formatDate, formatDateTime } from '../../utils/date.js'
 
 // Backup & Restore module — real mysqldump + files ZIP, safety backup before
 // restore, scheduled + retention, history that doubles as the error log.
@@ -223,7 +224,7 @@ export default function BackupRestorePage() {
         <Stat label="Completed" value={stats.completed ?? 0} />
         <Stat label="Failed" value={stats.failed ?? 0} />
         <Stat label="Total size" value={fmtBytes(stats.total_bytes)} />
-        <Stat label="Last backup" value={stats.last_backup_at ? new Date(stats.last_backup_at).toLocaleDateString() : '—'} />
+        <Stat label="Last backup" value={stats.last_backup_at ? formatDate(stats.last_backup_at) : '—'} />
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
@@ -259,7 +260,7 @@ export default function BackupRestorePage() {
                       <td className="px-5 py-3 text-sm text-slate-600">{row.scope}</td>
                       <td className="px-5 py-3 text-sm text-slate-600">{fmtBytes(row.size_bytes)}</td>
                       <td className="px-5 py-3"><StatusBadge value={row.status} /></td>
-                      <td className="px-5 py-3 text-sm text-slate-500">{new Date(row.created_at).toLocaleString()}</td>
+                      <td className="px-5 py-3 text-sm text-slate-500">{formatDateTime(row.created_at)}</td>
                       <td className="px-5 py-3">
                         <div className="flex items-center justify-end gap-2">
                           {row.status === 'completed' && (
@@ -370,7 +371,7 @@ export default function BackupRestorePage() {
                 {fmtBytes(confirmRestore.size_bytes)}
               </p>
               <p className="text-xs text-slate-500">
-                Created {new Date(confirmRestore.created_at).toLocaleString()}
+                Created {formatDateTime(confirmRestore.created_at)}
               </p>
             </div>
             <div className="mt-3 rounded-xl bg-amber-50 px-4 py-3 text-sm text-amber-800">

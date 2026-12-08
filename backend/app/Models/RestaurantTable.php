@@ -22,6 +22,7 @@ class RestaurantTable extends Model
         'is_active' => 'boolean',
         'position_x' => 'integer',
         'position_y' => 'integer',
+        'cleaning_started_at' => 'datetime',
     ];
 
     /**

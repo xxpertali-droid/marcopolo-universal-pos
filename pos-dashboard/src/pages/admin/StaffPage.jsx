@@ -4,6 +4,7 @@ import { Card, PageHeader, EmptyState, inputCls, labelCls, PrimaryBtn, GhostBtn,
 import { Icon } from '../../icons.jsx'
 import { useLocale } from '../../i18n/LocaleContext.jsx'
 import { useCurrency } from '../../utils/currency.js'
+import { formatTime } from '../../utils/date.js'
 
 const toList = (d) => (Array.isArray(d) ? d : (d?.items || []))
 const today = () => new Date().toISOString().slice(0, 10)
@@ -289,8 +290,8 @@ export default function StaffPage() {
                     <tr key={a.id}>
                       <td className="px-5 py-3">{a.date}</td>
                       <td className="px-5 py-3 font-medium">{a.employee || '—'}</td>
-                      <td className="px-5 py-3">{a.check_in ? new Date(a.check_in).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '—'}</td>
-                      <td className="px-5 py-3">{a.check_out ? new Date(a.check_out).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '—'}</td>
+                      <td className="px-5 py-3">{a.check_in ? formatTime(a.check_in, { hour: '2-digit', minute: '2-digit' }) : '—'}</td>
+                      <td className="px-5 py-3">{a.check_out ? formatTime(a.check_out, { hour: '2-digit', minute: '2-digit' }) : '—'}</td>
                       <td className="px-5 py-3">{a.hours_worked ? `${a.hours_worked}h` : '—'}</td>
                       <td className="px-5 py-3">
                         <span className={`rounded-full px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide ${

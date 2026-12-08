@@ -11,13 +11,14 @@ use Laravel\Sanctum\Sanctum;
 use Tests\TestCase;
 
 /**
- * The module/feature-flag system (Step 3):
+ * The module/feature-flag system:
  *  - BusinessType::moduleEnabled() is the single isModuleEnabled() check.
- *  - The `module:` middleware blocks a vertical route (403) when the feature is
- *    not enabled for the CURRENTLY ACTIVE business type, and lets it through
- *    (200) when it is.
- *  - The two newly added verticals (electronics, garments) resolve and enable
- *    their own module maps.
+ *  - The platform is UNIVERSAL: every real module is enabled for every valid
+ *    business type, so the `module:` middleware lets every vertical route
+ *    through for any business (200), while unknown types and unknown module
+ *    keys still fail closed (never silently enable anything).
+ *  - The two added verticals (electronics, garments) resolve and enable their
+ *    own module maps like every other vertical.
  */
 class ModuleGatingTest extends TestCase
 {
@@ -50,11 +51,14 @@ class ModuleGatingTest extends TestCase
         $this->assertTrue(BusinessType::moduleEnabled('garments', 'variants'));
         $this->assertTrue(BusinessType::moduleEnabled('garments', 'barcode'));
 
-        // Existing verticals keep their maps.
+        // UNIVERSAL: a module belonging to one vertical is enabled for every
+        // valid vertical (every module lives in every business).
         $this->assertTrue(BusinessType::moduleEnabled('restaurant', 'tables'));
-        $this->assertFalse(BusinessType::moduleEnabled('grocery', 'tables'));
+        $this->assertTrue(BusinessType::moduleEnabled('grocery', 'tables'));
         $this->assertTrue(BusinessType::moduleEnabled('medical', 'prescriptions'));
-        $this->assertFalse(BusinessType::moduleEnabled('retail', 'prescriptions'));
+        $this->assertTrue(BusinessType::moduleEnabled('retail', 'prescriptions'));
+        $this->assertTrue(BusinessType::moduleEnabled('retail', 'rooms'));
+        $this->assertTrue(BusinessType::moduleEnabled('restaurant', 'events'));
 
         // Unknown module / unknown / null type fail closed (never inherit modules).
         $this->assertFalse(BusinessType::moduleEnabled('retail', 'does_not_exist'));
@@ -62,38 +66,33 @@ class ModuleGatingTest extends TestCase
         $this->assertFalse(BusinessType::moduleEnabled(null, 'tables'));
     }
 
-    public function test_module_middleware_blocks_disabled_route(): void
+    public function test_module_middleware_allows_every_module_for_every_business(): void
     {
         Sanctum::actingAs($this->user('admin'));
 
-        // A grocery store does not enable restaurant tables → 403.
-        $this->setBusiness('grocery');
-        $this->getJson('/api/v1/restaurant-tables')->assertStatus(403);
-
-        // A restaurant enables tables → 200.
-        $this->setBusiness('restaurant');
-        $this->getJson('/api/v1/restaurant-tables')->assertStatus(200);
-
-        // Medical prescriptions are blocked for a bakery, allowed for medical.
-        $this->setBusiness('bakery');
-        $this->getJson('/api/v1/prescriptions')->assertStatus(403);
-        $this->setBusiness('medical');
-        $this->getJson('/api/v1/prescriptions')->assertStatus(200);
+        // Every business type can reach every vertical read route (universal).
+        foreach (['grocery', 'restaurant', 'bakery', 'medical', 'retail', 'hotel', 'catering', 'wholesale', 'electronics', 'garments', 'general'] as $type) {
+            $this->setBusiness($type);
+            $this->getJson('/api/v1/restaurant-tables')->assertStatus(200);
+            $this->getJson('/api/v1/prescriptions')->assertStatus(200);
+            $this->getJson('/api/v1/catering-events')->assertStatus(200);
+        }
     }
 
     public function test_module_middleware_covers_admin_mutations(): void
     {
         Sanctum::actingAs($this->user('admin'));
 
-        // Hotel rooms are an admin-only mutation; blocked unless hotel is active.
+        // Hotel rooms are an admin-only mutation; universal modules mean any
+        // business type may manage them (the route is open to all).
         $this->setBusiness('grocery');
         $this->postJson('/api/v1/hotel-rooms', [
             'number' => 'R-1', 'type' => 'Standard', 'rate_per_night' => 1000,
-        ])->assertStatus(403);
+        ])->assertStatus(201);
 
         $this->setBusiness('hotel');
         $this->postJson('/api/v1/hotel-rooms', [
-            'number' => 'R-1', 'type' => 'Standard', 'rate_per_night' => 1000,
+            'number' => 'R-2', 'type' => 'Standard', 'rate_per_night' => 1000,
         ])->assertStatus(201);
     }
 
@@ -112,6 +111,7 @@ class ModuleGatingTest extends TestCase
             ->assertOk()
             ->assertJsonPath('data.business_type', 'electronics')
             ->assertJsonPath('data.active_modules.serials', true)
+            ->assertJsonPath('data.active_modules.rooms', true)
             ->assertJsonPath('data.business_types.electronics', 'Electronics')
             ->assertJsonPath('data.business_types.garments', 'Garments / Clothing');
     }

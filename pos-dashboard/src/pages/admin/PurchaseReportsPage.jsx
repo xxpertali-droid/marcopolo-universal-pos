@@ -4,6 +4,7 @@ import { Card, PageHeader, TableShell, EmptyState, fmt, thCls, tdCls } from '../
 import ReportToolbar from '../../components/admin/ReportToolbar.jsx'
 import { useLocale } from '../../i18n/LocaleContext.jsx'
 import { useCurrency } from '../../utils/currency.js'
+import { formatDateTime } from '../../utils/date.js'
 
 const COLUMNS = (t) => [
   { key: 'date', label: t('common.date'), format: 'datetime' },
@@ -53,7 +54,7 @@ export default function PurchaseReportsPage() {
           <tbody className="divide-y divide-slate-100">
             {rows.map((r) => (
               <tr key={r.id} className="hover:bg-slate-50">
-                <td className={`${tdCls} text-slate-500`}>{new Date(r.date).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}</td>
+                <td className={`${tdCls} text-slate-500`}>{formatDateTime(r.date, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}</td>
                 <td className={`${tdCls} font-medium text-slate-900`}>{r.supplier}</td>
                 <td className={`${tdCls} text-slate-500`}>{r.reference || '—'}</td>
                 <td className={`${tdCls} text-slate-600`}>{r.description || '—'}</td>

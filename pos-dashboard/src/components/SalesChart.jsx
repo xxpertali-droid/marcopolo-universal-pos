@@ -15,7 +15,7 @@ export default function SalesChart({ data }) {
 
   if (!hasData) {
     return (
-      <section className="bg-white rounded-2xl p-5 shadow-sm ring-1 ring-slate-200/60">
+      <section className="bg-white rounded-2xl p-5 shadow-card ring-1 ring-slate-200/70">
         <div className="flex items-center justify-between mb-4">
           <div>
             <h2 className="font-semibold">Sales — Last 7 Days</h2>
@@ -51,7 +51,7 @@ export default function SalesChart({ data }) {
   }
 
   return (
-    <section className="bg-white rounded-2xl p-5 shadow-sm ring-1 ring-slate-200/60">
+    <section className="bg-white rounded-2xl p-5 shadow-card ring-1 ring-slate-200/70">
       <div className="flex items-center justify-between mb-4">
         <div>
           <h2 className="font-semibold">Sales — Last 7 Days</h2>

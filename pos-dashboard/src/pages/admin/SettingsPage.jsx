@@ -5,6 +5,7 @@ import { CURRENCIES, applyCurrencyConfig } from '../../utils/currency.js'
 import { BUSINESS_FLAG_LABELS, businessTypeLabel } from '../../utils/business.js'
 import { useBusiness } from '../../context/BusinessContext.jsx'
 import BusinessTypeSelector from '../../components/admin/BusinessTypeSelector.jsx'
+import { formatDateTime } from '../../utils/date.js'
 
 const TABS = [['business', 'Business'], ['currency', 'Currency'], ['printer', 'Printer'], ['general', 'General']]
 const CURRENCY_OPTIONS = Object.values(CURRENCIES).map((c) => ({ code: c.code, label: `${c.code} (${c.symbol.trim()})` }))
@@ -161,7 +162,7 @@ export default function SettingsPage() {
               {form.exchange_rates_source && (
                 <span className="text-xs text-slate-400">
                   Source: {form.exchange_rates_source}
-                  {form.exchange_rates_updated_at ? ` · updated ${new Date(form.exchange_rates_updated_at).toLocaleString()}` : ''}
+                  {form.exchange_rates_updated_at ? ` · updated ${formatDateTime(form.exchange_rates_updated_at)}` : ''}
                 </span>
               )}
             </div>

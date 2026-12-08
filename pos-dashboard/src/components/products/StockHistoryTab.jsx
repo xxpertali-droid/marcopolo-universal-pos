@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import api from '../../api/client.js'
 import { useLocale } from '../../i18n/LocaleContext.jsx'
+import { formatDateTime } from '../../utils/date.js'
 
 const TYPE_KEY = { initial: 'stockHistory.initial', sale: 'stockHistory.sale', adjustment: 'stockHistory.adjustment', restock: 'stockHistory.restock' }
 const TYPE_STYLE = {
@@ -10,7 +11,7 @@ const TYPE_STYLE = {
   restock: 'bg-emerald-100 text-emerald-700',
 }
 
-const dt = (iso) => (iso ? new Date(iso).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : '')
+const dt = (iso) => (iso ? formatDateTime(iso, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : '')
 
 export default function StockHistoryTab() {
   const { t } = useLocale()

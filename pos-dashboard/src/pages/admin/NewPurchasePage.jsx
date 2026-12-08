@@ -4,11 +4,12 @@ import { Card, PageHeader, TableShell, EmptyState, fmt, thCls, tdCls, inputCls, 
 import { Icon } from '../../icons.jsx'
 import { useLocale } from '../../i18n/LocaleContext.jsx'
 import { useCurrency } from '../../utils/currency.js'
+import { formatDate } from '../../utils/date.js'
 import { useBusiness } from '../../context/BusinessContext.jsx'
 import { matchesBusinessType } from '../../utils/business.js'
 
 const today = () => new Date().toISOString().slice(0, 10)
-const dt = (iso) => (iso ? new Date(iso).toLocaleDateString([], { month: 'short', day: 'numeric', year: 'numeric' }) : '—')
+const dt = (iso) => (iso ? formatDate(iso, { month: 'short', day: 'numeric', year: 'numeric' }) : '—')
 
 const newLine = () => ({ key: Math.random().toString(36).slice(2), product_id: '', quantity: 1, unit_cost: '' })
 const emptyForm = { supplier_id: '', purchase_date: today(), reference: '', invoice_number: '', due_date: '', receive: true, notes: '', paid_amount: '' }

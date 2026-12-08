@@ -5,9 +5,10 @@ import { Card, PageHeader, TableShell, EmptyState, fmt, thCls, tdCls, inputCls, 
 import { Icon } from '../../icons.jsx'
 import { useLocale } from '../../i18n/LocaleContext.jsx'
 import { useCurrency } from '../../utils/currency.js'
+import { formatDate, formatDateTime } from '../../utils/date.js'
 
-const dt = (iso) => (iso ? new Date(iso).toLocaleString([], { month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' }) : '—')
-const d = (iso) => (iso ? new Date(iso).toLocaleDateString([], { month: 'short', day: 'numeric', year: 'numeric' }) : '—')
+const dt = (iso) => (iso ? formatDateTime(iso, { month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' }) : '—')
+const d = (iso) => (iso ? formatDate(iso, { month: 'short', day: 'numeric', year: 'numeric' }) : '—')
 
 const csvCols = (t) => [
   { key: 'reference', label: t('purchase.reference') }, { key: 'supplier', label: t('purchase.supplier'), format: 'text' },

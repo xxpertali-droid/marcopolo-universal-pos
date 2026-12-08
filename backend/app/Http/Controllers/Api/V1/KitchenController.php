@@ -7,6 +7,7 @@ use App\Models\KitchenStation;
 use App\Models\KitchenTicket;
 use App\Models\PosOrder;
 use App\Models\PosOrderItem;
+use App\Services\AuditService;
 use App\Services\RestaurantService;
 use Illuminate\Http\Request;
 use Illuminate\Validation\ValidationException;
@@ -25,7 +26,7 @@ class KitchenController extends Controller
 
         $query = PosOrder::inActiveBusiness()->where('kitchen_status', 'preparing')
             ->whereIn('status', ['paid', 'pending'])
-            ->with('items', 'table:id,name');
+            ->with(['items.modifiers', 'table:id,name,code', 'waiter:id,name']);
 
         if ($request->has('station_id')) {
             $query->whereHas('kitchenTickets', fn ($q) => $q->where('kitchen_station_id', $request->input('station_id')));
@@ -73,26 +74,46 @@ class KitchenController extends Controller
     }
 
     /**
-     * Generate / print a Kitchen Order Ticket for an order (station-wise).
+     * Generate / print Kitchen Order Tickets for an order (station-wise, per
+     * item). Idempotent: a retried send with the same `kot_key` never duplicates.
      */
     public function generateKot(Request $request, PosOrder $order)
     {
         $data = $request->validate([
             'kitchen_station_id' => 'nullable|integer|exists:kitchen_stations,id',
             'notes' => 'nullable|string|max:1000',
+            'kot_key' => 'nullable|string|max:64',
         ]);
 
-        $ticket = $this->restaurant->generateKot(
+        $tickets = $this->restaurant->generateKots(
             $order,
             $data['kitchen_station_id'] ?? null,
             $request->user()->id,
-            $data['notes'] ?? null
+            $data['notes'] ?? null,
+            $data['kot_key'] ?? null
         );
+
+        foreach ($tickets as $ticket) {
+            app(AuditService::class)->log(
+                'kitchen.kot_generated',
+                $request->user()->id,
+                ['order' => $order->order_number, 'kot' => $ticket->kot_number, 'station' => $ticket->kitchen_station_id],
+                'KOT '.$ticket->kot_number.' generated',
+                PosOrder::class,
+                $order->id
+            );
+        }
+
+        // Multi-station sends return every ticket; a single ticket keeps the
+        // historical shape so existing callers/tests are unaffected.
+        $data = $tickets->map(fn ($t) => $this->presentKot($t->load('items', 'station', 'order')))->values();
 
         return response()->json([
             'success' => true,
-            'message' => 'KOT '.$ticket->kot_number.' generated',
-            'data' => $this->presentKot($ticket->load('items', 'station', 'order')),
+            'message' => $tickets->count() === 1
+                ? 'KOT '.$tickets->first()->kot_number.' generated'
+                : $tickets->count().' KOTs generated',
+            'data' => $tickets->count() === 1 ? $data->first() : ['tickets' => $data],
         ], 201);
     }
 
@@ -102,6 +123,15 @@ class KitchenController extends Controller
     public function reprintKot(KitchenTicket $ticket)
     {
         $this->restaurant->reprintKot($ticket, (int) request()->user()->id);
+
+        app(AuditService::class)->log(
+            'kitchen.kot_reprinted',
+            request()->user()->id,
+            ['kot' => $ticket->kot_number, 'reprinted_count' => $ticket->fresh()->reprinted_count],
+            'KOT '.$ticket->kot_number.' reprinted',
+            KitchenTicket::class,
+            $ticket->id
+        );
 
         return response()->json([
             'success' => true,
@@ -120,6 +150,15 @@ class KitchenController extends Controller
         ]);
 
         $ticket->update(['status' => $data['status']]);
+
+        app(AuditService::class)->log(
+            'kitchen.kot_status',
+            request()->user()->id,
+            ['kot' => $ticket->kot_number, 'status' => $data['status']],
+            'KOT '.$ticket->kot_number.' → '.$data['status'],
+            KitchenTicket::class,
+            $ticket->id
+        );
 
         // Mirror the status onto the ticket's order lines for the KDS.
         if ($data['status'] === 'served') {
@@ -159,7 +198,16 @@ class KitchenController extends Controller
             'reason' => 'required|string|max:255',
         ]);
 
-        $this->restaurant->cancelItem($item, $data['reason'], (int) $request->user()->id);
+        $this->restaurant->cancelItem($item, $data['reason'], (int) $request->user()->id, $order->branch_id);
+
+        app(AuditService::class)->log(
+            'kitchen.item_cancelled',
+            $request->user()->id,
+            ['order' => $order->order_number, 'item' => $item->product_name, 'reason' => $data['reason']],
+            'Item cancelled: '.$item->product_name,
+            PosOrder::class,
+            $order->id
+        );
 
         return response()->json([
             'success' => true,
@@ -233,11 +281,20 @@ class KitchenController extends Controller
 
     private function present(PosOrder $o): array
     {
+        $elapsed = null;
+        if ($o->kot_printed_at) {
+            $elapsed = now()->diffInMinutes($o->kot_printed_at, true);
+        } elseif ($o->created_at) {
+            $elapsed = now()->diffInMinutes($o->created_at, true);
+        }
+
         return [
             'id' => $o->id,
             'order_number' => $o->order_number,
-            'table' => $o->table ? ['id' => $o->table->id, 'name' => $o->table->name] : null,
+            'table' => $o->table ? ['id' => $o->table->id, 'name' => $o->table->name, 'code' => $o->table->code] : null,
             'order_type' => $o->order_type,
+            'guests_count' => $o->guests_count,
+            'waiter' => $o->waiter ? ['id' => $o->waiter->id, 'name' => $o->waiter->name] : null,
             'items' => $o->items->map(fn ($i) => [
                 'product_name' => $i->product_name,
                 'quantity' => $i->quantity,
@@ -245,11 +302,17 @@ class KitchenController extends Controller
                 'line_total' => $i->line_total,
                 'kot_status' => $i->kot_status,
                 'is_cancelled' => (bool) $i->is_cancelled,
+                'cancellation_reason' => $i->cancellation_reason,
+                'modifiers' => $i->modifiers->map(fn ($m) => [
+                    'group_name' => $m->group_name,
+                    'option_name' => $m->option_name,
+                ])->values(),
             ])->values(),
             'items_count' => $o->items->where('is_cancelled', false)->sum('quantity'),
             'total' => $o->total,
             'status' => $o->status,
             'kitchen_status' => $o->kitchen_status,
+            'elapsed_minutes' => $elapsed,
             'created_at' => $o->created_at,
         ];
     }

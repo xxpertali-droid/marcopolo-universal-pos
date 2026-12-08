@@ -4,6 +4,7 @@ import { Card, PageHeader, TableShell, EmptyState, fmt, thCls, tdCls } from '../
 import ReportToolbar from '../../components/admin/ReportToolbar.jsx'
 import { useLocale } from '../../i18n/LocaleContext.jsx'
 import { useCurrency } from '../../utils/currency.js'
+import { formatDateTime } from '../../utils/date.js'
 
 const COLUMNS = (t) => [
   { key: 'created_at', label: t('common.date'), format: 'datetime' },
@@ -61,7 +62,7 @@ export default function PaymentReportsPage() {
           <tbody className="divide-y divide-slate-100">
             {rows.map((p) => (
               <tr key={p.id} className="hover:bg-slate-50">
-                <td className={`${tdCls} text-slate-500`}>{new Date(p.created_at).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}</td>
+                <td className={`${tdCls} text-slate-500`}>{formatDateTime(p.created_at, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}</td>
                 <td className={tdCls}><span className={`rounded-full px-2 py-0.5 text-[10px] font-semibold uppercase ${p.party_type === 'customer' ? 'bg-navy-50 text-navy' : 'bg-crimson-50 text-crimson-700'}`}>{partyLabel(p.party_type)}</span></td>
                 <td className={`${tdCls} font-medium text-slate-900`}>{p.party}</td>
                 <td className={`${tdCls} text-slate-500`}>{p.reference || '—'}</td>

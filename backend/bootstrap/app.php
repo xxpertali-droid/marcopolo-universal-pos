@@ -20,6 +20,8 @@ return Application::configure(basePath: dirname(__DIR__))
         $middleware->alias([
             'role' => \App\Http\Middleware\RoleMiddleware::class,
             'module' => \App\Http\Middleware\ModuleMiddleware::class,
+            // `flag:<key>` → 403 unless the business option is enabled in Settings.
+            'flag' => \App\Http\Middleware\FlagMiddleware::class,
         ]);
     })
     ->withExceptions(function (Exceptions $exceptions): void {

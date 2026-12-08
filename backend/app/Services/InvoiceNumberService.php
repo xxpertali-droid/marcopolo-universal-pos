@@ -111,30 +111,61 @@ class InvoiceNumberService
      * a freshly allocated number. Guarantees the returned order never carries a
      * duplicate order_number.
      *
+     * The callable receives an **allocator** (`callable(): string`) that it must
+     * invoke INSIDE its own DB transaction. Allocating inside the transaction
+     * means a rollback also rolls back the sequence increment, so a failed sale
+     * never burns an invoice number (no gaps). If the unit of work still hits a
+     * unique violation on order_number, the sequence is bumped above any
+     * existing number so the retry allocates a fresh, non-colliding value.
+     *
      * @template T
-     * @param  callable(string):T  $attempt  receives the fresh invoice number
+     * @param  callable(callable():string):T  $attempt  receives the allocator
      * @return T
      */
     public function withRetry(callable $attempt, ?string $prefix = null): mixed
     {
+        $prefix = $prefix ?: $this->resolvePrefix();
         $lastError = null;
 
         for ($i = 0; $i < self::MAX_ATTEMPTS; $i++) {
-            $number = $this->next($prefix);
             try {
-                return $attempt($number);
+                return $attempt(fn (): string => $this->next($prefix));
             } catch (\Illuminate\Database\QueryException $e) {
                 // A unique violation on order_number (or any integrity error) ->
-                // the whole transaction rolled back; allocate again and retry.
+                // the whole transaction (incl. the sequence increment) rolled
+                // back; force the sequence past any existing number and retry
+                // with a fresh allocation.
                 $lastError = $e;
                 if (! $this->isIntegrityViolation($e)) {
                     throw $e;
                 }
-                Log::warning("Invoice number '{$number}' collided; retrying.", ['attempt' => $i + 1]);
+                $this->bumpAboveExisting($prefix);
+                Log::warning("Invoice number collided; retrying.", ['attempt' => $i + 1]);
             }
         }
 
         throw new \RuntimeException('Could not allocate a unique invoice number after '.self::MAX_ATTEMPTS.' attempts.', 0, $lastError);
+    }
+
+    /**
+     * Force the sequence row above the highest existing numeric suffix for a
+     * prefix, so the next allocation is guaranteed to be unused. Called after a
+     * collision so the retry does not hand out the same number again.
+     */
+    protected function bumpAboveExisting(string $prefix): void
+    {
+        $max = $this->maxExistingFor($prefix);
+        if ($max === null) {
+            return;
+        }
+
+        DB::transaction(function () use ($prefix, $max) {
+            $seq = InvoiceSequence::where('prefix', $prefix)->lockForUpdate()->first();
+            if ($seq && $seq->next_value <= $max) {
+                $seq->next_value = $max + 1;
+                $seq->save();
+            }
+        });
     }
 
     protected function isIntegrityViolation(\Illuminate\Database\QueryException $e): bool

@@ -15,6 +15,7 @@ class KitchenTicket extends Model
 
     protected $fillable = [
         'kot_number',
+        'kot_key',
         'pos_order_id',
         'kitchen_station_id',
         'status',

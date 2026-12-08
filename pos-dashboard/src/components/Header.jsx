@@ -4,6 +4,7 @@ import { useAuth } from '../context/AuthContext.jsx'
 import { useBusiness } from '../context/BusinessContext.jsx'
 import { matchesBusinessType, roleAtLeast } from '../utils/business.js'
 import api from '../api/client.js'
+import { formatDate } from '../utils/date.js'
 
 export default function Header({ search, setSearch }) {
   const { user, logout } = useAuth()
@@ -11,7 +12,7 @@ export default function Header({ search, setSearch }) {
   const nav = useNavigate()
   const [lowCount, setLowCount] = useState(0)
   const now = new Date()
-  const dateStr = now.toLocaleDateString([], { weekday: 'long', month: 'long', day: 'numeric' })
+  const dateStr = formatDate(now, { weekday: 'long', month: 'long', day: 'numeric' })
 
   useEffect(() => {
     if (!roleAtLeast(user?.role, 'admin')) return

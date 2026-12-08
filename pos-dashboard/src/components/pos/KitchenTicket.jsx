@@ -1,4 +1,5 @@
 import { Icon } from '../../icons.jsx'
+import { formatDateTime } from '../../utils/date.js'
 
 /**
  * Kitchen Order Ticket (KOT) — a kitchen-facing printout for restaurant and
@@ -17,7 +18,7 @@ export default function KitchenTicket({
   if (!open || !order) return null
 
   const d = order.created_at ? new Date(order.created_at) : new Date()
-  const timeStr = d.toLocaleString([], {
+  const timeStr = formatDateTime(d, {
     month: 'short', day: 'numeric', year: 'numeric',
     hour: 'numeric', minute: '2-digit',
   })

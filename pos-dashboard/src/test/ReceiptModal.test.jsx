@@ -85,6 +85,21 @@ describe('ReceiptModal thermal layouts', () => {
     render(<ReceiptModal {...baseProps} />)
     expect(screen.getByText('Thank you, come again!')).toBeInTheDocument()
   })
+
+  it('confines a long slip to a viewport-bounded, vertically scrollable card', () => {
+    render(<ReceiptModal {...baseProps} />)
+    // The modal card must not exceed the viewport height (max-h-[calc(100vh-2rem)]),
+    // and the receipt wrapper must scroll vertically so the whole slip is
+    // reachable on screen and the Print button stays visible.
+    const card = document.querySelector('.fixed .relative')
+    const scroll = document.querySelector('.fixed .overflow-y-auto')
+    expect(card).toBeTruthy()
+    expect(card.className).toMatch(/max-h-\[calc\(100vh-2rem\)\]/)
+    expect(card.className).toMatch(/overflow-hidden/)
+    expect(scroll).toBeTruthy()
+    expect(scroll.className).toMatch(/overflow-y-auto/)
+    expect(scroll.className).toMatch(/min-h-0/)
+  })
 })
 
 describe('ReceiptModal KOT printing', () => {

@@ -7,7 +7,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 class RestaurantReservation extends Model
 {
-    public const STATUSES = ['reserved', 'seated', 'completed', 'cancelled'];
+    public const STATUSES = ['reserved', 'seated', 'completed', 'cancelled', 'no_show'];
 
     protected $fillable = [
         'restaurant_table_id', 'guest_name', 'guest_phone', 'guests_count',

@@ -253,18 +253,16 @@ class GroceryModuleTest extends TestCase
         $this->assertEquals(8, (float) $report['items'][0]['quantity_sold']);
     }
 
-    public function test_grocery_routes_are_module_gated(): void
+    public function test_grocery_routes_are_universally_available(): void
     {
         Sanctum::actingAs($this->admin());
 
-        // Restaurant does NOT enable the grocery_store module → 403.
+        // UNIVERSAL: the grocery_store module is live for every business type,
+        // so a non-grocery business can reach the grocery routes too.
         Setting::set('business_type', 'restaurant');
-        $this->getJson('/api/v1/grocery/khata/outstanding')->assertStatus(403);
-        $this->postJson('/api/v1/grocery/bulk-price-update', [
-            'category_id' => $this->category()->id, 'method' => 'percent', 'value' => 5,
-        ])->assertStatus(403);
+        $this->getJson('/api/v1/grocery/khata/outstanding')->assertStatus(200);
+        $this->getJson('/api/v1/grocery/expiry/near-expiry')->assertStatus(200);
 
-        // Grocery enables it → 200.
         Setting::set('business_type', 'grocery');
         $this->getJson('/api/v1/grocery/khata/outstanding')->assertStatus(200);
     }

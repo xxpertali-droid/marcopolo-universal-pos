@@ -4,6 +4,7 @@ import api from '../../api/client.js'
 import { Card, PageHeader, EmptyState, thCls, tdCls, PrimaryBtn, GhostBtn } from '../../components/ui.jsx'
 import { useLocale } from '../../i18n/LocaleContext.jsx'
 import { useNotifications } from '../../hooks/useNotifications.js'
+import { formatDateTime } from '../../utils/date.js'
 import { readClientPrefs, writeClientPrefs, requestBrowserPermission } from '../../utils/notify.js'
 
 const TYPE_OPTIONS = ['sale', 'refund', 'expense', 'payment', 'purchase', 'register', 'low_stock', 'expiry', 'user']
@@ -57,7 +58,7 @@ export default function NotificationsPage() {
 
   const goto = (p) => { if (p >= 1 && p <= meta.last_page) setPage(p) }
 
-  const dateStr = (iso) => (iso ? new Date(iso).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : '')
+  const dateStr = (iso) => (iso ? formatDateTime(iso, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : '')
 
   return (
     <div className="space-y-6">

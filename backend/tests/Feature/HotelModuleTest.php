@@ -320,18 +320,21 @@ class HotelModuleTest extends TestCase
         $this->assertEquals(10800.0, (float) $row['total_revenue']);
     }
 
-    // ---- Gating: hotel-only ------------------------------------------------
+    // ---- Availability: hotel routes are universal ---------------------------
+    // The platform is UNIVERSAL (see BusinessType::modules()): every module is
+    // enabled for every business type, so hotel routes stay reachable even when
+    // the active business type is not hotel.
 
-    public function test_hotel_routes_blocked_for_non_hotel(): void
+    public function test_hotel_routes_available_across_business_types(): void
     {
         Setting::set('business_type', 'restaurant');
 
         $this->actingAs($this->admin(), 'sanctum')
             ->getJson('/api/v1/hotel-housekeeping')
-            ->assertStatus(403);
+            ->assertOk();
 
         $this->actingAs($this->admin(), 'sanctum')
             ->getJson('/api/v1/hotel/reports/occupancy')
-            ->assertStatus(403);
+            ->assertOk();
     }
 }

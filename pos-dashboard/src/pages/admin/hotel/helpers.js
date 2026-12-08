@@ -1,4 +1,5 @@
 // Shared helpers for the Hotel vertical screens.
+import { formatDate } from '../../../utils/date.js'
 
 // The list endpoint may return a bare array or a paginated { items } envelope.
 export const toList = (d) => (Array.isArray(d) ? d : (d?.items || []))
@@ -53,12 +54,12 @@ export const addDays = (iso, n) => {
 
 // Pretty date like "Dec 6, 2026".
 export const fmtDate = (iso) =>
-  iso ? new Date(`${iso}T00:00:00`).toLocaleDateString([], { month: 'short', day: 'numeric', year: 'numeric' }) : '—'
+  iso ? formatDate(`${iso}T00:00:00`, { month: 'short', day: 'numeric', year: 'numeric' }) : '—'
 export const fmtShort = (iso) =>
-  iso ? new Date(`${iso}T00:00:00`).toLocaleDateString([], { month: 'short', day: 'numeric' }) : '—'
+  iso ? formatDate(`${iso}T00:00:00`, { month: 'short', day: 'numeric' }) : '—'
 
 // A single-letter weekday + day for a compact calendar header.
 export const dayLabel = (iso) => {
   const d = new Date(`${iso}T00:00:00`)
-  return { wd: d.toLocaleDateString([], { weekday: 'short' }), day: d.getDate() }
+  return { wd: formatDate(d, { weekday: 'short' }), day: d.getDate() }
 }

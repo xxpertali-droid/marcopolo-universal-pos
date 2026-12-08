@@ -8,5 +8,9 @@ export default defineConfig({
     environment: 'jsdom',
     globals: true,
     setupFiles: ['./src/test/setup.js'],
+    // Windows + Node 26: the default `threads`/`forks` pools intermittently fail
+    // to spawn the runner ("Vitest failed to find the runner"). `vmThreads` is
+    // stable and the full suite passes reliably with it.
+    pool: 'vmThreads',
   },
 })

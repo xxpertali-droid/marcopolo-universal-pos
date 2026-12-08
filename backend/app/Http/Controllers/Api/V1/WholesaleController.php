@@ -5,13 +5,16 @@ namespace App\Http\Controllers\Api\V1;
 use App\Http\Controllers\Controller;
 use App\Models\Cheque;
 use App\Models\Customer;
+use App\Models\DeliveryChallan;
 use App\Models\PosOrder;
 use App\Models\Route;
 use App\Models\Salesman;
 use App\Models\Setting;
 use App\Services\AuditService;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 
 /**
  * Wholesale vertical module (gated by the `wholesale` module flag):
@@ -286,6 +289,125 @@ class WholesaleController extends Controller
         return response()->json(['success' => true, 'message' => 'Cheque register', 'data' => ['days' => $days, 'rows' => $rows]]);
     }
 
+    // ---- Delivery challans --------------------------------------------------
+
+    /**
+     * List delivery challans (filter by status, search by number/customer).
+     */
+    public function challans(Request $request)
+    {
+        $query = DeliveryChallan::with('customer:id,name', 'route:id,name', 'salesman:id,name')
+            ->where('business_type', Setting::activeBusinessType());
+
+        if ($request->has('status') && $request->input('status') !== '') {
+            $query->where('status', $request->input('status'));
+        }
+        if ($request->filled('search')) {
+            $term = $request->input('search');
+            $query->where(function ($q) use ($term) {
+                $q->where('challan_number', 'like', "%{$term}%")
+                  ->orWhere('customer_name', 'like', "%{$term}%")
+                  ->orWhere('bilty_number', 'like', "%{$term}%");
+            });
+        }
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Delivery challans retrieved',
+            'data' => $query->latest()->limit(300)->get()->map(fn ($c) => $this->presentChallan($c))->values(),
+        ]);
+    }
+
+    /**
+     * Create a delivery challan. Items may be supplied directly or pulled from a
+     * linked sale (pos_order_id).
+     */
+    public function storeChallan(Request $request)
+    {
+        $data = $request->validate([
+            'pos_order_id' => 'nullable|integer|exists:pos_orders,id',
+            'customer_id' => 'nullable|integer|exists:customers,id',
+            'customer_name' => 'required|string|max:150',
+            'customer_phone' => 'nullable|string|max:30',
+            'route_id' => 'nullable|integer|exists:routes,id',
+            'salesman_id' => 'nullable|integer|exists:salesmen,id',
+            'transport_name' => 'nullable|string|max:120',
+            'bilty_number' => 'nullable|string|max:80',
+            'vehicle_number' => 'nullable|string|max:40',
+            'notes' => 'nullable|string|max:500',
+            'items' => 'required|array|min:1',
+            'items.*.product_id' => 'nullable|integer|exists:products,id',
+            'items.*.product_name' => 'required|string|max:150',
+            'items.*.quantity' => 'required|numeric|gt:0',
+            'items.*.unit_price' => 'nullable|numeric|min:0',
+        ]);
+
+        $challan = DB::transaction(function () use ($data, $request) {
+            $challan = DeliveryChallan::create([
+                'challan_number' => $this->nextChallanNumber(),
+                'pos_order_id' => $data['pos_order_id'] ?? null,
+                'customer_id' => $data['customer_id'] ?? null,
+                'customer_name' => $data['customer_name'],
+                'customer_phone' => $data['customer_phone'] ?? null,
+                'route_id' => $data['route_id'] ?? null,
+                'salesman_id' => $data['salesman_id'] ?? null,
+                'transport_name' => $data['transport_name'] ?? null,
+                'bilty_number' => $data['bilty_number'] ?? null,
+                'vehicle_number' => $data['vehicle_number'] ?? null,
+                'status' => DeliveryChallan::DISPATCHED,
+                'dispatched_at' => now(),
+                'notes' => $data['notes'] ?? null,
+                'business_type' => Setting::activeBusinessType(),
+                'created_by' => $request->user()->id,
+            ]);
+
+            foreach ($data['items'] as $item) {
+                $qty = (float) $item['quantity'];
+                $price = (float) ($item['unit_price'] ?? 0);
+                $challan->items()->create([
+                    'product_id' => $item['product_id'] ?? null,
+                    'product_name' => $item['product_name'],
+                    'quantity' => $qty,
+                    'unit_price' => $price,
+                    'total' => round($qty * $price, 2),
+                ]);
+            }
+            $challan->recomputeTotals();
+
+            return $challan;
+        });
+
+        app(AuditService::class)->log('wholesale.challan.created', $request->user()->id, [
+            'challan_number' => $challan->challan_number, 'customer' => $challan->customer_name,
+        ], 'Delivery challan issued', DeliveryChallan::class, $challan->id);
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Delivery challan issued',
+            'data' => $this->presentChallan($challan->load('customer:id,name', 'route:id,name', 'salesman:id,name', 'items')),
+        ], 201);
+    }
+
+    /**
+     * Advance a challan through its status flow (dispatch → delivered/returned).
+     */
+    public function challanStatus(Request $request, DeliveryChallan $challan)
+    {
+        $this->assertOwnsChallan($challan);
+        $data = $request->validate(['status' => ['required', Rule::in(DeliveryChallan::STATUSES)]]);
+
+        $challan->update([
+            'status' => $data['status'],
+            'delivered_at' => $data['status'] === DeliveryChallan::DELIVERED ? now() : $challan->delivered_at,
+        ]);
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Challan status updated',
+            'data' => $this->presentChallan($challan->fresh('customer:id,name', 'route:id,name', 'salesman:id,name', 'items')),
+        ]);
+    }
+
     // ---- Ownership guards ---------------------------------------------------
 
     private function assertOwnsSalesman(Salesman $salesman): void
@@ -307,5 +429,51 @@ class WholesaleController extends Controller
         if ($cheque->business_type !== Setting::activeBusinessType()) {
             abort(403, 'This cheque belongs to another business type.');
         }
+    }
+
+    private function assertOwnsChallan(DeliveryChallan $challan): void
+    {
+        if ($challan->business_type !== Setting::activeBusinessType()) {
+            abort(403, 'This challan belongs to another business type.');
+        }
+    }
+
+    private function nextChallanNumber(): string
+    {
+        $base = 'CHL-'.now()->format('ymd');
+        $n = 0;
+        while (DeliveryChallan::where('challan_number', $base.($n ? '-'.$n : ''))->exists()) {
+            $n++;
+        }
+
+        return $base.($n ? '-'.$n : '');
+    }
+
+    private function presentChallan(DeliveryChallan $c): array
+    {
+        return [
+            'id' => $c->id,
+            'challan_number' => $c->challan_number,
+            'customer' => $c->relationLoaded('customer') && $c->customer ? ['id' => $c->customer->id, 'name' => $c->customer->name] : null,
+            'customer_name' => $c->customer_name,
+            'customer_phone' => $c->customer_phone,
+            'route' => $c->relationLoaded('route') && $c->route ? ['id' => $c->route->id, 'name' => $c->route->name] : null,
+            'salesman' => $c->relationLoaded('salesman') && $c->salesman ? ['id' => $c->salesman->id, 'name' => $c->salesman->name] : null,
+            'transport_name' => $c->transport_name,
+            'bilty_number' => $c->bilty_number,
+            'vehicle_number' => $c->vehicle_number,
+            'total_qty' => (float) $c->total_qty,
+            'total_amount' => (float) $c->total_amount,
+            'status' => $c->status,
+            'dispatched_at' => $c->dispatched_at,
+            'delivered_at' => $c->delivered_at,
+            'notes' => $c->notes,
+            'items' => $c->relationLoaded('items') ? $c->items->map(fn ($i) => [
+                'id' => $i->id, 'product_name' => $i->product_name,
+                'quantity' => (float) $i->quantity, 'unit_price' => (float) $i->unit_price,
+                'total' => (float) $i->total,
+            ])->values() : [],
+            'created_at' => $c->created_at,
+        ];
     }
 }

@@ -3,10 +3,13 @@
 namespace App\Http\Controllers\Api\V1;
 
 use App\Http\Controllers\Controller;
+use App\Models\Delivery;
 use App\Models\PosOrder;
 use App\Models\PosOrderItem;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
+use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class RestaurantReportController extends Controller
 {
@@ -168,6 +171,152 @@ class RestaurantReportController extends Controller
             'message' => 'Table turnover retrieved',
             'data' => ['from' => $from->toDateString(), 'to' => $to->toDateString(), 'tables' => $rows],
         ]);
+    }
+
+    /**
+     * Delivery & rider report: deliveries over the period, revenue from delivery
+     * charges, rider fees, and a per-rider performance breakdown.
+     */
+    public function deliveryReport(Request $request)
+    {
+        [$from, $to] = $this->range($request);
+
+        $deliveries = Delivery::with('rider:id,name,phone')
+            ->whereBetween('created_at', [$from, $to])
+            ->whereHas('posOrder', fn ($q) => $q->inActiveBusiness())
+            ->get();
+
+        $byRider = $deliveries->whereNotNull('rider_id')
+            ->groupBy('rider_id')
+            ->map(fn ($group, $riderId) => [
+                'rider_id' => (int) $riderId,
+                'rider_name' => $group->first()->rider?->name ?? 'Rider #'.$riderId,
+                'deliveries_count' => $group->count(),
+                'delivered_count' => $group->where('status', 'delivered')->count(),
+                'delivery_charge' => round($group->sum('delivery_charge'), 2),
+                'rider_fee' => round($group->sum('rider_fee'), 2),
+                'avg_delivery_minutes' => $this->avgDeliveryMinutes($group),
+            ])
+            ->values()
+            ->sortByDesc('deliveries_count')
+            ->values();
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Delivery report retrieved',
+            'data' => [
+                'from' => $from->toDateString(),
+                'to' => $to->toDateString(),
+                'totals' => [
+                    'deliveries' => $deliveries->count(),
+                    'delivered' => $deliveries->where('status', 'delivered')->count(),
+                    'cancelled' => $deliveries->where('status', 'cancelled')->count(),
+                    'delivery_charge' => round($deliveries->sum('delivery_charge'), 2),
+                    'rider_fee' => round($deliveries->sum('rider_fee'), 2),
+                    'avg_delivery_minutes' => $this->avgDeliveryMinutes($deliveries),
+                ],
+                'by_rider' => $byRider,
+                'status' => $deliveries->groupBy('status')
+                    ->map(fn ($g, $s) => ['status' => $s, 'count' => $g->count()])
+                    ->values(),
+            ],
+        ]);
+    }
+
+    /**
+     * CSV export of any restaurant report. `type` selects the report; the same
+     * from/to range is reused. Streams a CSV download (no PDF library — the
+     * frontend prints/saves-to-PDF from the same rows).
+     */
+    public function export(Request $request)
+    {
+        [$from, $to] = $this->range($request);
+        $type = $request->input('type', 'item-sales');
+
+        [$headers, $rows] = match ($type) {
+            'item-sales' => $this->itemSalesCsv($from, $to),
+            'food-cost-vs-sales' => $this->foodCostCsv($from, $to),
+            'waiter-performance' => $this->waiterCsv($from, $to),
+            'table-turnover' => $this->turnoverCsv($from, $to),
+            'delivery' => $this->deliveryCsv($from, $to),
+            default => throw ValidationException::withMessages(['type' => 'Invalid report type.']),
+        };
+
+        $filename = 'restaurant-'.$type.'-'.$from->format('Ymd').'-'.$to->format('Ymd').'.csv';
+
+        return new StreamedResponse(function () use ($headers, $rows) {
+            $out = fopen('php://output', 'w');
+            fwrite($out, "\xEF\xBB\xBF"); // UTF-8 BOM so Excel opens Urdu/RTL correctly
+            fputcsv($out, $headers);
+            foreach ($rows as $row) {
+                fputcsv($out, $row);
+            }
+            fclose($out);
+        }, 200, [
+            'Content-Type' => 'text/csv; charset=UTF-8',
+            'Content-Disposition' => 'attachment; filename="'.$filename.'"',
+            'Cache-Control' => 'no-store',
+        ]);
+    }
+
+    private function itemSalesCsv($from, $to): array
+    {
+        $r = json_decode($this->itemSales((new Request())->merge(['from' => $from->toDateString(), 'to' => $to->toDateString()]))->getContent(), true)['data'];
+
+        return [
+            ['Item', 'Units Sold', 'Revenue', 'Food Cost', 'Gross Profit'],
+            collect($r['items'])->map(fn ($i) => [$i['product_name'], $i['units_sold'], $i['revenue'], $i['food_cost'], $i['gross_profit']])->all(),
+        ];
+    }
+
+    private function foodCostCsv($from, $to): array
+    {
+        $r = json_decode($this->foodCostVsSales((new Request())->merge(['from' => $from->toDateString(), 'to' => $to->toDateString()]))->getContent(), true)['data'];
+
+        return [
+            ['Date', 'Sales', 'Food Cost', 'Gross Profit', 'Orders'],
+            collect($r['daily'])->map(fn ($d) => [$d['date'], $d['sales'], $d['food_cost'], $d['gross_profit'], $d['orders_count']])->all(),
+        ];
+    }
+
+    private function waiterCsv($from, $to): array
+    {
+        $r = json_decode($this->waiterPerformance((new Request())->merge(['from' => $from->toDateString(), 'to' => $to->toDateString()]))->getContent(), true)['data'];
+
+        return [
+            ['Waiter', 'Orders', 'Sales', 'Avg Order Value', 'Guests Served'],
+            collect($r['waiters'])->map(fn ($w) => [$w['waiter_name'], $w['orders_count'], $w['sales'], $w['avg_order_value'], $w['guests_served']])->all(),
+        ];
+    }
+
+    private function turnoverCsv($from, $to): array
+    {
+        $r = json_decode($this->tableTurnover((new Request())->merge(['from' => $from->toDateString(), 'to' => $to->toDateString()]))->getContent(), true)['data'];
+
+        return [
+            ['Table', 'Capacity', 'Turns', 'Revenue', 'Avg Guests', 'Avg Occupancy (min)'],
+            collect($r['tables'])->map(fn ($t) => [$t['table_name'], $t['capacity'], $t['turns'], $t['revenue'], $t['avg_guests'], $t['avg_occupancy_minutes']])->all(),
+        ];
+    }
+
+    private function deliveryCsv($from, $to): array
+    {
+        $r = json_decode($this->deliveryReport((new Request())->merge(['from' => $from->toDateString(), 'to' => $to->toDateString()]))->getContent(), true)['data'];
+
+        return [
+            ['Rider', 'Deliveries', 'Delivered', 'Delivery Charge', 'Rider Fee', 'Avg Minutes'],
+            collect($r['by_rider'])->map(fn ($d) => [$d['rider_name'], $d['deliveries_count'], $d['delivered_count'], $d['delivery_charge'], $d['rider_fee'], $d['avg_delivery_minutes']])->all(),
+        ];
+    }
+
+    private function avgDeliveryMinutes($group): ?float
+    {
+        $delivered = $group->filter(fn ($d) => $d->status === 'delivered' && $d->delivered_at);
+        if ($delivered->isEmpty()) {
+            return null;
+        }
+
+        return round($delivered->sum(fn ($d) => (float) $d->created_at->diffInMinutes($d->delivered_at)) / $delivered->count(), 1);
     }
 
     private function range(Request $request): array

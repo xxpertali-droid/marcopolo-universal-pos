@@ -17,21 +17,34 @@ class RestaurantController extends Controller
     /**
      * The floor plan: every active table with its current status and open
      * orders, grouped by floor then section so the frontend can render the
-     * visual table layout.
+     * visual table layout. Also releases expired reservations and finished
+     * cleaning steps so the next poll reflects them.
      */
     public function layout(Request $request)
     {
-        $tables = RestaurantTable::with('activeOrders.user:id,name')
+        $this->restaurant->releaseExpiredReservations();
+        $this->restaurant->releaseFinishedCleaning();
+
+        $tables = RestaurantTable::with('activeOrders.user:id,name', 'activeOrders.waiter:id,name')
             ->where('is_active', true)
             ->orderByRaw('floor IS NULL, floor ASC')
             ->orderByRaw('section IS NULL, section ASC')
             ->orderBy('name')
             ->get();
 
+        // Upcoming (not yet passed) reservations, keyed by table id.
+        $upcoming = \App\Models\RestaurantReservation::with('table:id,name,code')
+            ->where('status', 'reserved')
+            ->where('reserved_at', '>=', now()->subMinutes(30))
+            ->orderBy('reserved_at')
+            ->get()
+            ->groupBy('restaurant_table_id');
+
         $floors = [];
         foreach ($tables as $table) {
             $floorKey = $table->floor ?: 'Unassigned';
             $sectionKey = $table->section ?: 'General';
+            $reservation = $upcoming->get($table->id)?->first();
             $floors[$floorKey][$sectionKey][] = [
                 'id' => $table->id,
                 'name' => $table->name,
@@ -42,11 +55,24 @@ class RestaurantController extends Controller
                 'section' => $table->section,
                 'position_x' => $table->position_x,
                 'position_y' => $table->position_y,
+                'cleaning_started_at' => $table->cleaning_started_at,
+                'reservation' => $reservation ? [
+                    'id' => $reservation->id,
+                    'guest_name' => $reservation->guest_name,
+                    'guest_phone' => $reservation->guest_phone,
+                    'guests_count' => $reservation->guests_count,
+                    'reserved_at' => $reservation->reserved_at?->toIso8601String(),
+                ] : null,
                 'open_orders' => $table->activeOrders->map(fn ($o) => [
                     'id' => $o->id,
                     'order_number' => $o->order_number,
                     'total' => $o->total,
                     'status' => $o->status,
+                    'guests_count' => $o->guests_count,
+                    'waiter' => $o->waiter?->name,
+                    'elapsed_minutes' => $o->kot_printed_at
+                        ? now()->diffInMinutes($o->kot_printed_at, true)
+                        : ($o->created_at ? now()->diffInMinutes($o->created_at, true) : null),
                     'cashier' => $o->user?->name,
                 ])->values(),
             ];
@@ -233,6 +259,42 @@ class RestaurantController extends Controller
             'success' => true,
             'message' => 'Order detail retrieved',
             'data' => $this->presentOrder($order->load(['items.modifiers', 'table', 'waiter', 'kitchenTickets.station', 'deals'])),
+        ]);
+    }
+
+    /**
+     * POS-ready notifications: KOT tickets (with their order + table) that are
+     * READY and were updated after a `since` timestamp. The POS polls this to
+     * show a "Table X: order ready" badge. Realtime-friendly — short polling now,
+     * websocket-ready later.
+     */
+    public function readyNotifications(Request $request)
+    {
+        $since = $request->has('since')
+            ? \Carbon\Carbon::parse($request->input('since'))
+            : now()->subMinutes(5);
+
+        $tickets = \App\Models\KitchenTicket::with('order.table:id,name,code', 'order:id,order_number,restaurant_table_id', 'station:id,name')
+            ->where('status', 'ready')
+            ->where('updated_at', '>=', $since)
+            ->orderBy('updated_at')
+            ->get()
+            ->map(fn ($t) => [
+                'ticket_id' => $t->id,
+                'order_id' => $t->pos_order_id,
+                'order_number' => $t->order?->order_number,
+                'table_id' => $t->order?->restaurant_table_id,
+                'table_name' => $t->order?->table?->name,
+                'table_code' => $t->order?->table?->code,
+                'station' => $t->station?->name,
+                'status' => $t->status,
+                'ready_at' => $t->updated_at,
+            ])->values();
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Ready notifications retrieved',
+            'data' => ['since' => $since->toIso8601String(), 'items' => $tickets, 'count' => $tickets->count()],
         ]);
     }
 

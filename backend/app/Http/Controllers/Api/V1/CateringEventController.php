@@ -53,6 +53,7 @@ class CateringEventController extends Controller
     {
         $data = $this->validateEvent($request);
         $this->assertMenuProductsActive($data['menu'] ?? []);
+        $data['total'] = $this->resolveTotal($data);
 
         $event = CateringEvent::create($data);
 
@@ -67,6 +68,7 @@ class CateringEventController extends Controller
     {
         $data = $this->validateEvent($request);
         $this->assertMenuProductsActive($data['menu'] ?? []);
+        $data['total'] = $this->resolveTotal($data);
 
         $cateringEvent->update($data);
 
@@ -127,8 +129,9 @@ class CateringEventController extends Controller
         // Concurrency-safe invoice number (row-locked sequence) + bounded retry
         // on collision — see InvoiceNumberService.
         $order = app(\App\Services\InvoiceNumberService::class)->withRetry(
-            function (string $orderNumber) use ($cateringEvent, $menu, $user, $branchId, $data) {
-                return DB::transaction(function () use ($cateringEvent, $menu, $user, $branchId, $data, $orderNumber) {
+            function (callable $allocateNumber) use ($cateringEvent, $menu, $user, $branchId, $data) {
+                return DB::transaction(function () use ($cateringEvent, $menu, $user, $branchId, $data, $allocateNumber) {
+            $orderNumber = $allocateNumber(); // allocated inside the transaction (no burn on rollback)
             $subtotal = 0.0;
             $lines = [];
 
@@ -200,6 +203,46 @@ class CateringEventController extends Controller
             'message' => 'Catering event converted to order',
             'data' => $order,
         ], 201);
+    }
+
+    /**
+     * The stored event total.
+     *
+     * The client may omit `total` (or send null) and let the server derive it.
+     * Order of precedence:
+     *   1. An explicit non-empty `total` from the request (authoritative).
+     *   2. The menu line items: sum of unit_price × quantity (selling_price
+     *      fallback when a line omits unit_price, matching the sale conversion).
+     *   3. The pricing model (per-head × pax, or flat package) + extras − discount.
+     * Without this, Eloquent would insert NULL into a NOT NULL column.
+     */
+    private function resolveTotal(array $data): float
+    {
+        if (array_key_exists('total', $data) && $data['total'] !== null && $data['total'] !== '') {
+            return (float) $data['total'];
+        }
+
+        $menu = $data['menu'] ?? [];
+        if (! empty($menu)) {
+            $ids = array_values(array_filter(array_map(
+                fn ($i) => $i['product_id'] ?? null, $menu
+            )));
+            $prices = \App\Models\Product::whereIn('id', $ids)->pluck('selling_price', 'id');
+
+            $menuTotal = 0.0;
+            foreach ($menu as $item) {
+                $unit = isset($item['unit_price']) && $item['unit_price'] !== null
+                    ? (float) $item['unit_price']
+                    : (float) ($prices[$item['product_id']] ?? 0);
+                $menuTotal += $unit * (int) ($item['quantity'] ?? 0);
+            }
+
+            if ($menuTotal > 0) {
+                return round($menuTotal, 2);
+            }
+        }
+
+        return (new CateringEvent($data))->computedTotal();
     }
 
     private function validateEvent(Request $request): array

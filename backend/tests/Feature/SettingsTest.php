@@ -60,7 +60,12 @@ class SettingsTest extends TestCase
                     'business_types' => ['retail', 'grocery', 'restaurant', 'bakery', 'medical', 'hotel', 'catering'],
                     'active_modules' => ['tables', 'kitchen_display', 'delivery'],
                 ],
-            ]);
+            ])
+            // UNIVERSAL: every module is live for every business type.
+            ->assertJsonPath('data.active_modules.tables', true)
+            ->assertJsonPath('data.active_modules.rooms', true)
+            ->assertJsonPath('data.active_modules.events', true)
+            ->assertJsonPath('data.active_modules.prescriptions', true);
     }
 
     public function test_super_owner_can_update_business_type_but_admin_cannot(): void
@@ -110,12 +115,9 @@ class SettingsTest extends TestCase
     {
         foreach (array_keys(BusinessType::all()) as $type) {
             $this->assertTrue(BusinessType::isValid($type));
-            // `general` is the base POS only (no vertical-specific modules), so it
-            // legitimately activates an empty module map. Every other vertical
-            // must activate at least one module.
-            if ($type !== BusinessType::GENERAL) {
-                $this->assertNotEmpty(BusinessType::modulesFor($type), "{$type} should activate modules");
-            }
+            // UNIVERSAL: every vertical (including `general`) activates every
+            // module, so no business type has an empty module map.
+            $this->assertNotEmpty(BusinessType::modulesFor($type), "{$type} should activate modules");
         }
 
         $this->assertFalse(BusinessType::isValid('nonsense'));

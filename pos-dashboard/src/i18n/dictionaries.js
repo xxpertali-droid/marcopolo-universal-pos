@@ -933,6 +933,8 @@ export const en = {
   'business.hotel': 'Hotel',
   'business.catering': 'Catering',
   'business.wholesale': 'Wholesale / Distribution',
+  'business.electronics': 'Electronics',
+  'business.garments': 'Garments / Clothing',
   'business.general': 'General Business',
   'common.saving': 'Saving…',
   // Staff & shift management
@@ -1974,6 +1976,8 @@ export const romanUr = {
   'business.hotel': 'Hotel',
   'business.catering': 'Catering',
   'business.wholesale': 'Wholesale / Distribution',
+  'business.electronics': 'Electronics',
+  'business.garments': 'Garments / Clothing',
   'business.general': 'General Business',
   'common.saving': 'Mehfooz ho raha hai…',
   // Staff & shift management
@@ -3015,6 +3019,8 @@ export const ur = {
   'business.hotel': 'ہوٹل',
   'business.catering': 'کیٹرنگ',
   'business.wholesale': 'ہول سیل / ڈسٹری بیوشن',
+  'business.electronics': 'الیکٹرانکس',
+  'business.garments': 'گارمنٹس / کپڑے',
   'business.general': 'جنرل کاروبار',
   'common.saving': 'محفوظ ہو رہا ہے…',
   // Staff & shift management

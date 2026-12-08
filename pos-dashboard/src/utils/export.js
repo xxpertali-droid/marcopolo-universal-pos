@@ -1,11 +1,12 @@
 // Client-side report export helpers: CSV, Excel (.xls), and print (PDF via browser).
 import { formatMoney } from './currency.js'
+import { formatDate, formatDateTime } from './date.js'
 
 const fmtCell = (v, format) => {
   if (v === null || v === undefined) return ''
   if (format === 'money') return formatMoney(v)
-  if (format === 'date') return new Date(v).toLocaleDateString([], { month: 'short', day: 'numeric', year: 'numeric' })
-  if (format === 'datetime') return new Date(v).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })
+  if (format === 'date') return formatDate(v, { month: 'short', day: 'numeric', year: 'numeric' })
+  if (format === 'datetime') return formatDateTime(v, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })
   return v
 }
 

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import api from '../../api/client.js'
 import { Card, PageHeader, EmptyState, PrimaryBtn } from '../../components/ui.jsx'
 import { Icon } from '../../icons.jsx'
+import { formatTime } from '../../utils/date.js'
 
 // The list endpoint may return a bare array or a paginated { items } envelope.
 const toList = (d) => (Array.isArray(d) ? d : (d?.items || []))
@@ -75,7 +76,7 @@ export default function KitchenDisplayPage() {
             const items = toItems(ticket)
             const table = tableLabel(ticket)
             const time = ticket.created_at
-              ? new Date(ticket.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+              ? formatTime(ticket.created_at, { hour: '2-digit', minute: '2-digit' })
               : ''
             const allDone = items.length > 0 && items.every((it, i) => doneItems[`${ticket.id}:${it.id ?? i}`])
             // There is no per-item API, so the item toggles are the kitchen's

@@ -5,11 +5,13 @@ namespace App\Http\Controllers\Api\V1;
 use App\Http\Controllers\Controller;
 use App\Models\RestaurantReservation;
 use App\Models\RestaurantTable;
+use App\Services\RestaurantService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 
 class RestaurantReservationController extends Controller
 {
+    public function __construct(private RestaurantService $restaurant) {}
     public function index(Request $request)
     {
         $per = min(max((int) $request->input('per_page', 20), 1), 100);
@@ -68,6 +70,15 @@ class RestaurantReservationController extends Controller
 
         $table = RestaurantTable::findOrFail($data['restaurant_table_id']);
 
+        // Prevent double-booking a table at overlapping times.
+        if ($this->restaurant->hasOverlappingReservation($table->id, $data['reserved_at'])) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Table "'.$table->name.'" is already reserved for a time overlapping this booking.',
+                'errors' => ['reserved_at' => ['This table is already reserved at an overlapping time.']],
+            ], 422);
+        }
+
         $reservation = RestaurantReservation::create([
             'restaurant_table_id' => $table->id,
             'guest_name' => $data['guest_name'],
@@ -117,6 +128,7 @@ class RestaurantReservationController extends Controller
 
     /**
      * Mark a reservation as seated: the guest arrived, the table becomes occupied.
+     * Warns when seating collides with a reservation due within the next 30 min.
      */
     public function seat(RestaurantReservation $restaurantReservation)
     {
@@ -125,10 +137,16 @@ class RestaurantReservationController extends Controller
             $restaurantReservation->table()->update(['status' => 'occupied']);
         });
 
+        $warning = null;
+        if ($this->restaurant->seatingWithinThirtyMinutes($restaurantReservation->table)) {
+            $warning = 'Another reservation is due on this table within 30 minutes — confirm with the guest before seating.';
+        }
+
         return response()->json([
             'success' => true,
             'message' => 'Guest seated — table is now occupied',
             'data' => $this->present($restaurantReservation->fresh()->load('table:id,name,code')),
+            'warning' => $warning,
         ]);
     }
 
@@ -151,6 +169,27 @@ class RestaurantReservationController extends Controller
         return response()->json([
             'success' => true,
             'message' => 'Reservation cancelled',
+            'data' => $this->present($restaurantReservation->fresh()->load('table:id,name,code')),
+        ]);
+    }
+
+    /**
+     * Mark a reservation a no-show: the guest never arrived. Releases the table
+     * back to available if it was still only held (status 'reserved').
+     */
+    public function noShow(RestaurantReservation $restaurantReservation)
+    {
+        DB::transaction(function () use ($restaurantReservation) {
+            $restaurantReservation->update(['status' => 'no_show']);
+            $table = $restaurantReservation->table()->first();
+            if ($table && $table->status === 'reserved') {
+                $table->update(['status' => 'available']);
+            }
+        });
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Reservation marked no-show — table released',
             'data' => $this->present($restaurantReservation->fresh()->load('table:id,name,code')),
         ]);
     }

@@ -3,6 +3,7 @@ import api from '../../api/client.js'
 import { Card, PageHeader, TableShell, EmptyState, fmt, thCls, tdCls } from '../../components/ui.jsx'
 import { useLocale } from '../../i18n/LocaleContext.jsx'
 import { useCurrency } from '../../utils/currency.js'
+import { formatDate, formatTime } from '../../utils/date.js'
 import { useBusiness } from '../../context/BusinessContext.jsx'
 import { matchesBusinessType } from '../../utils/business.js'
 
@@ -178,7 +179,7 @@ function MovementsTab({ products, businessType, t }) {
         <tbody className="divide-y divide-slate-100">
           {rows.map((m, i) => (
             <tr key={`${m.type}-${m.source_id}-${m.branch_id}-${i}`} className="hover:bg-slate-50">
-              <td className={`${tdCls} whitespace-nowrap text-slate-500`}>{new Date(m.date).toLocaleDateString()} {new Date(m.date).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</td>
+              <td className={`${tdCls} whitespace-nowrap text-slate-500`}>{formatDate(m.date)} {formatTime(m.date, { hour: '2-digit', minute: '2-digit' })}</td>
               <td className={tdCls}><MovementBadge type={m.type} t={t} /></td>
               <td className={`${tdCls} font-semibold text-slate-900`}>{m.product}<span className="ml-1 text-xs font-normal text-slate-400">{m.sku}</span></td>
               <td className={`${tdCls} text-slate-500`}>{m.branch || '—'}</td>

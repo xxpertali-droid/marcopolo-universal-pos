@@ -81,11 +81,12 @@ class RetailModuleTest extends TestCase
         $this->assertLessThan((float) $order['subtotal'], (float) $order['total']);
     }
 
-    public function test_promotion_gated_by_module_flag(): void
+    public function test_promotion_universally_available_by_module_flag(): void
     {
         Sanctum::actingAs($this->admin());
+        // UNIVERSAL: the retail_store module is live for every business type.
         Setting::set('business_type', 'grocery');
-        $this->getJson('/api/v1/retail/promotions')->assertStatus(403);
+        $this->getJson('/api/v1/retail/promotions')->assertStatus(200);
 
         Setting::set('business_type', 'retail');
         $this->getJson('/api/v1/retail/promotions')->assertStatus(200);

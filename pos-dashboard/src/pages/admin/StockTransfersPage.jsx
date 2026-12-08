@@ -3,6 +3,7 @@ import api from '../../api/client.js'
 import { Card, PageHeader, TableShell, EmptyState, fmt, thCls, tdCls, inputCls, labelCls, PrimaryBtn } from '../../components/ui.jsx'
 import { useLocale } from '../../i18n/LocaleContext.jsx'
 import { useCurrency } from '../../utils/currency.js'
+import { formatDateTime } from '../../utils/date.js'
 import { useBusiness } from '../../context/BusinessContext.jsx'
 import { matchesBusinessType } from '../../utils/business.js'
 
@@ -181,7 +182,7 @@ export default function StockTransfersPage() {
           <tbody className="divide-y divide-slate-100">
             {transfers.map((tr) => (
               <tr key={tr.id} className="hover:bg-slate-50">
-                <td className={`${tdCls} text-slate-500`}>{new Date(tr.created_at).toLocaleString()}</td>
+                <td className={`${tdCls} text-slate-500`}>{formatDateTime(tr.created_at)}</td>
                 <td className={`${tdCls} font-medium text-slate-800`}>{tr.product?.name}</td>
                 <td className={`${tdCls} text-slate-500`}>{tr.from_branch ? tr.from_branch.name : t('common.warehouse')}</td>
                 <td className={`${tdCls} text-right font-bold`}>{fmt(tr.quantity)}</td>

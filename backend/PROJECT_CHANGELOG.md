@@ -3,6 +3,31 @@
 > Significant modifications, newest first. Backend = `C:\Projects\backend`,
 > Frontend = `C:\Projects\pos-dashboard`.
 
+## 2026-12-07 — Backend verification, git setup & secret hygiene
+
+Verifies the suite is green and prepares the project for GitHub + deployment.
+
+**Verified.**
+- Backend `php artisan test` → **511 passed, 0 failed** (3,248 assertions),
+  isolated to `karachi_food_test`; backend serving on port 8000 (Laravel).
+- Frontend `npx vitest run` → 115 passed, `npm run build` green (per
+  `PROJECT_TEST_REPORT.md`).
+
+**Git & security hygiene.**
+- Initialized a single git repo at `C:\Projects` (`main`) with a root
+  `.gitignore`; initial commit `0e3183b`.
+- Fixed a **secret leak**: `.env.testing` (real DB/admin/cashier credentials)
+  was NOT gitignored — now excluded (`.env.example` stays tracked). Added
+  `storage/app/backups`, staging copies and build zips to the ignore list.
+- Scrubbed plaintext dev credentials from `DEVELOPMENT_STATUS.md` (now
+  references `ADMIN_PASSWORD`/`CASHIER_PASSWORD` from `.env`).
+- Added root `README.md` (stack, layout, getting started, safety rules).
+
+**Deployment.** Plan remains `DEPLOYMENT_PLAN.md` (Namecheap Stellar shared
+hosting). Note: the seeders' fallback password (`MarcoPolo#Admin1`) is a
+dev-only default overridden by `env()` in production — set
+`ADMIN_PASSWORD`/`CASHIER_PASSWORD` in the server `.env`.
+
 ## 2026-12-07 — Hotel production-readiness audit
 
 Audits the completed Hotel vertical across room/reservation/folio/housekeeping/

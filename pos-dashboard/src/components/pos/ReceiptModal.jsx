@@ -5,6 +5,7 @@ import { useCurrency } from '../../utils/currency.js'
 import { useBusiness } from '../../context/BusinessContext.jsx'
 import ReceiptBarcode from './ReceiptBarcode.jsx'
 import KitchenTicket from './KitchenTicket.jsx'
+import { formatDateTime } from '../../utils/date.js'
 
 // Thermal paper widths (58mm / 80mm) converted to CSS pixels (≈ 3.78 px/mm).
 // 58mm → ~219px, 80mm → ~302px. These are the printable paper widths; the
@@ -46,7 +47,7 @@ export default function ReceiptModal({
   const title = small ? 'text-sm' : 'text-base'
 
   const d = order.created_at ? new Date(order.created_at) : new Date()
-  const dateStr = d.toLocaleString([], {
+  const dateStr = formatDateTime(d, {
     month: 'short', day: 'numeric', year: 'numeric',
     hour: 'numeric', minute: '2-digit',
   })
@@ -76,9 +77,11 @@ export default function ReceiptModal({
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4" data-print-mode={kotOpen ? 'kot' : 'receipt'}>
       <div className="absolute inset-0 bg-slate-900/50" onClick={onClose} />
 
-      <div className="relative w-full max-w-md rounded-2xl bg-white shadow-2xl overflow-hidden">
-        {/* Receipt — only this element prints (see index.css @media print). */}
-        <div className="bg-slate-100 flex justify-center overflow-x-auto py-4">
+      <div className="relative flex max-h-[calc(100vh-2rem)] w-full max-w-md flex-col overflow-hidden rounded-2xl bg-white shadow-2xl">
+        {/* Receipt — only this element prints (see index.css @media print).
+            Confined to the card height and scrollable so a long slip can be
+            read on screen; the actions below always stay visible. */}
+        <div className="flex flex-1 min-h-0 justify-center overflow-x-auto overflow-y-auto bg-slate-100 py-4">
           <div
             id="receipt-print"
             className="print-area bg-white px-2 py-4 text-slate-900 font-mono leading-relaxed"

@@ -4,6 +4,7 @@ import { PageHeader, TableShell, EmptyState, Card, fmt, thCls, tdCls, inputCls, 
 import { Icon } from '../../icons.jsx'
 import { useLocale } from '../../i18n/LocaleContext.jsx'
 import { useCurrency } from '../../utils/currency.js'
+import { formatDate } from '../../utils/date.js'
 
 const CATEGORIES = ['general', 'utilities', 'rent', 'salaries', 'inventory', 'transport', 'marketing', 'maintenance', 'taxes', 'other']
 const emptyForm = { category: 'general', amount: '', expense_date: new Date().toISOString().slice(0, 10), description: '', reference: '' }
@@ -11,7 +12,7 @@ const emptyForm = { category: 'general', amount: '', expense_date: new Date().to
 const dateStr = (iso) => {
   if (!iso) return ''
   const d = new Date(iso)
-  return d.toLocaleDateString([], { month: 'short', day: 'numeric', year: 'numeric' })
+  return formatDate(d, { month: 'short', day: 'numeric', year: 'numeric' })
 }
 
 export default function ExpensesPage() {

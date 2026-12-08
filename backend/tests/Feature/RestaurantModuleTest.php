@@ -241,12 +241,17 @@ class RestaurantModuleTest extends TestCase
         $order = $this->makeOrder($this->cashier());
         $item = $this->addItem($order, $this->product());
 
-        // Missing reason -> 422.
+        // A cashier lacks the manager permission required to cancel a sent item.
         $this->actingAs($this->cashier(), 'sanctum')
+            ->patchJson("/api/v1/kitchen/orders/{$order->id}/items/{$item->id}/cancel", ['reason' => 'Out of stock'])
+            ->assertStatus(403);
+
+        // Missing reason -> 422 (manager-grade user).
+        $this->actingAs($this->admin(), 'sanctum')
             ->patchJson("/api/v1/kitchen/orders/{$order->id}/items/{$item->id}/cancel", [])
             ->assertStatus(422);
 
-        $this->actingAs($this->cashier(), 'sanctum')
+        $this->actingAs($this->admin(), 'sanctum')
             ->patchJson("/api/v1/kitchen/orders/{$order->id}/items/{$item->id}/cancel", ['reason' => 'Out of stock'])
             ->assertOk();
 
@@ -595,12 +600,14 @@ class RestaurantModuleTest extends TestCase
             ->assertOk();
     }
 
-    public function test_restaurant_routes_blocked_when_not_restaurant_business(): void
+    public function test_restaurant_routes_available_for_every_business(): void
     {
+        // UNIVERSAL: tables + table_service_enabled are live for every business,
+        // so a non-restaurant business can reach the restaurant floor too.
         Setting::set('business_type', 'grocery');
 
         $this->actingAs($this->cashier(), 'sanctum')
             ->getJson('/api/v1/restaurant/layout')
-            ->assertStatus(403);
+            ->assertStatus(200);
     }
 }

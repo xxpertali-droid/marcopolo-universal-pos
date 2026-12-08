@@ -7,6 +7,7 @@ use App\Http\Controllers\Api\V1\UnitController;
 use App\Http\Controllers\Api\V1\RestaurantTableController;
 use App\Http\Controllers\Api\V1\RestaurantReservationController;
 use App\Http\Controllers\Api\V1\RestaurantController;
+use App\Http\Controllers\Api\V1\RestaurantOrderController;
 use App\Http\Controllers\Api\V1\RestaurantReportController;
 use App\Http\Controllers\Api\V1\KitchenController;
 use App\Http\Controllers\Api\V1\ModifierController;
@@ -27,6 +28,7 @@ use App\Http\Controllers\Api\V1\GroceryController;
 use App\Http\Controllers\Api\V1\RetailController;
 use App\Http\Controllers\Api\V1\WholesaleController;
 use App\Http\Controllers\Api\V1\GarmentsController;
+use App\Http\Controllers\Api\V1\ElectronicsController;
 use App\Http\Controllers\Api\V1\DemoDataController;
 use App\Http\Controllers\Api\V1\BackupController;
 use App\Http\Controllers\Api\V1\AuditLogController;
@@ -178,13 +180,13 @@ Route::prefix('v1')->group(function () {
         // Universal verticals — reads (cashier + admin). Mutations are admin-only below.
         // Each vertical route is gated by its module flag so a business that does
         // not enable the feature cannot reach it (ModuleMiddleware → 403).
-        Route::get('/restaurant-tables', [RestaurantTableController::class, 'index'])->middleware('module:tables');
-        Route::get('/restaurant-tables/{restaurantTable}', [RestaurantTableController::class, 'show'])->middleware('module:tables');
+        Route::get('/restaurant-tables', [RestaurantTableController::class, 'index'])->middleware('module:tables')->middleware('flag:table_service_enabled');
+        Route::get('/restaurant-tables/{restaurantTable}', [RestaurantTableController::class, 'show'])->middleware('module:tables')->middleware('flag:table_service_enabled');
         // Table reservations (reads for cashier + admin)
-        Route::get('/restaurant-reservations', [RestaurantReservationController::class, 'index'])->middleware('module:tables');
-        Route::get('/restaurant-reservations/{restaurantReservation}', [RestaurantReservationController::class, 'show'])->middleware('module:tables');
-        Route::get('/kitchen/tickets', [KitchenController::class, 'index'])->middleware('module:kitchen_display');
-        Route::patch('/kitchen/tickets/{order}/complete', [KitchenController::class, 'complete'])->middleware('module:kitchen_display');
+        Route::get('/restaurant-reservations', [RestaurantReservationController::class, 'index'])->middleware('module:tables')->middleware('flag:table_service_enabled');
+        Route::get('/restaurant-reservations/{restaurantReservation}', [RestaurantReservationController::class, 'show'])->middleware('module:tables')->middleware('flag:table_service_enabled');
+        Route::get('/kitchen/tickets', [KitchenController::class, 'index'])->middleware('module:kitchen_display')->middleware('flag:kitchen_display_enabled');
+        Route::patch('/kitchen/tickets/{order}/complete', [KitchenController::class, 'complete'])->middleware('module:kitchen_display')->middleware('flag:kitchen_display_enabled');
         Route::get('/recipes', [BakeryController::class, 'index'])->middleware('module:recipes');
         Route::get('/recipes/{recipe}', [BakeryController::class, 'show'])->middleware('module:recipes');
         // Bakery production (batches + daily plans) — bakery-only (batch_production).
@@ -202,23 +204,29 @@ Route::prefix('v1')->group(function () {
         Route::get('/wastages', [WastageController::class, 'index'])->middleware('module:wastage');
         // Restaurant floor (cashier + admin): visual layout, table operations
         // and the order lifecycle (split/merge/move, waiter assignment).
-        Route::get('/restaurant/layout', [RestaurantController::class, 'layout'])->middleware('module:tables');
-        Route::get('/restaurant/orders/{order}', [RestaurantController::class, 'orderDetail'])->middleware('module:tables');
-        Route::patch('/restaurant/tables/{table}/status', [RestaurantController::class, 'tableStatus'])->middleware('module:tables');
-        Route::patch('/restaurant/tables/{table}/seat', [RestaurantController::class, 'seat'])->middleware('module:tables');
-        Route::patch('/restaurant/tables/{table}/free', [RestaurantController::class, 'free'])->middleware('module:tables');
-        Route::patch('/restaurant/tables/{table}/bill-printed', [RestaurantController::class, 'markBillPrinted'])->middleware('module:tables');
-        Route::patch('/restaurant/orders/{order}/waiter', [RestaurantController::class, 'assignWaiter'])->middleware('module:tables');
-        Route::post('/restaurant/orders/{order}/split', [RestaurantController::class, 'split'])->middleware('module:tables');
-        Route::post('/restaurant/orders/{order}/merge', [RestaurantController::class, 'merge'])->middleware('module:tables');
-        Route::post('/restaurant/orders/{order}/move-items', [RestaurantController::class, 'moveItems'])->middleware('module:tables');
+        Route::get('/restaurant/layout', [RestaurantController::class, 'layout'])->middleware('module:tables')->middleware('flag:table_service_enabled');
+        Route::get('/restaurant/ready-notifications', [RestaurantController::class, 'readyNotifications'])->middleware('module:tables')->middleware('flag:table_service_enabled');
+        Route::get('/restaurant/orders/{order}', [RestaurantController::class, 'orderDetail'])->middleware('module:tables')->middleware('flag:table_service_enabled');
+        Route::patch('/restaurant/tables/{table}/status', [RestaurantController::class, 'tableStatus'])->middleware('module:tables')->middleware('flag:table_service_enabled');
+        Route::patch('/restaurant/tables/{table}/seat', [RestaurantController::class, 'seat'])->middleware('module:tables')->middleware('flag:table_service_enabled');
+        Route::patch('/restaurant/tables/{table}/free', [RestaurantController::class, 'free'])->middleware('module:tables')->middleware('flag:table_service_enabled');
+        Route::patch('/restaurant/tables/{table}/bill-printed', [RestaurantController::class, 'markBillPrinted'])->middleware('module:tables')->middleware('flag:table_service_enabled');
+        Route::patch('/restaurant/orders/{order}/waiter', [RestaurantController::class, 'assignWaiter'])->middleware('module:tables')->middleware('flag:table_service_enabled');
+        Route::post('/restaurant/orders/{order}/split', [RestaurantController::class, 'split'])->middleware('module:tables')->middleware('flag:table_service_enabled');
+        Route::post('/restaurant/orders/{order}/merge', [RestaurantController::class, 'merge'])->middleware('module:tables')->middleware('flag:table_service_enabled');
+        Route::post('/restaurant/orders/{order}/move-items', [RestaurantController::class, 'moveItems'])->middleware('module:tables')->middleware('flag:table_service_enabled');
+        // Open-order (running tab) flow: seat a party + start a pending order,
+        // add more items to it, and close the bill. Cashier + admin.
+        Route::post('/restaurant/tables/{restaurantTable}/open', [RestaurantOrderController::class, 'open'])->middleware('module:tables')->middleware('flag:table_service_enabled');
+        Route::post('/restaurant/orders/{order}/items', [RestaurantOrderController::class, 'addItems'])->middleware('module:tables')->middleware('flag:table_service_enabled');
+        Route::post('/restaurant/orders/{order}/settle', [RestaurantOrderController::class, 'settle'])->middleware('module:tables')->middleware('flag:table_service_enabled');
         // KOT (kitchen order tickets): station-wise printing, reprint, status,
         // and per-item cancellation with a reason.
         Route::post('/kitchen/orders/{order}/kot', [KitchenController::class, 'generateKot'])->middleware('module:kot');
         Route::patch('/kitchen/kots/{ticket}/reprint', [KitchenController::class, 'reprintKot'])->middleware('module:kot');
         Route::patch('/kitchen/kots/{ticket}/status', [KitchenController::class, 'kotStatus'])->middleware('module:kot');
-        Route::patch('/kitchen/orders/{order}/items/{item}/cancel', [KitchenController::class, 'cancelItem'])->middleware('module:kot');
-        Route::get('/kitchen/stations', [KitchenController::class, 'stations'])->middleware('module:kitchen_display');
+        Route::patch('/kitchen/orders/{order}/items/{item}/cancel', [KitchenController::class, 'cancelItem'])->middleware('module:kot')->middleware('role:manager');
+        Route::get('/kitchen/stations', [KitchenController::class, 'stations'])->middleware('module:kitchen_display')->middleware('flag:kitchen_display_enabled');
         // Menu modifiers / add-ons (read for the product form).
         Route::get('/modifiers/groups', [ModifierController::class, 'index'])->middleware('module:modifiers');
         Route::get('/products/{product}/modifiers', [ModifierController::class, 'forProduct'])->middleware('module:modifiers');
@@ -226,10 +234,10 @@ Route::prefix('v1')->group(function () {
         Route::get('/deals', [DealController::class, 'index'])->middleware('module:deals');
         Route::get('/deals/{deal}', [DealController::class, 'show'])->middleware('module:deals');
         // Delivery + rider assignment (cashier + admin).
-        Route::get('/deliveries', [DeliveryController::class, 'index'])->middleware('module:delivery');
-        Route::post('/deliveries', [DeliveryController::class, 'store'])->middleware('module:delivery');
-        Route::patch('/deliveries/{delivery}/status', [DeliveryController::class, 'status'])->middleware('module:delivery');
-        Route::get('/riders', [DeliveryController::class, 'riders'])->middleware('module:delivery');
+        Route::get('/deliveries', [DeliveryController::class, 'index'])->middleware('module:delivery')->middleware('flag:delivery_enabled');
+        Route::post('/deliveries', [DeliveryController::class, 'store'])->middleware('module:delivery')->middleware('flag:delivery_enabled');
+        Route::patch('/deliveries/{delivery}/status', [DeliveryController::class, 'status'])->middleware('module:delivery')->middleware('flag:delivery_enabled');
+        Route::get('/riders', [DeliveryController::class, 'riders'])->middleware('module:delivery')->middleware('flag:delivery_enabled');
         Route::get('/prescriptions', [PrescriptionController::class, 'index'])->middleware('module:prescriptions');
         Route::get('/prescriptions/{prescription}', [PrescriptionController::class, 'show'])->middleware('module:prescriptions');
         Route::get('/hotel-rooms', [HotelRoomController::class, 'index'])->middleware('module:rooms');
@@ -266,6 +274,7 @@ Route::prefix('v1')->group(function () {
         Route::get('/wholesale/reports/salesman-sales', [WholesaleController::class, 'salesmanSales'])->middleware('module:wholesale_store');
         Route::get('/wholesale/reports/route-sales', [WholesaleController::class, 'routeSales'])->middleware('module:wholesale_store');
         Route::get('/wholesale/reports/cheque-register', [WholesaleController::class, 'chequeRegister'])->middleware('module:wholesale_store');
+        Route::get('/wholesale/challans', [WholesaleController::class, 'challans'])->middleware('module:wholesale_store');
         // Garments vertical (reads — cashier + admin, gated by the garments module flags).
         Route::get('/garments/exchange-policy', [GarmentsController::class, 'exchangePolicy'])->middleware('module:exchange_policy');
         Route::get('/garments/exchanges', [GarmentsController::class, 'exchanges'])->middleware('module:exchange_policy');
@@ -275,6 +284,22 @@ Route::prefix('v1')->group(function () {
         Route::get('/garments/reports/collection-stock', [GarmentsController::class, 'collectionStock'])->middleware('module:season_collections');
         Route::get('/garments/reports/exchange', [GarmentsController::class, 'exchangeReport'])->middleware('module:exchange_policy');
         Route::get('/garments/reports/dead-stock', [GarmentsController::class, 'deadStock'])->middleware('module:season_collections');
+
+        // Electronics vertical — reads (cashier + admin), gated by electronics_store.
+        Route::get('/electronics/serials', [ElectronicsController::class, 'serials'])->middleware('module:electronics_store');
+        Route::get('/electronics/serials/{serial}/history', [ElectronicsController::class, 'serialHistory'])->middleware('module:electronics_store');
+        Route::get('/electronics/warranties', [ElectronicsController::class, 'warranties'])->middleware('module:electronics_store');
+        Route::get('/electronics/warranties/lookup', [ElectronicsController::class, 'warrantyLookup'])->middleware('module:electronics_store');
+        Route::get('/electronics/repairs', [ElectronicsController::class, 'repairs'])->middleware('module:electronics_store');
+        Route::get('/electronics/repairs/{repairJob}', [ElectronicsController::class, 'repairDetail'])->middleware('module:electronics_store');
+        Route::get('/electronics/installments', [ElectronicsController::class, 'installments'])->middleware('module:electronics_store');
+        Route::get('/electronics/installments/{installmentPlan}', [ElectronicsController::class, 'installmentDetail'])->middleware('module:electronics_store');
+        Route::get('/electronics/trade-ins', [ElectronicsController::class, 'tradeIns'])->middleware('module:electronics_store');
+        Route::get('/electronics/reports/serial-stock', [ElectronicsController::class, 'serialStockReport'])->middleware('module:electronics_store');
+        Route::get('/electronics/reports/warranty-expiry', [ElectronicsController::class, 'warrantyExpiryReport'])->middleware('module:electronics_store');
+        Route::get('/electronics/reports/installments', [ElectronicsController::class, 'installmentReport'])->middleware('module:electronics_store');
+        Route::get('/electronics/reports/installments/overdue', [ElectronicsController::class, 'installmentOverdue'])->middleware('module:electronics_store');
+        Route::get('/electronics/reports/repairs', [ElectronicsController::class, 'repairReport'])->middleware('module:electronics_store');
 
         // Notifications (both roles; strictly user-scoped)
         Route::get('/notifications', [NotificationController::class, 'index']);
@@ -300,16 +325,17 @@ Route::prefix('v1')->group(function () {
             Route::get('/reports/aging', [ReportController::class, 'aging']);
 
             // Universal verticals — admin mutations (each gated by its module flag).
-            Route::post('/restaurant-tables', [RestaurantTableController::class, 'store'])->middleware('module:tables');
-            Route::put('/restaurant-tables/{restaurantTable}', [RestaurantTableController::class, 'update'])->middleware('module:tables');
-            Route::delete('/restaurant-tables/{restaurantTable}', [RestaurantTableController::class, 'destroy'])->middleware('module:tables');
-            Route::patch('/restaurant-tables/{restaurantTable}/status', [RestaurantTableController::class, 'status'])->middleware('module:tables');
+            Route::post('/restaurant-tables', [RestaurantTableController::class, 'store'])->middleware('module:tables')->middleware('flag:table_service_enabled');
+            Route::put('/restaurant-tables/{restaurantTable}', [RestaurantTableController::class, 'update'])->middleware('module:tables')->middleware('flag:table_service_enabled');
+            Route::delete('/restaurant-tables/{restaurantTable}', [RestaurantTableController::class, 'destroy'])->middleware('module:tables')->middleware('flag:table_service_enabled');
+            Route::patch('/restaurant-tables/{restaurantTable}/status', [RestaurantTableController::class, 'status'])->middleware('module:tables')->middleware('flag:table_service_enabled');
             // Reservations (admin mutations)
-            Route::post('/restaurant-reservations', [RestaurantReservationController::class, 'store'])->middleware('module:tables');
-            Route::put('/restaurant-reservations/{restaurantReservation}', [RestaurantReservationController::class, 'update'])->middleware('module:tables');
-            Route::patch('/restaurant-reservations/{restaurantReservation}/seat', [RestaurantReservationController::class, 'seat'])->middleware('module:tables');
-            Route::patch('/restaurant-reservations/{restaurantReservation}/cancel', [RestaurantReservationController::class, 'cancel'])->middleware('module:tables');
-            Route::delete('/restaurant-reservations/{restaurantReservation}', [RestaurantReservationController::class, 'destroy'])->middleware('module:tables');
+            Route::post('/restaurant-reservations', [RestaurantReservationController::class, 'store'])->middleware('module:tables')->middleware('flag:table_service_enabled');
+            Route::put('/restaurant-reservations/{restaurantReservation}', [RestaurantReservationController::class, 'update'])->middleware('module:tables')->middleware('flag:table_service_enabled');
+            Route::patch('/restaurant-reservations/{restaurantReservation}/seat', [RestaurantReservationController::class, 'seat'])->middleware('module:tables')->middleware('flag:table_service_enabled');
+            Route::patch('/restaurant-reservations/{restaurantReservation}/no-show', [RestaurantReservationController::class, 'noShow'])->middleware('module:tables')->middleware('flag:table_service_enabled');
+            Route::patch('/restaurant-reservations/{restaurantReservation}/cancel', [RestaurantReservationController::class, 'cancel'])->middleware('module:tables')->middleware('flag:table_service_enabled');
+            Route::delete('/restaurant-reservations/{restaurantReservation}', [RestaurantReservationController::class, 'destroy'])->middleware('module:tables')->middleware('flag:table_service_enabled');
             Route::post('/recipes', [BakeryController::class, 'store'])->middleware('module:recipes');
             Route::put('/recipes/{recipe}', [BakeryController::class, 'update'])->middleware('module:recipes');
             Route::delete('/recipes/{recipe}', [BakeryController::class, 'destroy'])->middleware('module:recipes');
@@ -348,18 +374,21 @@ Route::prefix('v1')->group(function () {
             Route::put('/deals/{deal}', [DealController::class, 'update'])->middleware('module:deals');
             Route::delete('/deals/{deal}', [DealController::class, 'destroy'])->middleware('module:deals');
             // Riders (admin master).
-            Route::post('/riders', [DeliveryController::class, 'storeRider'])->middleware('module:delivery');
-            Route::put('/riders/{rider}', [DeliveryController::class, 'updateRider'])->middleware('module:delivery');
-            Route::delete('/riders/{rider}', [DeliveryController::class, 'destroyRider'])->middleware('module:delivery');
+            Route::post('/riders', [DeliveryController::class, 'storeRider'])->middleware('module:delivery')->middleware('flag:delivery_enabled');
+            Route::put('/riders/{rider}', [DeliveryController::class, 'updateRider'])->middleware('module:delivery')->middleware('flag:delivery_enabled');
+            Route::delete('/riders/{rider}', [DeliveryController::class, 'destroyRider'])->middleware('module:delivery')->middleware('flag:delivery_enabled');
             // Kitchen stations (admin master).
-            Route::post('/kitchen/stations', [KitchenController::class, 'storeStation'])->middleware('module:kitchen_display');
-            Route::put('/kitchen/stations/{station}', [KitchenController::class, 'updateStation'])->middleware('module:kitchen_display');
-            Route::delete('/kitchen/stations/{station}', [KitchenController::class, 'destroyStation'])->middleware('module:kitchen_display');
+            Route::post('/kitchen/stations', [KitchenController::class, 'storeStation'])->middleware('module:kitchen_display')->middleware('flag:kitchen_display_enabled');
+            Route::put('/kitchen/stations/{station}', [KitchenController::class, 'updateStation'])->middleware('module:kitchen_display')->middleware('flag:kitchen_display_enabled');
+            Route::delete('/kitchen/stations/{station}', [KitchenController::class, 'destroyStation'])->middleware('module:kitchen_display')->middleware('flag:kitchen_display_enabled');
             // Restaurant reports (admin).
             Route::get('/restaurant/reports/item-sales', [RestaurantReportController::class, 'itemSales'])->middleware('module:tables');
             Route::get('/restaurant/reports/food-cost-vs-sales', [RestaurantReportController::class, 'foodCostVsSales'])->middleware('module:tables');
             Route::get('/restaurant/reports/waiter-performance', [RestaurantReportController::class, 'waiterPerformance'])->middleware('module:tables');
             Route::get('/restaurant/reports/table-turnover', [RestaurantReportController::class, 'tableTurnover'])->middleware('module:tables');
+            // Delivery / rider report + CSV export of any restaurant report.
+            Route::get('/restaurant/reports/delivery', [RestaurantReportController::class, 'deliveryReport'])->middleware('module:delivery')->middleware('flag:delivery_enabled');
+            Route::get('/restaurant/reports/export', [RestaurantReportController::class, 'export'])->middleware('module:tables');
             Route::post('/prescriptions', [PrescriptionController::class, 'store'])->middleware('module:prescriptions');
             Route::put('/prescriptions/{prescription}', [PrescriptionController::class, 'update'])->middleware('module:prescriptions');
             Route::delete('/prescriptions/{prescription}', [PrescriptionController::class, 'destroy'])->middleware('module:prescriptions');
@@ -411,6 +440,8 @@ Route::prefix('v1')->group(function () {
             Route::post('/wholesale/cheques', [WholesaleController::class, 'storeCheque'])->middleware('module:wholesale_store');
             Route::patch('/wholesale/cheques/{cheque}/status', [WholesaleController::class, 'updateChequeStatus'])->middleware('module:wholesale_store');
             Route::delete('/wholesale/cheques/{cheque}', [WholesaleController::class, 'destroyCheque'])->middleware('module:wholesale_store');
+            Route::post('/wholesale/challans', [WholesaleController::class, 'storeChallan'])->middleware('module:wholesale_store');
+            Route::patch('/wholesale/challans/{challan}/status', [WholesaleController::class, 'challanStatus'])->middleware('module:wholesale_store');
             // Garments vertical (admin mutations — gated by the garments module flags).
             Route::post('/garments/products/{product}/variant-matrix', [GarmentsController::class, 'variantMatrixStore'])->middleware('module:variant_matrix');
             Route::put('/garments/products/{product}/tags', [GarmentsController::class, 'updateProductTags'])->middleware('module:season_collections');
@@ -424,6 +455,24 @@ Route::prefix('v1')->group(function () {
             Route::post('/garments/gift-vouchers', [GarmentsController::class, 'storeGiftVoucher'])->middleware('module:gift_vouchers');
             Route::post('/garments/gift-vouchers/redeem', [GarmentsController::class, 'redeemGiftVoucher'])->middleware('module:gift_vouchers');
             Route::post('/garments/gift-vouchers/{giftVoucher}/void', [GarmentsController::class, 'voidGiftVoucher'])->middleware('module:gift_vouchers');
+
+            // Electronics vertical — admin-only mutations (gated by electronics_store).
+            Route::post('/electronics/serials', [ElectronicsController::class, 'registerSerial'])->middleware('module:electronics_store');
+            Route::post('/electronics/warranties', [ElectronicsController::class, 'storeWarranty'])->middleware('module:electronics_store');
+            Route::put('/electronics/warranties/{warranty}', [ElectronicsController::class, 'updateWarranty'])->middleware('module:electronics_store');
+            Route::patch('/electronics/warranties/{warranty}/claim', [ElectronicsController::class, 'claimWarranty'])->middleware('module:electronics_store');
+            Route::patch('/electronics/warranties/{warranty}/void', [ElectronicsController::class, 'voidWarranty'])->middleware('module:electronics_store');
+            Route::post('/electronics/repairs', [ElectronicsController::class, 'storeRepair'])->middleware('module:electronics_store');
+            Route::put('/electronics/repairs/{repairJob}', [ElectronicsController::class, 'updateRepair'])->middleware('module:electronics_store');
+            Route::patch('/electronics/repairs/{repairJob}/status', [ElectronicsController::class, 'repairStatus'])->middleware('module:electronics_store');
+            Route::post('/electronics/repairs/{repairJob}/parts', [ElectronicsController::class, 'storeRepairPart'])->middleware('module:electronics_store');
+            Route::delete('/electronics/repairs/{repairJob}/parts/{part}', [ElectronicsController::class, 'destroyRepairPart'])->middleware('module:electronics_store');
+            Route::post('/electronics/repairs/{repairJob}/advance', [ElectronicsController::class, 'repairAdvance'])->middleware('module:electronics_store');
+            Route::post('/electronics/installments', [ElectronicsController::class, 'storeInstallment'])->middleware('module:electronics_store');
+            Route::patch('/electronics/installments/{installmentPlan}/status', [ElectronicsController::class, 'installmentStatus'])->middleware('module:electronics_store');
+            Route::post('/electronics/installments/{installmentPlan}/payments', [ElectronicsController::class, 'storeInstallmentPayment'])->middleware('module:electronics_store');
+            Route::post('/electronics/trade-ins', [ElectronicsController::class, 'storeTradeIn'])->middleware('module:electronics_store');
+            Route::patch('/electronics/trade-ins/{tradeIn}/void', [ElectronicsController::class, 'voidTradeIn'])->middleware('module:electronics_store');
 
             // Demo data (super_owner only): seed a full Pakistani dataset / safely reset it.
             Route::post('/demo/seed', [DemoDataController::class, 'seed'])->middleware('role:super_owner');

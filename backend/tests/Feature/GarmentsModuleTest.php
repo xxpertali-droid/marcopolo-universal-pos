@@ -351,22 +351,25 @@ class GarmentsModuleTest extends TestCase
         $this->assertEquals(2500, (float) $summer['stock_value']);
     }
 
-    // ---- 7. Module gating: garments-only ------------------------------------
+    // ---- 7. Module availability: garments routes are universal --------------
+    // The platform is UNIVERSAL (see BusinessType::modules()): every module is
+    // enabled for every business type, so garments routes stay reachable even
+    // when the active business type is not garments.
 
-    public function test_garments_routes_blocked_for_non_garments(): void
+    public function test_garments_routes_available_across_business_types(): void
     {
         Setting::set('business_type', 'retail');
 
         $this->actingAs($this->admin(), 'sanctum')
             ->getJson('/api/v1/garments/exchanges')
-            ->assertStatus(403);
+            ->assertOk();
 
         $this->actingAs($this->admin(), 'sanctum')
             ->getJson('/api/v1/garments/gift-vouchers')
-            ->assertStatus(403);
+            ->assertOk();
 
         $this->actingAs($this->admin(), 'sanctum')
             ->getJson('/api/v1/garments/tailoring')
-            ->assertStatus(403);
+            ->assertOk();
     }
 }

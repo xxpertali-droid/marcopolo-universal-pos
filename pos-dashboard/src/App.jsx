@@ -56,6 +56,10 @@ import MedicalPage from './pages/admin/MedicalPage.jsx'
 import HotelPage from './pages/admin/HotelPage.jsx'
 import CateringPage from './pages/admin/CateringPage.jsx'
 import GroceryPage from './pages/admin/GroceryPage.jsx'
+import RetailPage from './pages/admin/RetailPage.jsx'
+import ElectronicsPage from './pages/admin/ElectronicsPage.jsx'
+import WholesalePage from './pages/admin/WholesalePage.jsx'
+import GarmentsPage from './pages/admin/GarmentsPage.jsx'
 import BackupRestorePage from './pages/admin/BackupRestorePage.jsx'
 import AuditLogsPage from './pages/admin/AuditLogsPage.jsx'
 import SetupWizardPage from './pages/admin/SetupWizardPage.jsx'
@@ -104,6 +108,10 @@ export default function App() {
               <Route path="hotel" element={<RequireModule module="rooms"><HotelPage /></RequireModule>} />
               <Route path="catering" element={<RequireModule module="events"><CateringPage /></RequireModule>} />
               <Route path="grocery" element={<RequireModule module="grocery_store"><GroceryPage /></RequireModule>} />
+              <Route path="retail" element={<RequireModule module="retail_store"><RetailPage /></RequireModule>} />
+              <Route path="electronics" element={<RequireModule module="electronics_store"><ElectronicsPage /></RequireModule>} />
+              <Route path="wholesale" element={<RequireModule module="wholesale_store"><WholesalePage /></RequireModule>} />
+              <Route path="garments" element={<RequireModule module="variant_matrix"><GarmentsPage /></RequireModule>} />
 
               {/* Inventory */}
               <Route path="products" element={<ProductsPage />} />

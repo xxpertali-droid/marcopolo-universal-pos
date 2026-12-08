@@ -4,6 +4,7 @@ import { Card, PageHeader, TableShell, EmptyState, fmt, thCls, tdCls } from '../
 import ReportToolbar from '../../components/admin/ReportToolbar.jsx'
 import { useLocale } from '../../i18n/LocaleContext.jsx'
 import { useCurrency } from '../../utils/currency.js'
+import { formatDate } from '../../utils/date.js'
 
 const COLUMNS = (t) => [
   { key: 'expense_date', label: t('common.date'), format: 'date' },
@@ -52,7 +53,7 @@ export default function ExpenseReportsPage() {
           <tbody className="divide-y divide-slate-100">
             {rows.map((r) => (
               <tr key={r.id} className="hover:bg-slate-50">
-                <td className={`${tdCls} text-slate-500`}>{new Date(r.expense_date).toLocaleDateString([], { month: 'short', day: 'numeric', year: 'numeric' })}</td>
+                <td className={`${tdCls} text-slate-500`}>{formatDate(r.expense_date, { month: 'short', day: 'numeric', year: 'numeric' })}</td>
                 <td className={tdCls}><span className="rounded-full bg-navy-50 px-2 py-0.5 text-[10px] font-semibold uppercase text-navy">{r.category}</span></td>
                 <td className={`${tdCls} text-slate-600`}>{r.description || '—'}</td>
                 <td className={`${tdCls} text-slate-500`}>{r.reference || '—'}</td>

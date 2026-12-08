@@ -68,6 +68,64 @@ class CateringTest extends TestCase
             ->assertJsonPath('data.advance_paid', '10000.00');
     }
 
+    public function test_total_is_derived_when_client_sends_null(): void
+    {
+        $admin = $this->admin();
+        $biryani = $this->dish('Biryani', 'BIRY-NULL', 500, 50);
+
+        // The POS form sends `total: null` when it relies on the server to price
+        // the menu. This must not insert NULL into the NOT NULL `total` column;
+        // the server derives it from the line items (unit_price × quantity).
+        $eventId = $this->actingAs($admin, 'sanctum')
+            ->postJson('/api/v1/catering-events', [
+                'title' => 'Wedding', 'client_name' => 'Ahmed', 'event_date' => '2026-12-25',
+                'guests' => 50,
+                'menu' => [['product_id' => $biryani->id, 'quantity' => 10, 'unit_price' => 500]],
+                'total' => null,
+            ])
+            ->assertStatus(201)
+            ->json('data.id');
+
+        // 10 × 500 = 5000, not null.
+        $this->assertDatabaseHas('catering_events', ['id' => $eventId, 'total' => '5000.00']);
+    }
+
+    public function test_total_falls_back_to_selling_price_when_menu_has_no_unit_price(): void
+    {
+        $admin = $this->admin();
+        $biryani = $this->dish('Biryani', 'BIRY-FB', 750, 50);
+
+        $eventId = $this->actingAs($admin, 'sanctum')
+            ->postJson('/api/v1/catering-events', [
+                'title' => 'Wedding', 'client_name' => 'Ahmed', 'event_date' => '2026-12-25',
+                'menu' => [['product_id' => $biryani->id, 'quantity' => 4]],
+                'total' => null,
+            ])
+            ->assertStatus(201)
+            ->json('data.id');
+
+        // No unit_price -> product selling_price (750) × 4 = 3000.
+        $this->assertDatabaseHas('catering_events', ['id' => $eventId, 'total' => '3000.00']);
+    }
+
+    public function test_explicit_total_is_kept(): void
+    {
+        $admin = $this->admin();
+        $biryani = $this->dish('Biryani', 'BIRY-KEEP', 500, 50);
+
+        $eventId = $this->actingAs($admin, 'sanctum')
+            ->postJson('/api/v1/catering-events', [
+                'title' => 'Wedding', 'client_name' => 'Ahmed', 'event_date' => '2026-12-25',
+                'menu' => [['product_id' => $biryani->id, 'quantity' => 10, 'unit_price' => 500]],
+                'total' => 9000,
+            ])
+            ->assertStatus(201)
+            ->json('data.id');
+
+        // An explicit total stays authoritative (negotiated rate).
+        $this->assertDatabaseHas('catering_events', ['id' => $eventId, 'total' => '9000.00']);
+    }
+
     public function test_convert_creates_order_and_decrements_stock(): void
     {
         $admin = $this->admin();

@@ -30,23 +30,53 @@ export const SUPPORTED_BUSINESS_TYPES = [
   'retail', 'grocery', 'restaurant', 'bakery', 'medical', 'hotel', 'catering', 'wholesale', 'electronics', 'garments', 'general',
 ]
 
-// Canonical vertical modules per business type. Keys mirror the `active_modules`
-// flags the backend reports for each vertical (tables, kitchen_display, recipes,
-// prescriptions, rooms, events, batches, …). `barcode`, `weight_pricing` and
-// `variants` are POS capabilities surfaced to the cashier.
-export const BUSINESS_MODULES = {
-  retail: { barcode: true, weight_pricing: false, variants: true, serials: false },
-  grocery: { barcode: true, weight_pricing: true, variants: true, grocery_store: true },
-  restaurant: { tables: true, kitchen_display: true, delivery: true, recipes: true, modifiers: true, deals: true, kot: true },
-  bakery: { recipes: true, batch_production: true, weight_pricing: true, cake_orders: true, wastage: true, discount_rules: true },
-  medical: { batches: true, prescriptions: true, expiry_alerts: true },
-  hotel: { rooms: true, reservations: true, folio_billing: true, housekeeping: true },
-  catering: { events: true, advance_orders: true, bulk_menus: true },
-  wholesale: { batches: true },
-  electronics: { barcode: true, serials: true, variants: true },
-  garments: { barcode: true, variants: true },
-  general: {},
+// The full set of vertical modules the platform exposes. Every business type
+// activates EVERY module (the platform is universal), so this single map is
+// shared by all types. Keys mirror the `active_modules` flags the backend
+// reports; `barcode`, `weight_pricing` and `variants` are POS capabilities
+// surfaced to the cashier.
+const ALL_MODULES = {
+  barcode: true,
+  weight_pricing: true,
+  variants: true,
+  serials: true,
+  tables: true,
+  kitchen_display: true,
+  delivery: true,
+  recipes: true,
+  modifiers: true,
+  deals: true,
+  kot: true,
+  cake_orders: true,
+  wastage: true,
+  discount_rules: true,
+  batch_production: true,
+  batches: true,
+  prescriptions: true,
+  expiry_alerts: true,
+  rooms: true,
+  reservations: true,
+  folio_billing: true,
+  housekeeping: true,
+  events: true,
+  advance_orders: true,
+  bulk_menus: true,
+  grocery_store: true,
+  retail_store: true,
+  wholesale_store: true,
+  electronics_store: true,
+  variant_matrix: true,
+  season_collections: true,
+  exchange_policy: true,
+  tailoring: true,
+  gift_vouchers: true,
 }
+
+// Canonical modules per business type. UNIVERSAL: every type activates every
+// module, so a business can reach any feature regardless of its vertical.
+export const BUSINESS_MODULES = Object.fromEntries(
+  SUPPORTED_BUSINESS_TYPES.map((t) => [t, { ...ALL_MODULES }])
+)
 
 // Human-readable labels for the module flags (used by the wizard / config page).
 export const MODULE_LABELS = {
@@ -76,6 +106,15 @@ export const MODULE_LABELS = {
   bulk_menus: 'Bulk Menus',
   warranty: 'Warranty',
   grocery_store: 'Grocery Store',
+  retail_store: 'Retail Store',
+  wholesale_store: 'Wholesale Store',
+  electronics_store: 'Electronics Store',
+  variant_matrix: 'Variant Matrix',
+  season_collections: 'Season Collections',
+  exchange_policy: 'Exchange Policy',
+  tailoring: 'Tailoring',
+  gift_vouchers: 'Gift Vouchers',
+  housekeeping: 'Housekeeping',
 }
 
 // Normalize a business_type value to a canonical key for internal comparison.
@@ -101,23 +140,19 @@ export function modulesForBusinessType(value) {
 }
 
 // Which business-specific product attributes a vertical surfaces in the product
-// form / grid. Only the attributes listed for a type are rendered, so options
-// that do not belong to a business never appear. `expiry_date` is shown for the
-// verticals that track it; the base fields (name, category, sku, barcode, unit,
-// prices, stock, low-stock threshold, active) are always on.
-export const PRODUCT_ATTRIBUTES = {
-  retail: ['discount_percent', 'loyalty_points'],
-  grocery: ['is_weighable', 'weight_value', 'perishable', 'expiry_date', 'discount_percent'],
-  restaurant: [], // variations / modifiers are handled by ProductVariantsEditor
-  bakery: ['is_weighable', 'weight_value', 'perishable', 'expiry_date'],
-  medical: ['generic_name', 'dosage_strength', 'perishable', 'expiry_date'],
-  hotel: [],
-  catering: [],
-  wholesale: ['wholesale_price', 'min_order_qty', 'perishable', 'expiry_date'],
-  electronics: ['discount_percent'],
-  garments: ['discount_percent'],
-  general: [],
-}
+// form / grid. UNIVERSAL: every business surfaces the full set of attributes so
+// any feature (weight pricing, expiry, serials, wholesale, medical, discounts)
+// is available regardless of the vertical. The base fields (name, category, sku,
+// barcode, unit, prices, stock, low-stock threshold, active) are always on.
+const ALL_PRODUCT_ATTRIBUTES = [
+  'discount_percent', 'loyalty_points', 'is_weighable', 'weight_value',
+  'perishable', 'expiry_date', 'generic_name', 'dosage_strength',
+  'wholesale_price', 'min_order_qty',
+]
+
+export const PRODUCT_ATTRIBUTES = Object.fromEntries(
+  SUPPORTED_BUSINESS_TYPES.map((t) => [t, [...ALL_PRODUCT_ATTRIBUTES]])
+)
 
 // Human labels for each business-specific product attribute.
 export const PRODUCT_ATTRIBUTE_LABELS = {
@@ -133,8 +168,9 @@ export const PRODUCT_ATTRIBUTE_LABELS = {
   min_order_qty: 'Min. order qty',
 }
 
-// The attributes to surface for a given business type (empty for types whose
-// workflows live on dedicated vertical pages, e.g. hotel rooms / catering events).
+// The attributes to surface for a given business type. UNIVERSAL: every type
+// returns the full attribute set, so the product form exposes every business-
+// specific field regardless of the vertical.
 export function productAttributesForBusinessType(value) {
   const key = normalizeBusinessType(value)
   return PRODUCT_ATTRIBUTES[key] || []
@@ -161,6 +197,9 @@ export const BUSINESS_FLAG_LABELS = {
   min_order_enabled: 'Minimum order quantity',
   serials_enabled: 'Serial / IMEI tracking',
   size_color_charts_enabled: 'Size / colour charts',
+  service_charge_enabled: 'Service charge',
+  delivery_enabled: 'Delivery',
+  table_cleaning_enabled: 'Table cleaning step',
 }
 
 // True when a product belongs to the currently configured business type.

@@ -10,6 +10,7 @@ import {
   normalizeBusinessType,
   isResetTokenValid,
   RESET_TOKEN,
+  SUPPORTED_BUSINESS_TYPES,
 } from '../utils/business.js'
 
 describe('business type isolation', () => {
@@ -37,17 +38,30 @@ describe('business type isolation', () => {
 })
 
 describe('business type metadata', () => {
-  it('maps modules per vertical', () => {
-    expect(modulesForBusinessType('restaurant').tables).toBe(true)
-    expect(modulesForBusinessType('restaurant').kitchen_display).toBe(true)
-    expect(modulesForBusinessType('medical').batches).toBe(true)
-    expect(modulesForBusinessType('general')).toEqual({})
+  it('enables every module for every business (universal platform)', () => {
+    // A representative module from every vertical must be live in every type.
+    for (const t of SUPPORTED_BUSINESS_TYPES) {
+      const mods = modulesForBusinessType(t)
+      expect(mods.tables).toBe(true)         // restaurant
+      expect(mods.recipes).toBe(true)        // restaurant / bakery
+      expect(mods.prescriptions).toBe(true)  // medical
+      expect(mods.rooms).toBe(true)          // hotel
+      expect(mods.events).toBe(true)         // catering
+      expect(mods.batches).toBe(true)        // medical / wholesale
+      expect(mods.serials).toBe(true)        // retail / electronics
+      expect(mods.gift_vouchers).toBe(true)  // garments
+      expect(mods.barcode).toBe(true)        // retail / grocery / etc.
+    }
   })
 
-  it('supports the wholesale and general verticals (no module map)', () => {
-    expect(modulesForBusinessType('wholesale').batches).toBe(true)
-    expect(modulesForBusinessType('wholesale')).toEqual({ batches: true })
-    expect(modulesForBusinessType('general')).toEqual({})
+  it('supports the wholesale and general verticals with the universal module map', () => {
+    const wholesale = modulesForBusinessType('wholesale')
+    expect(wholesale.batches).toBe(true)
+    expect(wholesale.wholesale_store).toBe(true)
+    const general = modulesForBusinessType('general')
+    expect(general.tables).toBe(true)
+    expect(general.events).toBe(true)
+    expect(general.rooms).toBe(true)
   })
 
   it('labels known and unknown types', () => {
@@ -58,36 +72,23 @@ describe('business type metadata', () => {
     expect(businessTypeLabel('')).toBe('—')
   })
 
-  it('surfaces only the product attributes that belong to each vertical', () => {
-    // Grocery: weight-based, perishable, expiry, discounts.
-    expect(productAttributesForBusinessType('grocery')).toEqual(
-      expect.arrayContaining(['is_weighable', 'weight_value', 'perishable', 'expiry_date', 'discount_percent'])
-    )
-    // Medical: generic name, dosage, perishable, expiry — no weight/wholesale.
-    const medical = productAttributesForBusinessType('medical')
-    expect(medical).toEqual(expect.arrayContaining(['generic_name', 'dosage_strength', 'expiry_date']))
-    expect(medical).not.toContain('is_weighable')
-    expect(medical).not.toContain('wholesale_price')
-    // Wholesale: bulk pricing + min order.
-    expect(productAttributesForBusinessType('wholesale')).toEqual(
-      expect.arrayContaining(['wholesale_price', 'min_order_qty'])
-    )
-    // Retail: discounts + loyalty.
-    expect(productAttributesForBusinessType('retail')).toEqual(
-      expect.arrayContaining(['discount_percent', 'loyalty_points'])
-    )
-    // Restaurant / hotel / catering / general surface no extra product fields
-    // (their workflows live on dedicated vertical pages).
-    expect(productAttributesForBusinessType('restaurant')).toEqual([])
-    expect(productAttributesForBusinessType('hotel')).toEqual([])
-    expect(productAttributesForBusinessType('catering')).toEqual([])
-    expect(productAttributesForBusinessType('general')).toEqual([])
+  it('surfaces the full attribute set for every vertical (universal product form)', () => {
+    const all = [
+      'discount_percent', 'loyalty_points', 'is_weighable', 'weight_value',
+      'perishable', 'expiry_date', 'generic_name', 'dosage_strength',
+      'wholesale_price', 'min_order_qty',
+    ]
+    for (const t of SUPPORTED_BUSINESS_TYPES) {
+      expect(productAttributesForBusinessType(t)).toEqual(expect.arrayContaining(all))
+    }
   })
 
   it('labels every business configuration flag', () => {
     expect(BUSINESS_FLAG_LABELS.loyalty_enabled).toBe('Loyalty points')
     expect(BUSINESS_FLAG_LABELS.wholesale_pricing_enabled).toBe('Wholesale pricing')
     expect(BUSINESS_FLAG_LABELS.per_person_pricing_enabled).toBe('Per-person pricing')
+    expect(BUSINESS_FLAG_LABELS.service_charge_enabled).toBe('Service charge')
+    expect(BUSINESS_FLAG_LABELS.delivery_enabled).toBe('Delivery')
   })
 })
 

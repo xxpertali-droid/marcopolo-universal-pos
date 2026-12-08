@@ -72,6 +72,18 @@ describe('CheckoutModal partial payment currency', () => {
     await userEvent.type(input, '5.00')
     expect(screen.getByText('Confirm Payment')).not.toBeDisabled()
   })
+
+  it('does not submit twice on a rapid double click (double-submit guard)', async () => {
+    const onComplete = vi.fn()
+    wrap(<CheckoutModal {...baseProps} onComplete={onComplete} />)
+    const btn = screen.getByText('Confirm Payment')
+    await userEvent.click(btn)
+    await userEvent.click(btn)
+    expect(onComplete).toHaveBeenCalledTimes(1)
+    // The button is disabled after the first click so the pending request is
+    // not re-fired while the order is being saved.
+    expect(btn).toBeDisabled()
+  })
 })
 
 describe('CheckoutModal charge to room', () => {
@@ -104,5 +116,16 @@ describe('CheckoutModal charge to room', () => {
     await userEvent.click(confirm)
     expect(onChargeToRoom).toHaveBeenCalledTimes(1)
     expect(onChargeToRoom).toHaveBeenCalledWith(expect.objectContaining({ id: 7, guest_name: 'Sara Ahmed' }))
+  })
+
+  it('does not charge the room twice on a rapid double click (double-submit guard)', async () => {
+    const onChargeToRoom = vi.fn()
+    wrap(<CheckoutModal {...roomProps} onChargeToRoom={onChargeToRoom} />)
+    await userEvent.click(screen.getByText('Room'))
+    await userEvent.selectOptions(screen.getByLabelText(/In-house guest/), '7')
+    const confirm = screen.getByText('Charge to Room')
+    await userEvent.click(confirm)
+    await userEvent.click(confirm)
+    expect(onChargeToRoom).toHaveBeenCalledTimes(1)
   })
 })

@@ -32,4 +32,9 @@ class ProductSerial extends Model
     {
         return $this->belongsTo(Product::class);
     }
+
+    public function posOrderItem(): BelongsTo
+    {
+        return $this->belongsTo(PosOrderItem::class, 'pos_order_item_id');
+    }
 }

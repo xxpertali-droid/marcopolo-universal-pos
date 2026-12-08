@@ -5,6 +5,7 @@ import { Icon } from '../../icons.jsx'
 import { exportCsv, exportExcel, exportPdf } from '../../utils/export.js'
 import { useLocale } from '../../i18n/LocaleContext.jsx'
 import { useCurrency } from '../../utils/currency.js'
+import { formatDate } from '../../utils/date.js'
 
 const TABS = [
   ['overview', 'customerReports.overview'],
@@ -15,7 +16,7 @@ const TABS = [
   ['inactive', 'customerReports.inactive'],
 ]
 
-const dt = (iso) => (iso ? new Date(iso).toLocaleDateString([], { month: 'short', day: 'numeric', year: 'numeric' }) : '—')
+const dt = (iso) => (iso ? formatDate(iso, { month: 'short', day: 'numeric', year: 'numeric' }) : '—')
 const fmtN = (n) => Number(n || 0).toLocaleString('en-US')
 
 export default function CustomerReportsPage() {

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Icon } from '../icons.jsx'
 import { useLocale } from '../i18n/LocaleContext.jsx'
 import { fmt } from './ui.jsx'
@@ -36,6 +36,10 @@ export default function CheckoutModal({
   const [method, setMethod] = useState('card')
   const [paid, setPaid] = useState('')
   const [roomRes, setRoomRes] = useState('')
+  // Double-submit guard: a ref (not just state) so a same-tick double click is
+  // also caught before React re-renders, and state to disable the button.
+  const submittingRef = useRef(false)
+  const [submitting, setSubmitting] = useState(false)
   const { t } = useLocale()
 
   useEffect(() => {
@@ -43,6 +47,8 @@ export default function CheckoutModal({
       setMethod('card')
       setPaid('')
       setRoomRes('')
+      submittingRef.current = false
+      setSubmitting(false)
     }
   }, [open])
 
@@ -59,11 +65,18 @@ export default function CheckoutModal({
     : 0
 
   const confirm = () => {
+    if (submittingRef.current) return // double-submit guard
     if (method === 'room') {
       const res = hotelReservations.find((r) => String(r.id) === String(roomRes))
-      if (res && onChargeToRoom) onChargeToRoom(res)
+      if (res && onChargeToRoom) {
+        submittingRef.current = true
+        setSubmitting(true)
+        onChargeToRoom(res)
+      }
       return
     }
+    submittingRef.current = true
+    setSubmitting(true)
     onComplete(method, paidInBase)
   }
 
@@ -186,6 +199,7 @@ export default function CheckoutModal({
         <button
           onClick={confirm}
           disabled={
+            submitting ||
             (method === 'room' && !roomRes) ||
             needsCustomer && !hasCustomer ||
             (method === 'partial' && (!(Number(paid) > 0) || paidInBase >= total))

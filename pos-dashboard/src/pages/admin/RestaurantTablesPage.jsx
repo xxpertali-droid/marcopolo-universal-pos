@@ -3,6 +3,7 @@ import api from '../../api/client.js'
 import { Card, PageHeader, EmptyState, inputCls, labelCls, PrimaryBtn, GhostBtn } from '../../components/ui.jsx'
 import { Icon } from '../../icons.jsx'
 import { useLocale } from '../../i18n/LocaleContext.jsx'
+import { formatDateTime } from '../../utils/date.js'
 
 // Normalize whatever the backend reports into the two states the floor grid
 // cares about. The contract is { status: 'available' | 'occupied' }, but we
@@ -18,7 +19,7 @@ const toList = (d) => (Array.isArray(d) ? d : (d?.items || []))
 const todayLocal = () => new Date().toISOString().slice(0, 10)
 const timeLocal = () => new Date().toTimeString().slice(0, 5)
 const defaultReservedAt = () => `${todayLocal()}T${timeLocal()}`
-const fmtDateTime = (iso) => iso ? new Date(iso).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : ''
+const fmtDateTime = (iso) => iso ? formatDateTime(iso, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : ''
 
 export default function RestaurantTablesPage() {
   const { t } = useLocale()

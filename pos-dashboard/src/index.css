@@ -15,6 +15,18 @@
   --color-crimson-700: #b7241f;
   --color-crimson-100: #fde1e0;
   --color-crimson-50: #fdf0ef;
+
+  /* Refined admin-console palette (POS is unaffected — it uses the base navy
+     / crimson names above). */
+  --color-surface: #f4f6fb;   /* soft indigo-tinted page background */
+  --color-surface-2: #eef1f8; /* recessed panels / table headers */
+  --color-ink: #0f1a2e;       /* near-black text */
+  --color-ink-soft: #5b6678;  /* secondary text */
+  --color-line: #e6eaf2;      /* hairline borders */
+
+  /* Layered shadows for cards, stat tiles and elevated surfaces. */
+  --shadow-card: 0 1px 2px rgba(16, 14, 46, 0.05), 0 12px 32px -18px rgba(16, 14, 46, 0.20);
+  --shadow-lift: 0 2px 4px rgba(16, 14, 46, 0.06), 0 20px 44px -20px rgba(16, 14, 46, 0.28);
 }
 
 /*
@@ -56,20 +68,73 @@
   }
 }
 
-/* Shared form control styling */
+/* Shared form control styling (admin console; the POS screen styles its own
+   inputs inline). */
 .inp {
   width: 100%;
-  border-radius: 0.625rem;
+  border-radius: 0.75rem;
   border: 1px solid #e2e8f0;
   background: #fff;
   padding: 0.5rem 0.75rem;
   font-size: 0.875rem;
   outline: none;
-  transition: box-shadow 0.15s, border-color 0.15s;
+  box-shadow: 0 1px 2px rgba(16, 14, 46, 0.04);
+  transition: box-shadow 0.15s, border-color 0.15s, background-color 0.15s;
+}
+.inp:hover {
+  border-color: #cdd5e1;
 }
 .inp:focus {
   border-color: #262163;
-  box-shadow: 0 0 0 2px rgba(38, 33, 99, 0.15);
+  box-shadow: 0 0 0 3px rgba(38, 33, 99, 0.12);
+}
+
+/* --- Admin console refinements (POS-safe: nothing here is used by the POS) --- */
+
+::selection {
+  background-color: rgba(38, 33, 99, 0.16);
+}
+
+/* Slim, unobtrusive scrollbars for the admin console's scrollable panels. */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: #c7cede transparent;
+}
+*::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+*::-webkit-scrollbar-thumb {
+  background-color: #c7cede;
+  border-radius: 9999px;
+}
+*::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+/* Data tables rendered via <TableShell>. Row hover + hairline row rules keep
+   dense admin tables scannable without the page files changing. */
+.admin-table tbody tr {
+  transition: background-color 0.12s;
+}
+.admin-table tbody tr:hover > td {
+  background-color: #f6f8fc;
+}
+.admin-table tbody tr:last-child > td {
+  border-bottom: 0;
+}
+
+/* Recessed "kbd / hint" chip used for shortcuts and secondary labels. */
+.hint-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+  border-radius: 0.5rem;
+  background: #eef1f8;
+  color: #5b6678;
+  padding: 0.125rem 0.5rem;
+  font-size: 0.6875rem;
+  font-weight: 600;
 }
 
 /* Printing: only show the active print element (#receipt-print or #kot-print).
@@ -100,6 +165,16 @@
     box-shadow: none;
     border: 0;
     margin: 0;
+  }
+  /* On screen the receipt is confined to a scrollable viewport inside the
+     modal (see ReceiptModal). Printing must emit the FULL slip, so un-clip
+     the modal card and its scroll container and drop any max-height. */
+  .overflow-hidden,
+  .overflow-x-auto,
+  .overflow-y-auto,
+  [class*='max-h-'] {
+    overflow: visible !important;
+    max-height: none !important;
   }
   /* Kitchen ticket prints on an 80mm thermal roll (≈302px). */
   #kot-print {

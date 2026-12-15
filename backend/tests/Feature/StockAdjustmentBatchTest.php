@@ -8,6 +8,7 @@ use App\Models\Product;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Str;
 use Laravel\Sanctum\Sanctum;
 use Tests\TestCase;
 
@@ -25,9 +26,9 @@ class StockAdjustmentBatchTest extends TestCase
 
     private function product(int $stock = 50): Product
     {
-        $cat = Category::create(['name' => 'Cat', 'slug' => 'cat-'.rand(1000, 9999)]);
+        $cat = Category::create(['name' => 'Cat', 'slug' => 'cat-'.Str::uuid()]);
         return Product::create([
-            'category_id' => $cat->id, 'name' => 'Item', 'sku' => 'ITM-'.rand(1000, 9999),
+            'category_id' => $cat->id, 'name' => 'Item', 'sku' => 'ITM-'.Str::uuid(),
             'selling_price' => 10, 'purchase_price' => 3, 'stock_quantity' => $stock,
             'low_stock_threshold' => 5, 'is_active' => true,
         ]);

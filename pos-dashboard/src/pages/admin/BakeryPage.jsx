@@ -1,10 +1,13 @@
 import { useCallback, useEffect, useState } from 'react'
 import api from '../../api/client.js'
-import { Card, PageHeader, EmptyState, inputCls, labelCls, PrimaryBtn, GhostBtn } from '../../components/ui.jsx'
+import { Card, EmptyState, inputCls, labelCls, PrimaryBtn, GhostBtn } from '../../components/ui.jsx'
+import { ModuleHeader, ModuleTabs } from '../../components/admin/ModuleShell.jsx'
 import { Icon } from '../../icons.jsx'
 import { useBusiness } from '../../context/BusinessContext.jsx'
 import { matchesBusinessType } from '../../utils/business.js'
-
+import { isModuleActive } from '../../components/admin/nav.js'
+import { useLocale } from '../../i18n/LocaleContext.jsx'
+import BakeryWastageTab from './BakeryWastageTab.jsx'
 // Recipe / production management for the Bakery vertical.
 // GET /recipes · POST|PUT /recipes · DELETE /recipes/{id} · POST /bakery/productions
 // A production consumes ingredient stock and adds the finished product stock.
@@ -16,7 +19,8 @@ const emptyForm = { name: '', product_id: '', yield_qty: '1', cost: '0', ingredi
 const emptyIng = { product_id: '', qty: '1', unit: 'unit' }
 
 export default function BakeryPage() {
-  const { businessType } = useBusiness()
+  const { businessType, activeModules } = useBusiness()
+  const { t } = useLocale()
   const [rows, setRows] = useState([])
   const [meta, setMeta] = useState({ total: 0, last_page: 1, current_page: 1 })
   const [page, setPage] = useState(1)
@@ -29,6 +33,7 @@ export default function BakeryPage() {
   const [producing, setProducing] = useState(null) // recipe row being produced | null
   const [produceQty, setProduceQty] = useState('1')
   const [confirmDelete, setConfirmDelete] = useState(null)
+  const [tab, setTab] = useState('recipes')
 
   const load = useCallback(async () => {
     setLoading(true)
@@ -38,7 +43,7 @@ export default function BakeryPage() {
       setMeta(toMeta(r.data?.data))
       setError('')
     } catch (e) {
-      setError(e.response?.data?.message || 'Could not load recipes.')
+      setError(e.response?.data?.message || t('bakery.errLoad'))
     } finally { setLoading(false) }
   }, [page])
 
@@ -76,8 +81,8 @@ export default function BakeryPage() {
 
   const save = async (e) => {
     e.preventDefault()
-    if (!form.name.trim()) { setError('Please enter a recipe name.'); return }
-    if (!form.product_id) { setError('Please choose the finished product.'); return }
+    if (!form.name.trim()) { setError(t('bakery.errName')); return }
+    if (!form.product_id) { setError(t('bakery.errProduct')); return }
     const payload = {
       name: form.name.trim(),
       product_id: Number(form.product_id),
@@ -94,7 +99,7 @@ export default function BakeryPage() {
       setEditing(null)
       await load()
     } catch (err) {
-      setError(backendError(err) || 'Could not save the recipe.')
+      setError(backendError(err) || t('bakery.errSave'))
     } finally { setBusy(false) }
   }
 
@@ -104,50 +109,69 @@ export default function BakeryPage() {
       await api.delete(`/recipes/${id}`)
       setConfirmDelete(null)
       await load()
-    } catch (e) { setError(backendError(e) || 'Could not delete the recipe.') } finally { setBusy(false) }
+    } catch (e) { setError(backendError(e) || t('bakery.errDelete')) } finally { setBusy(false) }
   }
 
   const runProduction = async (e) => {
     e.preventDefault()
     if (!producing) return
     const qty = Number(produceQty)
-    if (!qty || qty < 1) { setError('Produce at least 1 unit.'); return }
+    if (!qty || qty < 1) { setError(t('bakery.errQty')); return }
     setBusy(true); setError('')
     try {
       await api.post('/bakery/productions', { recipe_id: producing.id, qty_produced: qty })
       setProducing(null); setProduceQty('1')
       await load()
     } catch (err) {
-      setError(backendError(err) || 'Could not run the production.')
+      setError(backendError(err) || t('bakery.errProduce'))
     } finally { setBusy(false) }
   }
 
   const total = meta.total
 
-  return (
-    <div className="space-y-6">
-      <PageHeader title="Bakery" subtitle="Recipes, ingredients and production batches.">
-        <PrimaryBtn onClick={openNew}>+ New Recipe</PrimaryBtn>
-      </PageHeader>
+  // Batch production (the "Produce" action + produce modal) is a BAKERY-ONLY
+  // module. Recipe management (list/create/edit/delete) is shared with the
+  // restaurant vertical (food cost), so it stays available; the Produce action
+  // must not be offered when batch_production is disabled — the backend 403s it.
+  const batchProduction = isModuleActive(activeModules, 'batch_production')
+  const wastageEnabled = isModuleActive(activeModules, 'wastage')
 
+  return (
+    <div className="p-6 max-w-7xl mx-auto space-y-6">
+      <ModuleHeader accent="bakery" icon="purchase" title={t('bakery.title')} subtitle={t('bakery.subtitle')}>
+        <PrimaryBtn onClick={openNew} className="!bg-white !text-amber-700 hover:!bg-white/90">+ {t('bakery.newRecipe')}</PrimaryBtn>
+      </ModuleHeader>
+
+      <ModuleTabs
+        tabs={[
+          { id: 'recipes', label: t('bakery.title'), icon: 'purchase', count: total },
+          ...(wastageEnabled ? [{ id: 'wastage', label: 'Wastage', icon: 'alert' }] : []),
+        ]}
+        active={tab}
+        onChange={setTab}
+        accent="bakery"
+      />
+
+      {tab === 'recipes' ? (
+        <>
       {error && <div className="bg-crimson-50 text-crimson-700 rounded-xl px-4 py-3 text-sm">{error}</div>}
 
       {loading ? (
-        <Card className="grid place-items-center py-16 text-sm text-slate-400">Loading recipes…</Card>
+        <Card className="grid place-items-center py-16 text-sm text-slate-400">{t('common.loading')}…</Card>
       ) : rows.length === 0 ? (
-        <Card><EmptyState label="No recipes yet. Add your first recipe to start production." /></Card>
+        <Card><EmptyState label={t('bakery.empty')} /></Card>
       ) : (
         <Card className="overflow-hidden">
           <div className="overflow-x-auto">
             <table className="min-w-full divide-y divide-slate-100">
               <thead>
                 <tr className="bg-slate-50 text-start text-xs font-semibold uppercase tracking-wide text-slate-500">
-                  <th className="px-5 py-3 text-start">Recipe</th>
-                  <th className="px-5 py-3 text-start">Finished product</th>
-                  <th className="px-5 py-3 text-start">Yield</th>
-                  <th className="px-5 py-3 text-start">Ingredients</th>
-                  <th className="px-5 py-3 text-start">Cost</th>
-                  <th className="px-5 py-3 text-end">Actions</th>
+                  <th className="px-5 py-3 text-start">{t('bakery.recipe')}</th>
+                  <th className="px-5 py-3 text-start">{t('bakery.finishedProduct')}</th>
+                  <th className="px-5 py-3 text-start">{t('bakery.yield')}</th>
+                  <th className="px-5 py-3 text-start">{t('bakery.ingredients')}</th>
+                  <th className="px-5 py-3 text-start">{t('bakery.cost')}</th>
+                  <th className="px-5 py-3 text-end">{t('common.actions')}</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
@@ -160,19 +184,21 @@ export default function BakeryPage() {
                     <td className="px-5 py-3 text-sm text-slate-600">{fmtNum(row.cost)}</td>
                     <td className="px-5 py-3">
                       <div className="flex items-center justify-end gap-2">
-                        <button onClick={() => { setProducing(row); setProduceQty('1'); setError('') }} className="rounded-lg bg-emerald-600 px-2.5 py-1.5 text-xs font-semibold text-white hover:bg-emerald-700" disabled={busy}>
-                          Produce
-                        </button>
-                        <button onClick={() => openEdit(row)} className="rounded-lg bg-white p-1.5 text-slate-500 ring-1 ring-slate-200 hover:text-navy" aria-label="Edit recipe">
+                        {batchProduction && (
+                          <button onClick={() => { setProducing(row); setProduceQty('1'); setError('') }} className="rounded-lg bg-emerald-600 px-2.5 py-1.5 text-xs font-semibold text-white hover:bg-emerald-700" disabled={busy}>
+                            {t('bakery.produce')}
+                          </button>
+                        )}
+                        <button onClick={() => openEdit(row)} className="rounded-lg bg-white p-1.5 text-slate-500 ring-1 ring-slate-200 hover:text-navy" aria-label={t('common.edit')}>
                           <Icon name="edit" className="h-4 w-4" />
                         </button>
                         {confirmDelete === row.id ? (
                           <>
-                            <button onClick={() => destroy(row.id)} disabled={busy} className="rounded-lg bg-crimson-600 px-2 py-1.5 text-xs font-semibold text-white">Confirm</button>
-                            <button onClick={() => setConfirmDelete(null)} className="rounded-lg bg-white px-2 py-1.5 text-xs text-slate-500 ring-1 ring-slate-200">Cancel</button>
+                            <button onClick={() => destroy(row.id)} disabled={busy} className="rounded-lg bg-crimson-600 px-2 py-1.5 text-xs font-semibold text-white">{t('common.confirm')}</button>
+                            <button onClick={() => setConfirmDelete(null)} className="rounded-lg bg-white px-2 py-1.5 text-xs text-slate-500 ring-1 ring-slate-200">{t('common.cancel')}</button>
                           </>
                         ) : (
-                          <button onClick={() => setConfirmDelete(row.id)} className="rounded-lg bg-white p-1.5 text-slate-400 ring-1 ring-slate-200 hover:text-crimson-600" aria-label="Delete recipe">
+                          <button onClick={() => setConfirmDelete(row.id)} className="rounded-lg bg-white p-1.5 text-slate-400 ring-1 ring-slate-200 hover:text-crimson-600" aria-label={t('common.delete')}>
                             <Icon name="trash" className="h-4 w-4" />
                           </button>
                         )}
@@ -193,47 +219,47 @@ export default function BakeryPage() {
           <div className="absolute inset-0 bg-slate-900/50" onClick={() => setEditing(null)} />
           <div className="relative w-full max-w-lg rounded-2xl bg-white p-6 shadow-2xl max-h-[90vh] overflow-y-auto">
             <div className="flex items-center justify-between mb-4">
-              <h2 className="text-lg font-bold">{editing === 'new' ? 'New Recipe' : 'Edit Recipe'}</h2>
+              <h2 className="text-lg font-bold">{editing === 'new' ? t('bakery.newRecipe') : t('bakery.editRecipe')}</h2>
               <button type="button" onClick={() => setEditing(null)} className="text-slate-400 hover:text-slate-600"><Icon name="x" className="h-5 w-5" /></button>
             </div>
 
             <div className="space-y-3">
               <div>
-                <label className={labelCls}>Recipe name</label>
-                <input value={form.name} onChange={(e) => setF('name', e.target.value)} className={inputCls} placeholder="e.g. Chocolate Cake" autoFocus />
+                <label className={labelCls}>{t('bakery.name')}</label>
+                <input value={form.name} onChange={(e) => setF('name', e.target.value)} className={inputCls} placeholder={t('bakery.namePlaceholder')} autoFocus />
               </div>
               <div>
-                <label className={labelCls}>Finished product</label>
+                <label className={labelCls}>{t('bakery.finishedProduct')}</label>
                 <select value={form.product_id} onChange={(e) => setF('product_id', e.target.value)} className={inputCls}>
-                  <option value="">Select product…</option>
+                  <option value="">{t('bakery.selectProduct')}…</option>
                   {products.map((p) => <option key={p.id} value={p.id}>{p.name} ({p.sku || p.id})</option>)}
                 </select>
               </div>
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className={labelCls}>Yield per batch</label>
+                  <label className={labelCls}>{t('bakery.yieldPerBatch')}</label>
                   <input type="number" min="0" step="any" value={form.yield_qty} onChange={(e) => setF('yield_qty', e.target.value)} className={inputCls} />
                 </div>
                 <div>
-                  <label className={labelCls}>Batch cost</label>
+                  <label className={labelCls}>{t('bakery.batchCost')}</label>
                   <input type="number" min="0" step="any" value={form.cost} onChange={(e) => setF('cost', e.target.value)} className={inputCls} />
                 </div>
               </div>
 
               <div>
                 <div className="flex items-center justify-between mb-1">
-                  <label className={labelCls}>Ingredients (raw materials)</label>
-                  <button type="button" onClick={addIng} className="text-xs font-semibold text-navy hover:underline">+ Add ingredient</button>
+                  <label className={labelCls}>{t('bakery.ingredientsLabel')}</label>
+                  <button type="button" onClick={addIng} className="text-xs font-semibold text-navy hover:underline">+ {t('bakery.addIngredient')}</button>
                 </div>
-                {form.ingredients.length === 0 && <p className="text-xs text-slate-400 mb-1">No ingredients — production will just add the finished product.</p>}
+                {form.ingredients.length === 0 && <p className="text-xs text-slate-400 mb-1">{t('bakery.noIngredients')}</p>}
                 {form.ingredients.map((ing, i) => (
                   <div key={i} className="grid grid-cols-[1fr_88px_1fr_auto] gap-2 mb-2 items-center">
                     <select value={ing.product_id} onChange={(e) => setIng(i, 'product_id', e.target.value)} className={inputCls}>
-                      <option value="">Ingredient…</option>
+                      <option value="">{t('bakery.ingredientPlaceholder')}…</option>
                       {products.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
                     </select>
-                    <input type="number" min="0" step="any" value={ing.qty} onChange={(e) => setIng(i, 'qty', e.target.value)} className={inputCls} placeholder="Qty" />
-                    <input value={ing.unit} onChange={(e) => setIng(i, 'unit', e.target.value)} className={inputCls} placeholder="Unit" />
+                    <input type="number" min="0" step="any" value={ing.qty} onChange={(e) => setIng(i, 'qty', e.target.value)} className={inputCls} placeholder={t('bakery.qty')} />
+                    <input value={ing.unit} onChange={(e) => setIng(i, 'unit', e.target.value)} className={inputCls} placeholder={t('bakery.unit')} />
                     <button type="button" onClick={() => removeIng(i)} className="text-slate-400 hover:text-crimson-600"><Icon name="x" className="h-4 w-4" /></button>
                   </div>
                 ))}
@@ -242,44 +268,49 @@ export default function BakeryPage() {
 
             {error && <p className="text-sm text-crimson-600 bg-crimson-50 rounded-lg px-3 py-2 mt-3">{error}</p>}
             <div className="flex justify-end gap-2 mt-5">
-              <GhostBtn type="button" onClick={() => setEditing(null)}>Cancel</GhostBtn>
-              <PrimaryBtn type="submit" disabled={busy}>{busy ? 'Saving…' : 'Save Recipe'}</PrimaryBtn>
+              <GhostBtn type="button" onClick={() => setEditing(null)}>{t('common.cancel')}</GhostBtn>
+              <PrimaryBtn type="submit" disabled={busy}>{busy ? t('common.saving') : t('bakery.saveRecipe')}</PrimaryBtn>
             </div>
           </div>
         </form>
       )}
 
-      {/* Produce modal */}
-      {producing && (
+      {/* Produce modal — bakery-only (batch_production); unreachable otherwise */}
+      {batchProduction && producing && (
         <form onSubmit={runProduction} className="fixed inset-0 z-50 flex items-center justify-center p-4">
           <div className="absolute inset-0 bg-slate-900/50" onClick={() => setProducing(null)} />
           <div className="relative w-full max-w-sm rounded-2xl bg-white p-6 shadow-2xl">
-            <h2 className="text-lg font-bold mb-1">Produce "{producing.name}"</h2>
+            <h2 className="text-lg font-bold mb-1">{t('bakery.produceTitle', { name: producing.name })}</h2>
             <p className="text-sm text-slate-500 mb-4">
-              Consumes {producing.ingredients_count} ingredient(s) and adds the finished product to stock.
+              {t('bakery.produceDesc', { count: producing.ingredients_count })}
             </p>
-            <label className={labelCls}>Quantity to produce</label>
+            <label className={labelCls}>{t('bakery.produceQty')}</label>
             <input type="number" min="1" step="any" value={produceQty} onChange={(e) => setProduceQty(e.target.value)} className={inputCls} autoFocus />
             {error && <p className="text-sm text-crimson-600 bg-crimson-50 rounded-lg px-3 py-2 mt-3">{error}</p>}
             <div className="flex justify-end gap-2 mt-5">
-              <GhostBtn type="button" onClick={() => setProducing(null)}>Cancel</GhostBtn>
-              <PrimaryBtn type="submit" disabled={busy}>{busy ? 'Producing…' : 'Produce'}</PrimaryBtn>
+              <GhostBtn type="button" onClick={() => setProducing(null)}>{t('common.cancel')}</GhostBtn>
+              <PrimaryBtn type="submit" disabled={busy}>{busy ? t('bakery.producing') : t('bakery.produce')}</PrimaryBtn>
             </div>
           </div>
         </form>
+      )}
+        </>
+      ) : (
+        <BakeryWastageTab />
       )}
     </div>
   )
 }
 
 function Pagination({ meta, page, setPage }) {
+  const { t } = useLocale()
   if (!meta || meta.last_page <= 1) return null
   return (
     <div className="flex items-center justify-between px-5 py-3 border-t border-slate-100">
-      <span className="text-xs text-slate-500">Page {page} of {meta.last_page} · {meta.total} total</span>
+      <span className="text-xs text-slate-500">{t('common.pageOf', { page, last: meta.last_page, total: meta.total })}</span>
       <div className="flex gap-2">
-        <GhostBtn type="button" disabled={page <= 1} onClick={() => setPage((p) => p - 1)}>Prev</GhostBtn>
-        <GhostBtn type="button" disabled={page >= meta.last_page} onClick={() => setPage((p) => p + 1)}>Next</GhostBtn>
+        <GhostBtn type="button" disabled={page <= 1} onClick={() => setPage((p) => p - 1)}>{t('common.prev')}</GhostBtn>
+        <GhostBtn type="button" disabled={page >= meta.last_page} onClick={() => setPage((p) => p + 1)}>{t('common.next')}</GhostBtn>
       </div>
     </div>
   )

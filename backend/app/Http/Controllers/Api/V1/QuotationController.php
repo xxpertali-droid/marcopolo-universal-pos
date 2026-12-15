@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Api\V1;
 
+use App\Http\Controllers\Concerns\GuardsBusinessType;
 use App\Http\Controllers\Controller;
 use App\Models\CashRegister;
 use App\Models\Customer;
@@ -18,11 +19,15 @@ use Illuminate\Validation\ValidationException;
 
 class QuotationController extends Controller
 {
+    use GuardsBusinessType;
+
     public function index(Request $request)
     {
         $per = min(max((int) $request->input('per_page', 15), 1), 100);
 
         $query = Quotation::with('user:id,name', 'customer:id,name')
+            ->when(\Illuminate\Support\Facades\Schema::hasColumn('quotations', 'business_type'),
+                fn ($q) => $q->where(\App\Models\Setting::activeBusinessScope()))
             ->when($request->filled('status'), fn ($q) => $q->where('status', $request->string('status')))
             ->latest();
 
@@ -45,6 +50,8 @@ class QuotationController extends Controller
 
     public function show(Quotation $quotation)
     {
+        $this->assertInActiveBusiness($quotation);
+
         return response()->json([
             'success' => true,
             'message' => 'Quotation retrieved',
@@ -81,6 +88,7 @@ class QuotationController extends Controller
                 'status' => 'draft',
                 'valid_until' => $data['valid_until'] ?? null,
                 'notes' => $data['notes'] ?? null,
+                ...(\Illuminate\Support\Facades\Schema::hasColumn('quotations', 'business_type') ? ['business_type' => \App\Models\Setting::activeBusinessType()] : []),
             ]);
         } catch (ValidationException $e) {
             return response()->json(['success' => false, 'message' => $e->getMessage(), 'errors' => $e->errors()], 422);
@@ -95,6 +103,8 @@ class QuotationController extends Controller
 
     public function update(Request $request, Quotation $quotation)
     {
+        $this->assertInActiveBusiness($quotation);
+
         if ($quotation->status === 'converted') {
             return response()->json(['success' => false, 'message' => 'Converted quotations cannot be edited.'], 422);
         }
@@ -137,6 +147,8 @@ class QuotationController extends Controller
 
     public function destroy(Quotation $quotation)
     {
+        $this->assertInActiveBusiness($quotation);
+
         if ($quotation->status === 'converted') {
             return response()->json(['success' => false, 'message' => 'Converted quotations cannot be deleted.'], 422);
         }
@@ -150,6 +162,8 @@ class QuotationController extends Controller
      */
     public function status(Request $request, Quotation $quotation)
     {
+        $this->assertInActiveBusiness($quotation);
+
         $data = $request->validate([
             'status' => ['required', Rule::in(['sent', 'accepted', 'declined', 'expired', 'draft'])],
         ]);
@@ -172,6 +186,8 @@ class QuotationController extends Controller
      */
     public function convert(Request $request, Quotation $quotation)
     {
+        $this->assertInActiveBusiness($quotation);
+
         if ($quotation->status === 'converted') {
             return response()->json(['success' => false, 'message' => 'This quotation was already converted.'], 422);
         }
@@ -251,6 +267,7 @@ class QuotationController extends Controller
                     'customer_id' => $quotation->customer_id,
                     'cash_register_id' => $register?->id,
                     'branch_id' => $branchId,
+                    ...(\Illuminate\Support\Facades\Schema::hasColumn('pos_orders', 'business_type') ? ['business_type' => \App\Models\Setting::activeBusinessType()] : []),
                     'subtotal' => $subtotal,
                     'tax' => $tax,
                     'discount_amount' => $discount,
@@ -271,7 +288,9 @@ class QuotationController extends Controller
                         'quantity' => $line['quantity'],
                         'line_total' => round($line['unit_price'] * $line['quantity'], 2),
                     ]);
-                    $product->adjustStock(-$line['quantity'], 'sale', 'Quotation '.$quotation->quotation_number, $request->user()->id, $branchId);
+                    $product->tracksStock()
+                        ? $product->adjustStock(-$line['quantity'], 'sale', 'Quotation '.$quotation->quotation_number, $request->user()->id, $branchId)
+                        : null;
                 }
 
                 if ($creditAmount > 0 && $quotation->customer_id) {
@@ -296,15 +315,6 @@ class QuotationController extends Controller
             'message' => 'Quotation converted to '.$order->order_number,
             'data' => $order->load('items'),
         ], 201);
-    }
-
-    /**
-     * A record belongs to the active business when it is untagged (legacy) or
-     * explicitly tagged with the active type. Mirrors GuardsBusinessType.
-     */
-    private function belongsToActiveBusiness(?string $businessType): bool
-    {
-        return $businessType === null || $businessType === Setting::activeBusinessType();
     }
 
     /**

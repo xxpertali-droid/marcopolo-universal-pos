@@ -9,13 +9,14 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 class Purchase extends Model
 {
     protected $fillable = [
-        'supplier_id', 'user_id', 'reference', 'invoice_number', 'notes', 'subtotal', 'tax', 'total',
+        'supplier_id', 'user_id', 'reference', 'invoice_number', 'notes', 'subtotal', 'tax', 'expenses', 'total',
         'paid_amount', 'credit_amount', 'status', 'purchase_date', 'due_date',
     ];
 
     protected $casts = [
         'subtotal' => 'decimal:2',
         'tax' => 'decimal:2',
+        'expenses' => 'decimal:2',
         'total' => 'decimal:2',
         'paid_amount' => 'decimal:2',
         'credit_amount' => 'decimal:2',

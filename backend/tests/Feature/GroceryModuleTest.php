@@ -257,11 +257,11 @@ class GroceryModuleTest extends TestCase
     {
         Sanctum::actingAs($this->admin());
 
-        // UNIVERSAL: the grocery_store module is live for every business type,
-        // so a non-grocery business can reach the grocery routes too.
+        // ISOLATED: the grocery_store module is live only for the grocery vertical,
+        // so a non-grocery business (restaurant) is rejected (403).
         Setting::set('business_type', 'restaurant');
-        $this->getJson('/api/v1/grocery/khata/outstanding')->assertStatus(200);
-        $this->getJson('/api/v1/grocery/expiry/near-expiry')->assertStatus(200);
+        $this->getJson('/api/v1/grocery/khata/outstanding')->assertStatus(403);
+        $this->getJson('/api/v1/grocery/expiry/near-expiry')->assertStatus(403);
 
         Setting::set('business_type', 'grocery');
         $this->getJson('/api/v1/grocery/khata/outstanding')->assertStatus(200);

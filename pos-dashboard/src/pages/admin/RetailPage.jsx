@@ -1,6 +1,10 @@
 import { useCallback, useEffect, useState } from 'react'
 import api from '../../api/client.js'
-import { Card, PageHeader, EmptyState, inputCls, labelCls, PrimaryBtn, GhostBtn, fmt } from '../../components/ui.jsx'
+import { Card, EmptyState, inputCls, labelCls, PrimaryBtn, GhostBtn, fmt } from '../../components/ui.jsx'
+import { ModuleHeader, ModuleTabs, ModuleTable, moduleTd, moduleTdRight, moduleTdMuted } from '../../components/admin/ModuleShell.jsx'
+import { useBusiness } from '../../context/BusinessContext.jsx'
+import { matchesBusinessType } from '../../utils/business.js'
+import { useLocale } from '../../i18n/LocaleContext.jsx'
 
 // Retail Store vertical (module: retail_store):
 //  1. Seasonal promotions (CRUD, auto-applied at billing)
@@ -9,24 +13,18 @@ import { Card, PageHeader, EmptyState, inputCls, labelCls, PrimaryBtn, GhostBtn,
 //  Barcode label printing lives in the Products tab (LabelPrintModal).
 const toList = (d) => (Array.isArray(d) ? d : (d?.rows || d?.items || []))
 const TABS = [
-  { id: 'promos', label: 'Promotions' },
-  { id: 'loyalty', label: 'Loyalty' },
-  { id: 'reports', label: 'Reports' },
+  { id: 'promos', key: 'retail.tabPromotions', icon: 'tag' },
+  { id: 'loyalty', key: 'retail.tabLoyalty', icon: 'users' },
+  { id: 'reports', key: 'retail.tabReports', icon: 'reports' },
 ]
 
 export default function RetailPage() {
+  const { t } = useLocale()
   const [tab, setTab] = useState('promos')
   return (
-    <div className="p-6 max-w-6xl mx-auto space-y-6">
-      <PageHeader title="Retail Store" subtitle="Seasonal promotions, loyalty rules, label printing & retail reports." />
-      <div className="flex gap-2 flex-wrap">
-        {TABS.map((t) => (
-          <button key={t.id} onClick={() => setTab(t.id)}
-            className={`px-4 py-2 rounded-lg text-sm font-medium transition ${tab === t.id ? 'bg-navy text-white' : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-50'}`}>
-            {t.label}
-          </button>
-        ))}
-      </div>
+    <div className="p-6 max-w-7xl mx-auto space-y-6">
+      <ModuleHeader accent="retail" icon="box" title={t('retail.title')} subtitle={t('retail.subtitle')} />
+      <ModuleTabs tabs={TABS.map((x) => ({ id: x.id, label: t(x.key), icon: x.icon }))} active={tab} onChange={setTab} accent="retail" />
       {tab === 'promos' && <PromotionsTab />}
       {tab === 'loyalty' && <LoyaltyTab />}
       {tab === 'reports' && <ReportsTab />}
@@ -36,6 +34,8 @@ export default function RetailPage() {
 
 // ---- Promotions ------------------------------------------------------------
 function PromotionsTab() {
+  const { businessType } = useBusiness()
+  const { t } = useLocale()
   const [rows, setRows] = useState([])
   const [categories, setCategories] = useState([])
   const [products, setProducts] = useState([])
@@ -49,82 +49,81 @@ function PromotionsTab() {
       setRows(toList(r.data?.data))
       const c = await api.get('/categories')
       setCategories(toList(c.data?.data))
-      const p = await api.get('/products', { params: { per_page: 200 } })
-      setProducts(toList(p.data?.data))
-    } catch (e) { setError(e.response?.data?.message || 'Could not load promotions.') }
-  }, [])
+      const p = await api.get('/products', { params: { per_page: 200, ...(businessType ? { business_type: businessType } : {}) } })
+      setProducts(toList(p.data?.data).filter((x) => matchesBusinessType(x, businessType)))
+    } catch (e) { setError(e.response?.data?.message || t('retail.errLoadPromos')) }
+  }, [businessType])
   useEffect(() => { load() }, [load])
 
   const create = async (e) => {
     e.preventDefault(); setError(''); setMsg('')
     try {
       const r = await api.post('/retail/promotions', { ...form, target_id: Number(form.target_id) || undefined, discount_value: Number(form.discount_value) || 0 })
-      setMsg(r.data?.message || 'Promotion created')
+      setMsg(r.data?.message || t('retail.msgCreated'))
       setForm({ name: '', type: 'product', target_id: '', discount_type: 'percent', discount_value: '10', start_date: '', end_date: '', is_active: true })
       load()
-    } catch (e2) { setError(e2.response?.data?.message || 'Could not create promotion.') }
+    } catch (e2) { setError(e2.response?.data?.message || t('retail.errCreatePromo')) }
   }
 
   const toggle = async (p) => {
     try { await api.put(`/retail/promotions/${p.id}`, { is_active: !p.is_active }); load() }
-    catch (e) { setError(e.response?.data?.message || 'Could not toggle promotion.') }
+    catch (e) { setError(e.response?.data?.message || t('retail.errTogglePromo')) }
   }
 
   return (
-    <Card>
-      <h3 className="text-base font-semibold text-slate-800 mb-4">Seasonal Sale / Promotion</h3>
+    <Card className="p-5">
+      <h3 className="text-base font-semibold text-slate-800 mb-4">{t('retail.promoTitle')}</h3>
       <form onSubmit={create} className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-        <div><label className={labelCls}>Name</label><input className={inputCls} value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} required /></div>
+        <div><label className={labelCls}>{t('common.name')}</label><input className={inputCls} value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} required /></div>
         <div>
-          <label className={labelCls}>Applies to</label>
+          <label className={labelCls}>{t('retail.appliesTo')}</label>
           <select className={inputCls} value={form.type} onChange={(e) => setForm({ ...form, type: e.target.value })}>
-            <option value="product">Product</option><option value="category">Category</option>
+            <option value="product">{t('common.product')}</option><option value="category">{t('common.category')}</option>
           </select>
         </div>
         <div>
-          <label className={labelCls}>{form.type === 'product' ? 'Product' : 'Category'}</label>
+          <label className={labelCls}>{form.type === 'product' ? t('common.product') : t('common.category')}</label>
           <select className={inputCls} value={form.target_id} onChange={(e) => setForm({ ...form, target_id: e.target.value })} required>
-            <option value="">Select…</option>
+            <option value="">{t('retail.select')}…</option>
             {(form.type === 'product' ? products : categories).map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
           </select>
         </div>
         <div>
-          <label className={labelCls}>Discount</label>
+          <label className={labelCls}>{t('retail.discount')}</label>
           <div className="flex gap-1">
             <select className={inputCls} value={form.discount_type} onChange={(e) => setForm({ ...form, discount_type: e.target.value })}>
-              <option value="percent">%</option><option value="fixed">Fixed</option>
+              <option value="percent">%</option><option value="fixed">{t('retail.fixed')}</option>
             </select>
             <input className={inputCls} type="number" step="any" value={form.discount_value} onChange={(e) => setForm({ ...form, discount_value: e.target.value })} required />
           </div>
         </div>
-        <div><label className={labelCls}>Start</label><input className={inputCls} type="date" value={form.start_date} onChange={(e) => setForm({ ...form, start_date: e.target.value })} required /></div>
-        <div><label className={labelCls}>End</label><input className={inputCls} type="date" value={form.end_date} onChange={(e) => setForm({ ...form, end_date: e.target.value })} required /></div>
-        <div className="flex items-end"><PrimaryBtn>Create</PrimaryBtn></div>
+        <div><label className={labelCls}>{t('retail.start')}</label><input className={inputCls} type="date" value={form.start_date} onChange={(e) => setForm({ ...form, start_date: e.target.value })} required /></div>
+        <div><label className={labelCls}>{t('retail.end')}</label><input className={inputCls} type="date" value={form.end_date} onChange={(e) => setForm({ ...form, end_date: e.target.value })} required /></div>
+        <div className="flex items-end lg:col-span-2">
+          <PrimaryBtn>{t('retail.create')}</PrimaryBtn>
+        </div>
       </form>
       {msg && <p className="text-sm text-emerald-600 mt-3">{msg}</p>}
       {error && <p className="text-sm text-rose-600 mt-3">{error}</p>}
-      <div className="mt-6 overflow-auto rounded-lg border border-slate-200">
-        <table className="w-full text-sm">
-          <thead className="bg-slate-50 text-slate-500 text-left">
-            <tr><th className="px-3 py-2 font-medium">Name</th><th className="px-3 py-2 font-medium">Scope</th><th className="px-3 py-2 font-medium text-right">Discount</th><th className="px-3 py-2 font-medium">Window</th><th className="px-3 py-2 font-medium text-center">Active</th></tr>
-          </thead>
-          <tbody>
-            {rows.map((p) => (
-              <tr key={p.id} className="border-t border-slate-100">
-                <td className="px-3 py-2 text-slate-700">{p.name}</td>
-                <td className="px-3 py-2 text-slate-500">{p.type} #{p.target_id}</td>
-                <td className="px-3 py-2 text-right font-semibold text-navy">{p.discount_type === 'percent' ? `${p.discount_value}%` : fmt(p.discount_value)}</td>
-                <td className="px-3 py-2 text-slate-500">{p.start_date} → {p.end_date}</td>
-                <td className="px-3 py-2 text-center">
-                  <button onClick={() => toggle(p)} className={`px-2 py-0.5 rounded-full text-xs font-medium ${p.is_active ? 'bg-emerald-100 text-emerald-700' : 'bg-slate-100 text-slate-500'}`}>
-                    {p.is_active ? 'On' : 'Off'}
-                  </button>
-                </td>
-              </tr>
-            ))}
-            {rows.length === 0 && <tr><td colSpan="5" className="px-3 py-6 text-center text-slate-400">No promotions yet.</td></tr>}
-          </tbody>
-        </table>
+      <div className="mt-6">
+        <ModuleTable
+          headers={[t('common.name'), t('retail.scope'), { label: t('retail.discount'), right: true }, t('retail.window'), { label: t('retail.active'), right: true }]}
+          empty={rows.length === 0 ? t('retail.noPromos') : null}
+        >
+          {rows.map((p) => (
+            <tr key={p.id}>
+              <td className={moduleTd}>{p.name}</td>
+              <td className={moduleTdMuted}>{p.type} #{p.target_id}</td>
+              <td className={`${moduleTdRight} font-semibold text-navy`}>{p.discount_type === 'percent' ? `${p.discount_value}%` : fmt(p.discount_value)}</td>
+              <td className={moduleTdMuted}>{p.start_date} → {p.end_date}</td>
+              <td className={`${moduleTdRight} text-center`}>
+                <button onClick={() => toggle(p)} className={`rounded-full px-2.5 py-0.5 text-xs font-medium ring-1 ring-inset ${p.is_active ? 'bg-emerald-50 text-emerald-700 ring-emerald-200/70' : 'bg-slate-100 text-slate-500 ring-slate-200/70'}`}>
+                  {p.is_active ? t('retail.on') : t('retail.off')}
+                </button>
+              </td>
+            </tr>
+          ))}
+        </ModuleTable>
       </div>
     </Card>
   )
@@ -132,6 +131,7 @@ function PromotionsTab() {
 
 // ---- Loyalty / membership --------------------------------------------------
 function LoyaltyTab() {
+  const { t } = useLocale()
   const [rules, setRules] = useState({ loyalty_earn_rate: '1', loyalty_redeem_rate: '1', loyalty_min_redeem: '0' })
   const [msg, setMsg] = useState(''); const [error, setError] = useState('')
   useEffect(() => {
@@ -146,19 +146,19 @@ function LoyaltyTab() {
         loyalty_redeem_rate: Number(rules.loyalty_redeem_rate) || 0,
         loyalty_min_redeem: Number(rules.loyalty_min_redeem) || 0,
       })
-      setMsg(r.data?.message || 'Saved')
-    } catch (e) { setError(e.response?.data?.message || 'Could not save rules.') }
+      setMsg(r.data?.message || t('retail.msgSaved'))
+    } catch (e) { setError(e.response?.data?.message || t('retail.errSaveRules')) }
   }
   return (
-    <Card>
-      <h3 className="text-base font-semibold text-slate-800 mb-1">Loyalty & Membership Rules</h3>
-      <p className="text-xs text-slate-400 mb-4">Points earned per unit spent · discount per point redeemed · minimum points to redeem. Membership tiers come from customer groups.</p>
+    <Card className="p-5">
+      <h3 className="text-base font-semibold text-slate-800 mb-1">{t('retail.loyaltyTitle')}</h3>
+      <p className="text-xs text-slate-400 mb-4">{t('retail.loyaltyDesc')}</p>
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-        <div><label className={labelCls}>Earn rate (points / currency unit)</label><input type="number" step="any" className={inputCls} value={rules.loyalty_earn_rate} onChange={(e) => setRules({ ...rules, loyalty_earn_rate: e.target.value })} /></div>
-        <div><label className={labelCls}>Redeem rate (discount / point)</label><input type="number" step="any" className={inputCls} value={rules.loyalty_redeem_rate} onChange={(e) => setRules({ ...rules, loyalty_redeem_rate: e.target.value })} /></div>
-        <div><label className={labelCls}>Minimum points to redeem</label><input type="number" className={inputCls} value={rules.loyalty_min_redeem} onChange={(e) => setRules({ ...rules, loyalty_min_redeem: e.target.value })} /></div>
+        <div><label className={labelCls}>{t('retail.earnRate')}</label><input type="number" step="any" className={inputCls} value={rules.loyalty_earn_rate} onChange={(e) => setRules({ ...rules, loyalty_earn_rate: e.target.value })} /></div>
+        <div><label className={labelCls}>{t('retail.redeemRate')}</label><input type="number" step="any" className={inputCls} value={rules.loyalty_redeem_rate} onChange={(e) => setRules({ ...rules, loyalty_redeem_rate: e.target.value })} /></div>
+        <div><label className={labelCls}>{t('retail.minRedeem')}</label><input type="number" className={inputCls} value={rules.loyalty_min_redeem} onChange={(e) => setRules({ ...rules, loyalty_min_redeem: e.target.value })} /></div>
       </div>
-      <div className="mt-4"><PrimaryBtn onClick={save}>Save Rules</PrimaryBtn></div>
+      <div className="mt-4"><PrimaryBtn onClick={save}>{t('retail.saveRules')}</PrimaryBtn></div>
       {msg && <p className="text-sm text-emerald-600 mt-3">{msg}</p>}
       {error && <p className="text-sm text-rose-600 mt-3">{error}</p>}
     </Card>
@@ -167,6 +167,7 @@ function LoyaltyTab() {
 
 // ---- Reports ---------------------------------------------------------------
 function ReportsTab() {
+  const { t } = useLocale()
   const [days, setDays] = useState(30)
   const [tab, setTab] = useState('top')
   const [rows, setRows] = useState([])
@@ -180,51 +181,49 @@ function ReportsTab() {
       const r = await api.get(path, { params: { days } })
       const d = r.data?.data
       setRows(tab === 'loyalty' ? (d?.entries || []) : (d?.rows || d?.items || (Array.isArray(d) ? d : [])))
-    } catch (e) { setError(e.response?.data?.message || 'Could not load report.') } finally { setLoading(false) }
+    } catch (e) { setError(e.response?.data?.message || t('retail.errLoadReport')) } finally { setLoading(false) }
   }, [tab, days])
   useEffect(() => { load() }, [load])
 
   return (
-    <Card>
+    <Card className="p-5">
       <div className="flex items-center justify-between mb-4 flex-wrap gap-3">
-        <h3 className="text-base font-semibold text-slate-800">Retail Reports</h3>
+        <h3 className="text-lg font-bold text-slate-900">{t('retail.reportsTitle')}</h3>
         <div className="flex items-center gap-2">
-          {['top', 'variant', 'loyalty', 'promo'].map((t) => (
-            <button key={t} onClick={() => setTab(t)}
-              className={`px-3 py-1.5 rounded-lg text-xs font-medium ${tab === t ? 'bg-navy text-white' : 'bg-slate-50 text-slate-600 border border-slate-200'}`}>
-              {{ top: 'Top Sellers', variant: 'Variant Stock', loyalty: 'Loyalty', promo: 'Promo' }[t]}
-            </button>
-          ))}
-          <input type="number" min="1" className={inputCls} value={days} onChange={(e) => setDays(Number(e.target.value) || 30)} />
-          <PrimaryBtn onClick={load}>Load</PrimaryBtn>
+          <label className="text-xs font-semibold uppercase tracking-wide text-slate-400">{t('grocery.windowDays')}</label>
+          <input type="number" min="1" className={`${inputCls} w-20 text-center`} value={days} onChange={(e) => setDays(Number(e.target.value) || 30)} />
+          <PrimaryBtn onClick={load}>{t('retail.load')}</PrimaryBtn>
         </div>
       </div>
+      <div className="mb-4 inline-flex flex-wrap gap-1 rounded-xl bg-slate-100/80 p-1">
+        {['top', 'variant', 'loyalty', 'promo'].map((k) => (
+          <button key={k} onClick={() => setTab(k)}
+            className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition ${tab === k ? 'bg-white text-navy shadow-[0_1px_3px_rgba(16,14,46,0.12)]' : 'text-slate-500 hover:text-slate-800'}`}>
+            {t({ top: 'retail.repTop', variant: 'retail.repVariant', loyalty: 'retail.repLoyalty', promo: 'retail.repPromo' }[k])}
+          </button>
+        ))}
+      </div>
       {error && <p className="text-sm text-rose-600 mb-3">{error}</p>}
-      {loading ? <p className="text-sm text-slate-400">Loading…</p> : (
-        rows.length === 0 ? <EmptyState title="No data" sub="Run a sale or create a promotion to populate this report." />
+      {loading ? <p className="text-sm text-slate-400">{t('common.loading')}…</p> : (
+        rows.length === 0 ? <EmptyState title={t('retail.noData')} sub={t('retail.noDataSub')} />
           : (
-            <div className="overflow-auto rounded-lg border border-slate-200">
-              <table className="w-full text-sm">
-                <thead className="bg-slate-50 text-slate-500 text-left">
-                  <tr>
-                    {tab === 'top' && <><th className="px-3 py-2 font-medium">Product</th><th className="px-3 py-2 font-medium text-right">Qty Sold</th><th className="px-3 py-2 font-medium text-right">Revenue</th></>}
-                    {tab === 'variant' && <><th className="px-3 py-2 font-medium">Product</th><th className="px-3 py-2 font-medium">Variant</th><th className="px-3 py-2 font-medium">Barcode</th><th className="px-3 py-2 font-medium text-right">Stock</th></>}
-                    {tab === 'loyalty' && <><th className="px-3 py-2 font-medium">Customer</th><th className="px-3 py-2 font-medium text-right">Points</th><th className="px-3 py-2 font-medium text-right">Balance</th></>}
-                    {tab === 'promo' && <><th className="px-3 py-2 font-medium">Promotion</th><th className="px-3 py-2 font-medium text-right">Orders</th><th className="px-3 py-2 font-medium text-right">Discount</th></>}
-                  </tr>
-                </thead>
-                <tbody>
-                  {rows.map((r, i) => (
-                    <tr key={r.id || r.product_id || i} className="border-t border-slate-100">
-                      {tab === 'top' && <><td className="px-3 py-2 text-slate-700">{r.name}</td><td className="px-3 py-2 text-right">{r.quantity_sold}</td><td className="px-3 py-2 text-right">{fmt(r.revenue)}</td></>}
-                      {tab === 'variant' && <><td className="px-3 py-2 text-slate-700">{r.product_name}</td><td className="px-3 py-2 text-slate-500">{r.variant_name}</td><td className="px-3 py-2 text-slate-500">{r.barcode || '—'}</td><td className="px-3 py-2 text-right">{r.stock_quantity}</td></>}
-                      {tab === 'loyalty' && <><td className="px-3 py-2 text-slate-700">{r.customer_name}</td><td className="px-3 py-2 text-right">{r.points}</td><td className="px-3 py-2 text-right">{r.balance}</td></>}
-                      {tab === 'promo' && <><td className="px-3 py-2 text-slate-700">{r.name}</td><td className="px-3 py-2 text-right">{r.orders_count}</td><td className="px-3 py-2 text-right">{fmt(r.total_discount)}</td></>}
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+            <ModuleTable
+              headers={(
+                { top: [t('common.product'), { label: t('retail.qtySold'), right: true }, { label: t('retail.revenue'), right: true }],
+                  variant: [t('common.product'), t('retail.variant'), t('retail.barcode'), { label: t('retail.stock'), right: true }],
+                  loyalty: [t('retail.customer'), { label: t('retail.points'), right: true }, { label: t('retail.balance'), right: true }],
+                  promo: [t('retail.promotion'), { label: t('retail.orders'), right: true }, { label: t('retail.discountCol'), right: true }] }[tab]
+              )}
+            >
+              {rows.map((r, i) => (
+                <tr key={r.id || r.product_id || i}>
+                  {tab === 'top' && <><td className={moduleTd}>{r.name}</td><td className={moduleTdRight}>{r.quantity_sold}</td><td className={moduleTdRight}>{fmt(r.revenue)}</td></>}
+                  {tab === 'variant' && <><td className={moduleTd}>{r.product_name}</td><td className={moduleTdMuted}>{r.variant_name}</td><td className={moduleTdMuted}>{r.barcode || '—'}</td><td className={moduleTdRight}>{r.stock_quantity}</td></>}
+                  {tab === 'loyalty' && <><td className={moduleTd}>{r.customer_name}</td><td className={moduleTdRight}>{r.points}</td><td className={moduleTdRight}>{r.balance}</td></>}
+                  {tab === 'promo' && <><td className={moduleTd}>{r.name}</td><td className={moduleTdRight}>{r.orders_count}</td><td className={moduleTdRight}>{fmt(r.total_discount)}</td></>}
+                </tr>
+              ))}
+            </ModuleTable>
           )
       )}
     </Card>

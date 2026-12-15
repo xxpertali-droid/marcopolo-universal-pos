@@ -103,4 +103,19 @@ class InventoryTest extends TestCase
             ->assertJsonCount(1, 'data')
             ->assertJsonPath('data.0.product_id', $low->id);
     }
+
+    public function test_out_of_stock_endpoint_returns_only_zero_quantity_rows(): void
+    {
+        $branch = $this->branch();
+        $out = $this->product(0);
+        $inStock = $this->product(20);
+        Inventory::create(['branch_id' => $branch->id, 'product_id' => $out->id, 'quantity' => 0, 'reorder_level' => 5]);
+        Inventory::create(['branch_id' => $branch->id, 'product_id' => $inStock->id, 'quantity' => 20, 'reorder_level' => 5]);
+
+        Sanctum::actingAs($this->user('cashier'));
+        $this->getJson('/api/v1/inventory/out-of-stock?branch_id='.$branch->id)
+            ->assertOk()
+            ->assertJsonCount(1, 'data')
+            ->assertJsonPath('data.0.product_id', $out->id);
+    }
 }

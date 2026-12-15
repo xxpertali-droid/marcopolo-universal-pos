@@ -3,6 +3,7 @@ import {
   applyCurrencyConfig,
   getCurrencyConfig,
   formatMoney,
+  formatWithSnapshot,
   convertAmount,
   convertFromDisplay,
   getExchangeRate,
@@ -154,5 +155,41 @@ describe('effective display config (no silent foreign input)', () => {
     expect(convertFromDisplay(500, getCurrencyConfig())).toBeNull()
     // ...but the effective cfg (what the POS now passes) treats it as base.
     expect(convertFromDisplay(500, effectiveDisplayConfig(getCurrencyConfig()))).toBe(500)
+  })
+})
+
+describe('formatWithSnapshot', () => {
+  beforeEach(() => {
+    applyCurrencyConfig({ code: 'PKR', symbol: 'Rs', base_currency: 'PKR', exchange_rates: {} })
+  })
+
+  it('formats in the base currency when the order has no foreign snapshot', () => {
+    const cfg = getCurrencyConfig()
+    // No currency/rate on the order -> base currency, unchanged value.
+    expect(formatWithSnapshot(1200, {}, cfg)).toBe('Rs1,200.00')
+    expect(formatWithSnapshot(1200, { currency: 'PKR' }, cfg)).toBe('Rs1,200.00')
+  })
+
+  it('uses the sale-time rate, not the current rate', () => {
+    // Display base is PKR; a USD sale at 280 PKR/USD.
+    applyCurrencyConfig({ code: 'USD', symbol: '$', base_currency: 'PKR', exchange_rates: { USD: 320 } })
+    const cfg = getCurrencyConfig()
+    // 2800 PKR at the sale-time rate 280 -> $10.00 (not $8.75 at today's 320).
+    expect(formatWithSnapshot(2800, { currency: 'USD', exchange_rate: 280 }, cfg)).toBe('$10.00')
+  })
+
+  it('falls back to base when the sale-time rate is missing or invalid', () => {
+    applyCurrencyConfig({ code: 'USD', symbol: '$', base_currency: 'PKR', exchange_rates: { USD: 320 } })
+    const cfg = getCurrencyConfig()
+    // USD snapshot with no rate -> rendered as base (correct number preferred).
+    expect(formatWithSnapshot(2800, { currency: 'USD', exchange_rate: null }, cfg)).toBe('Rs2,800.00')
+    expect(formatWithSnapshot(2800, { currency: 'USD', exchange_rate: 0 }, cfg)).toBe('Rs2,800.00')
+  })
+
+  it('is unchanged for a base-currency snapshot even when the display currency differs', () => {
+    applyCurrencyConfig({ code: 'USD', symbol: '$', base_currency: 'PKR', exchange_rates: { USD: 320 } })
+    const cfg = getCurrencyConfig()
+    // Order was taken in the base currency (PKR) while the display is USD.
+    expect(formatWithSnapshot(1200, { currency: 'PKR' }, cfg)).toBe('Rs1,200.00')
   })
 })

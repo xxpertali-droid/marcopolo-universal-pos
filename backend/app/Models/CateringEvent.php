@@ -27,6 +27,7 @@ class CateringEvent extends Model
         'event_date', 'event_time', 'venue',
         'pricing_mode', 'per_head_rate', 'package_price', 'discount', 'extra_items',
         'guests', 'capacity', 'menu', 'terms', 'total', 'advance_paid', 'status',
+        'business_type',
     ];
 
     protected $casts = [

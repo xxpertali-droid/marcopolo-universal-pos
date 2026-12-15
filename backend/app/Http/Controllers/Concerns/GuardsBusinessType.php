@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Concerns;
 
 use App\Models\Product;
 use App\Models\Setting;
+use Illuminate\Database\Eloquent\Model;
 
 /**
  * Shared guard for business-type ownership of a product reference.
@@ -42,6 +43,24 @@ trait GuardsBusinessType
 
         if (! $this->belongsToActiveBusiness($type)) {
             abort(403, 'This product belongs to another business type.');
+        }
+    }
+
+    /**
+     * Abort with 403 when an Eloquent record (resolved by route-model binding or
+     * otherwise) does not belong to the currently active business type.
+     *
+     * Call this at the top of every single-record route (show/update/destroy/
+     * status/convert/seat/cancel/noShow/refund/advance/...) so an authenticated
+     * user scoped to one vertical can never read, mutate or delete a record that
+     * belongs to another vertical by guessing an ID. The record is treated as
+     * belonging when its business_type is NULL (legacy, safe-migration) — only a
+     * record EXPLICITLY tagged with a different type is rejected.
+     */
+    protected function assertInActiveBusiness(Model $model): void
+    {
+        if (! $this->belongsToActiveBusiness($model->business_type)) {
+            abort(403, 'This record belongs to another business type.');
         }
     }
 }

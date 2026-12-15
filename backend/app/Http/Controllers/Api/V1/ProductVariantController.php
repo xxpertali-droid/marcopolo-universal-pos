@@ -7,6 +7,7 @@ use App\Http\Controllers\Controller;
 use App\Models\Product;
 use App\Models\ProductVariant;
 use Illuminate\Http\Request;
+use Illuminate\Validation\Rule;
 
 class ProductVariantController extends Controller
 {
@@ -33,7 +34,7 @@ class ProductVariantController extends Controller
     {
         $this->assertProductInActiveBusiness($product);
 
-        $data = $request->validate($this->rules());
+        $data = $request->validate($this->rules($product));
 
         $variant = $product->variants()->create($data);
 
@@ -50,7 +51,7 @@ class ProductVariantController extends Controller
     public function update(Request $request, ProductVariant $variant)
     {
         $this->assertProductInActiveBusiness($variant->product);
-        $data = $request->validate($this->rules());
+        $data = $request->validate($this->rules($variant->product, $variant->id));
 
         $oldStock = (int) $variant->stock_quantity;
         $variant->update($data);
@@ -98,12 +99,18 @@ class ProductVariantController extends Controller
         ]);
     }
 
-    private function rules(): array
+    private function rules(Product $product, ?int $exceptId = null): array
     {
         return [
             'name' => 'required|string|max:255',
-            'sku' => 'nullable|string|max:64',
-            'barcode' => 'nullable|string|max:64',
+            'size' => 'nullable|string|max:20',
+            'color' => 'nullable|string|max:40',
+            'sku' => ['nullable', 'string', 'max:64', Rule::unique('product_variants', 'sku')
+                ->where(fn ($q) => $q->where('product_id', $product->id))
+                ->ignore($exceptId)],
+            'barcode' => ['nullable', 'string', 'max:64', Rule::unique('product_variants', 'barcode')
+                ->where(fn ($q) => $q->where('product_id', $product->id))
+                ->ignore($exceptId)],
             'price' => 'nullable|numeric|min:0',
             'purchase_price' => 'nullable|numeric|min:0',
             'stock_quantity' => 'required|integer|min:0',

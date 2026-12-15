@@ -51,14 +51,14 @@ export default function Topbar({ search, setSearch, onMenu }) {
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             placeholder={t('common.search')}
-            className="w-full rounded-xl bg-slate-100/80 ps-9 pe-3 py-2 text-sm outline-none transition focus:bg-white focus:ring-3 focus:ring-navy/12 focus:border-navy/30 border border-transparent focus:border-navy/30"
+            className="w-full rounded-xl bg-slate-100/80 ps-9 pe-3 py-2 text-sm outline-none transition focus:bg-white focus:ring-3 focus:ring-crimson/12 focus:border-crimson/30 border border-transparent focus:border-crimson/30"
           />
         </div>
 
         <div className="flex-1" />
 
         {/* Language switcher — persisted, flips RTL for Urdu */}
-        <div className="hidden sm:flex items-center gap-1.5 rounded-lg ring-1 ring-slate-200 px-2.5 py-1.5">
+        <div className="hidden sm:flex items-center gap-1.5 rounded-xl ring-1 ring-slate-200 bg-white shadow-[0_1px_2px_rgba(16,14,46,0.04)] px-2.5 py-1.5">
           <Icon name="chevronDown" className="h-4 w-4 text-slate-400" />
           <select
             value={locale}
@@ -71,7 +71,7 @@ export default function Topbar({ search, setSearch, onMenu }) {
         </div>
 
         {/* Branch selector — real data. Admins pick a branch context; cashiers see theirs. */}
-        <div className="hidden sm:flex items-center gap-2 rounded-lg ring-1 ring-slate-200 px-3 py-1.5">
+        <div className="hidden sm:flex items-center gap-2 rounded-xl ring-1 ring-slate-200 bg-white shadow-[0_1px_2px_rgba(16,14,46,0.04)] px-3 py-1.5">
           <Icon name="branch" className="h-4 w-4 text-navy" />
           {roleAtLeast(user?.role, 'admin') ? (
             <select

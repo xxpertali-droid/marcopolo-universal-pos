@@ -68,8 +68,8 @@ export default function SalesChart({ data }) {
         >
           <defs>
             <linearGradient id="areaFill" x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0%" stopColor="#10b981" stopOpacity="0.25" />
-              <stop offset="100%" stopColor="#10b981" stopOpacity="0" />
+              <stop offset="0%" stopColor="#ef3e38" stopOpacity="0.22" />
+              <stop offset="100%" stopColor="#ef3e38" stopOpacity="0" />
             </linearGradient>
           </defs>
 
@@ -89,7 +89,7 @@ export default function SalesChart({ data }) {
           <path
             d={line}
             fill="none"
-            stroke="#10b981"
+            stroke="#ef3e38"
             strokeWidth="2.5"
             strokeLinecap="round"
             strokeLinejoin="round"
@@ -101,8 +101,8 @@ export default function SalesChart({ data }) {
               cx={p.x}
               cy={p.y}
               r={hover?.day === p.day ? 5 : 3.5}
-              fill={hover?.day === p.day ? '#059669' : '#fff'}
-              stroke="#10b981"
+              fill={hover?.day === p.day ? '#d92f29' : '#fff'}
+              stroke="#ef3e38"
               strokeWidth="2"
             />
           ))}

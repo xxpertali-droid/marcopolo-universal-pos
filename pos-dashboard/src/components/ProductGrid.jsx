@@ -35,7 +35,7 @@ function CardImage({ p }) {
           alt={p.name || 'Product'}
           loading="lazy"
           onError={() => setError(true)}
-          className="absolute inset-0 h-full w-full object-cover"
+          className="absolute inset-0 h-full w-full object-cover transition-transform duration-300 group-hover:scale-[1.04]"
         />
       ) : (
         <div className="absolute inset-0 flex flex-col items-center justify-center gap-1 bg-gradient-to-br from-slate-50 to-slate-100">
@@ -54,18 +54,23 @@ function CardImage({ p }) {
 export default function ProductGrid({ products, categories, cart, onAdd, category, setCategory, touch = false }) {
   useCurrency()
   return (
-    <section className="bg-white rounded-2xl p-5 shadow-sm ring-1 ring-slate-200/60">
+    <section className="rounded-2xl bg-white p-5 shadow-[0_1px_2px_rgba(16,14,46,0.05),0_12px_32px_-18px_rgba(16,14,46,0.20)] ring-1 ring-slate-200/60">
       <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
-        <h2 className="font-semibold">Menu</h2>
+        <div className="flex items-baseline gap-2">
+          <h2 className="text-lg font-bold tracking-tight text-slate-900">Menu</h2>
+          {products.length > 0 && (
+            <span className="text-xs font-medium text-slate-400">{products.length} items</span>
+          )}
+        </div>
         <div className="flex flex-wrap gap-1.5">
           {categories.map((c) => (
             <button
               key={c}
               onClick={() => setCategory(c)}
-              className={`px-3 py-1.5 rounded-full text-xs font-medium transition ${
+              className={`${touch ? 'min-h-11 px-4 text-sm' : 'px-3.5 py-1.5 text-xs'} rounded-full font-semibold transition ${
                 category === c
-                  ? 'bg-slate-900 text-white'
-                  : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                  ? 'bg-crimson text-white shadow-[0_4px_12px_-4px_rgba(239,62,56,0.5)]'
+                  : 'bg-slate-100 text-slate-600 hover:bg-crimson-50 hover:text-crimson-700'
               }`}
             >
               {c}
@@ -80,24 +85,38 @@ export default function ProductGrid({ products, categories, cart, onAdd, categor
         <div className={`grid gap-3 ${touch ? 'grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 2xl:grid-cols-5' : 'grid-cols-2 sm:grid-cols-3 xl:grid-cols-4'}`}>
           {products.map((p) => {
             const qty = cart[p.id] || 0
+            // A non-inventory service (per-head package/menu/staff, consultation,
+            // setup, ...) is always sellable regardless of its stock value.
+            const isService = p.tracks_stock === false
             // Branch-aware sellable stock. `available_stock` is computed by the
             // backend at the cashier's branch; fall back to the global quantity
             // only for cached/legacy payloads that predate branch stock.
             const avail = Number(p.available_stock ?? p.stock_quantity ?? 0)
-            const out = avail <= 0
-            const low = !out && avail <= p.low_stock_threshold
+            // A product with variants is sold only as a specific variant, so its
+            // tappability is driven by the variants' stock, not the base product
+            // stock (which may be 0 while variants hold stock, or vice versa).
+            const activeVars = (p.variants || []).filter((v) => v.is_active !== false)
+            const hasVars = activeVars.length > 0
+            const anyVarStock = activeVars.some((v) => Number(v.stock_quantity ?? 0) > 0)
+            const out = isService ? false : hasVars ? !anyVarStock : avail <= 0
+            const low = !out && !hasVars && !isService && avail <= p.low_stock_threshold
             return (
               <button
                 key={p.id}
                 onClick={() => onAdd(p.id)}
                 disabled={out}
-                className={`group relative flex flex-col text-left rounded-xl border border-slate-200 hover:border-navy hover:shadow-md transition bg-white disabled:opacity-60 disabled:cursor-not-allowed ${touch ? 'p-3' : 'p-3'}`}
+                className={`group relative flex flex-col text-left rounded-2xl border border-slate-200 bg-white p-3 transition-all duration-200 hover:-translate-y-0.5 hover:border-navy/40 hover:shadow-[0_2px_4px_rgba(16,14,46,0.06),0_20px_44px_-20px_rgba(16,14,46,0.28)] disabled:opacity-60 disabled:cursor-not-allowed disabled:hover:translate-y-0 disabled:hover:shadow-none ${touch ? 'p-3.5' : 'p-3'}`}
               >
                 <CardImage p={p} />
 
                 <div className="flex flex-col flex-1 mt-3 min-w-0">
                   {/* Fixed two-line name so card heights stay uniform. */}
                   <p className={`font-semibold leading-snug line-clamp-2 min-h-[2.75em] ${touch ? 'text-base' : 'text-sm'}`}>{p.name}</p>
+                  {hasVars && (
+                    <span className="inline-block w-fit mt-1 rounded-full bg-navy/10 text-navy-700 px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wide">
+                      {activeVars.length} variant{activeVars.length === 1 ? '' : 's'}
+                    </span>
+                  )}
                   {p.category?.name && (
                     <p className="text-xs text-slate-500 mt-0.5 truncate">{p.category?.name}</p>
                   )}
@@ -116,13 +135,13 @@ export default function ProductGrid({ products, categories, cart, onAdd, categor
 
                   {/* Bottom-aligned price row: price + qty always line up across cards. */}
                   <div className="flex items-center justify-between gap-2 mt-auto pt-2">
-                    <span className={`font-bold truncate ${touch ? 'text-lg' : ''}`}>{fmt(Number(p.selling_price))}</span>
+                    <span className={`font-extrabold tracking-tight truncate ${touch ? 'text-lg' : ''}`}>{fmt(Number(p.selling_price))}</span>
                     {qty > 0 ? (
-                      <span className={`flex items-center justify-center rounded-full bg-navy text-white font-bold shrink-0 ${touch ? 'h-8 w-8 text-base' : 'h-6 w-6 text-xs'}`}>
+                      <span className={`flex items-center justify-center rounded-full bg-crimson text-white font-bold shadow-[0_4px_10px_-3px_rgba(239,62,56,0.6)] shrink-0 ${touch ? 'h-8 w-8 text-base' : 'h-6 w-6 text-xs'}`}>
                         {qty}
                       </span>
                     ) : (
-                      <span className="text-lg leading-none text-slate-300 group-hover:text-navy transition shrink-0">+</span>
+                      <span className="flex h-6 w-6 items-center justify-center rounded-full bg-slate-100 text-base leading-none text-slate-400 group-hover:bg-crimson group-hover:text-white transition shrink-0">+</span>
                     )}
                   </div>
 

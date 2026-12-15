@@ -113,3 +113,34 @@ describe('ProductGrid product images', () => {
     expect(screen.getByText('No image')).toBeInTheDocument()
   })
 })
+
+describe('ProductGrid non-inventory services', () => {
+  const service = {
+    id: 99,
+    name: 'Birthday Package (per head)',
+    emoji: '🎂',
+    category: { name: 'Set Menus' },
+    selling_price: 1500,
+    available_stock: 0,
+    stock_quantity: 0,
+    low_stock_threshold: 5,
+    tracks_stock: false,
+  }
+
+  it('a non-inventory service is tappable despite zero stock', () => {
+    render(
+      <ProductGrid products={[service]} categories={['All']} cart={{}} onAdd={noop} category="All" setCategory={noop} />
+    )
+    const card = screen.getByRole('button', { name: /Birthday Package/ })
+    expect(card).not.toBeDisabled()
+  })
+
+  it('a physical product with zero stock stays disabled (regression)', () => {
+    const out = { ...product, available_stock: 0, stock_quantity: 0, tracks_stock: true }
+    render(
+      <ProductGrid products={[out]} categories={['All']} cart={{}} onAdd={noop} category="All" setCategory={noop} />
+    )
+    const card = screen.getByRole('button', { name: /Latte/ })
+    expect(card).toBeDisabled()
+  })
+})

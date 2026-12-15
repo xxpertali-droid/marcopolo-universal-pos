@@ -11,7 +11,7 @@ class Prescription extends Model
     use HasFactory;
 
     protected $fillable = [
-        'patient_name', 'patient_phone', 'patient_age', 'doctor_name',
+        'patient_name', 'patient_phone', 'patient_age', 'doctor_name', 'doctor_id',
         'note', 'items', 'total', 'user_id', 'pos_order_id', 'status',
     ];
 
@@ -29,5 +29,10 @@ class Prescription extends Model
     public function order(): BelongsTo
     {
         return $this->belongsTo(PosOrder::class, 'pos_order_id');
+    }
+
+    public function doctor(): BelongsTo
+    {
+        return $this->belongsTo(Doctor::class);
     }
 }

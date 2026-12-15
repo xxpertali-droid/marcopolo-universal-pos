@@ -36,6 +36,7 @@ class ProductController extends Controller
     {
         $branchId = $request->user()->branch_id;
         $query = Product::with('category', 'brand', 'unit', 'variants', 'batches', 'serials', 'branchStock')
+            ->withCount('modifierGroups')
             ->when($request->filled('category'), function ($q) use ($request) {
                 $q->whereHas('category', fn ($cq) => $cq->where('slug', $request->string('category')));
             })
@@ -658,6 +659,22 @@ class ProductController extends Controller
         ];
         if (($a['expiry_date'] ?? '') !== '') {
             $data['expiry_date'] = (string) $a['expiry_date'];
+        }
+
+        // Per-vertical isolation: a universal CSV export carries EVERY business-
+        // specific column, so an import into e.g. a restaurant must not pick up
+        // wholesale, medical or weight-pricing fields. Drop any attribute that
+        // is not relevant to the target business type (silently — the column is
+        // simply irrelevant to this vertical). `is_controlled` is medical-only.
+        $type = $activeType ?? Setting::activeBusinessType();
+        $allowed = \App\Support\BusinessType::productAttributesFor($type);
+        if ($type === \App\Support\BusinessType::MEDICAL) {
+            $allowed[] = 'is_controlled';
+        }
+        foreach (StoreProductRequest::BUSINESS_ATTRIBUTE_KEYS as $key) {
+            if (! in_array($key, $allowed, true)) {
+                unset($data[$key]);
+            }
         }
 
         return $data;

@@ -50,15 +50,46 @@ class HotelReservation extends Model
      */
     public function stayAmount(): float
     {
+        return $this->stayBreakdown()['total'];
+    }
+
+    /**
+     * The stay bill broken into its components. The room charge is nights × rate;
+     * extra-bed and extra-person charges (per night) and the room's tax rate are
+     * added so a check-out / folio bills the full stay, not just the base rate.
+     *
+     * @return array{nights:int, room_charge:float, extra_charges:float, tax_amount:float, total:float}
+     */
+    public function stayBreakdown(): array
+    {
         $rate = (float) $this->rate;
         if (! $this->check_in) {
-            return $rate;
+            return ['nights' => 1, 'room_charge' => $rate, 'extra_charges' => 0.0, 'tax_amount' => 0.0, 'total' => $rate];
         }
         $checkIn = \Carbon\Carbon::parse($this->check_in);
         $checkOut = $this->check_out ? \Carbon\Carbon::parse($this->check_out) : now();
         $nights = max(1, (int) $checkIn->diffInDays($checkOut));
 
-        return round($nights * $rate, 2);
+        $room = $this->room;
+        $bedCharge = $room ? (float) $room->extra_bed_charge : 0.0;
+        $personCharge = $room ? (float) $room->extra_person_charge : 0.0;
+        $taxRate = $room ? (float) $room->tax_rate : 0.0;
+
+        $extraBeds = (int) $this->extra_beds;
+        $extraPersons = max(0, (int) $this->guests_count - 1);
+
+        $roomCharge = round($nights * $rate, 2);
+        $extraCharges = round($nights * ($extraBeds * $bedCharge + $extraPersons * $personCharge), 2);
+        $taxable = round($roomCharge + $extraCharges, 2);
+        $tax = round($taxable * $taxRate / 100, 2);
+
+        return [
+            'nights' => $nights,
+            'room_charge' => $roomCharge,
+            'extra_charges' => $extraCharges,
+            'tax_amount' => $tax,
+            'total' => round($taxable + $tax, 2),
+        ];
     }
 
     /**

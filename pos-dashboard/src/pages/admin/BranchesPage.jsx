@@ -159,7 +159,7 @@ export default function BranchesPage() {
                 <tr>
                   <td colSpan={9} className="bg-slate-50/60 px-5 py-3">
                     <div className="max-h-64 overflow-y-auto rounded-lg ring-1 ring-slate-200 bg-white">
-                      <table className="w-full text-sm">
+                      <div className="overflow-x-auto"><table className="w-full text-sm">
                         <thead>
                           <tr className="border-b border-slate-100 bg-slate-50/60">
                             <th className={thCls}>{t('common.product')}</th><th className={thCls}>{t('products.sku')}</th>
@@ -183,7 +183,7 @@ export default function BranchesPage() {
                             </tr>
                           ))}
                         </tbody>
-                      </table>
+                      </table></div>
                       {inventory.length === 0 && <EmptyState label={t('branches.noInventory')} />}
                     </div>
                   </td>

@@ -72,6 +72,31 @@ class GarmentsController extends Controller
         $created = [];
         $totalStock = 0;
 
+        // Reject duplicate size×colour cells and duplicate barcodes so the
+        // matrix never creates two "Red / M" variants or two variants that
+        // scan to the same barcode (ambiguous POS lookup).
+        $seen = [];
+        foreach ($data['cells'] as $cell) {
+            $key = strtolower(trim($cell['size'])).'|'.strtolower(trim($cell['color']));
+            if (isset($seen[$key])) {
+                return response()->json([
+                    'success' => false,
+                    'message' => "Duplicate size/colour cell: {$cell['size']} / {$cell['color']}.",
+                ], 422);
+            }
+            $seen[$key] = true;
+            if (! empty($cell['barcode'])) {
+                $dupeInPayload = collect($data['cells'])->filter(fn ($c) => ($c['barcode'] ?? '') === $cell['barcode'])->count() > 1;
+                $dupeInDb = $product->variants()->where('barcode', $cell['barcode'])->exists();
+                if ($dupeInPayload || $dupeInDb) {
+                    return response()->json([
+                        'success' => false,
+                        'message' => "Barcode \"{$cell['barcode']}\" is already in use for this product.",
+                    ], 422);
+                }
+            }
+        }
+
         DB::transaction(function () use ($data, $product, &$created, &$totalStock) {
             foreach ($data['cells'] as $idx => $cell) {
                 $size = $cell['size'];

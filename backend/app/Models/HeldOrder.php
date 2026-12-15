@@ -10,6 +10,7 @@ class HeldOrder extends Model
     protected $fillable = [
         'user_id', 'customer_id', 'customer_name', 'items', 'subtotal',
         'discount_amount', 'tax', 'total', 'notes', 'status', 'held_at',
+        'business_type',
     ];
 
     protected $casts = [

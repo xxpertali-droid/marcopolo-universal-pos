@@ -23,6 +23,7 @@ export default function ProductsTab() {
   const [q, setQ] = useState('')
   const [categorySlug, setCategorySlug] = useState('')
   const [lowOnly, setLowOnly] = useState(false)
+  const [showInactive, setShowInactive] = useState(false)
   const [page, setPage] = useState(1)
   const [error, setError] = useState('')
 
@@ -40,6 +41,9 @@ export default function ProductsTab() {
       if (q) params.q = q
       if (categorySlug) params.category = categorySlug
       if (lowOnly) params.low = 1
+      // The active catalog is the canonical set; the preserved (deactivated)
+      // historical demo products are hidden unless the admin opts in to see them.
+      if (!showInactive) params.is_active = 1
       if (businessType) params.business_type = businessType
       const r = await api.get('/products', { params })
       // Backend-scoped by business type; also filter client-side as a safety net
@@ -50,7 +54,7 @@ export default function ProductsTab() {
     } catch (e) {
       setError(e.response?.data?.message || t('products.loadError'))
     }
-  }, [q, categorySlug, lowOnly, businessType, t])
+  }, [q, categorySlug, lowOnly, showInactive, businessType, t])
 
   useEffect(() => {
     api.get('/categories', { params: businessType ? { business_type: businessType } : undefined })
@@ -74,7 +78,7 @@ export default function ProductsTab() {
     }
   }
 
-  const resetFilters = () => { setQ(''); setCategorySlug(''); setLowOnly(false); setPage(1) }
+  const resetFilters = () => { setQ(''); setCategorySlug(''); setLowOnly(false); setShowInactive(false); setPage(1) }
 
   const exportCsv = async () => {
     try {
@@ -109,6 +113,10 @@ export default function ProductsTab() {
         <label className="flex items-center gap-2 text-sm text-slate-600">
           <input type="checkbox" checked={lowOnly} onChange={(e) => { setLowOnly(e.target.checked); setPage(1) }} className="h-4 w-4 rounded" />
           {t('products.lowOnly')}
+        </label>
+        <label className="flex items-center gap-2 text-sm text-slate-600">
+          <input type="checkbox" checked={showInactive} onChange={(e) => { setShowInactive(e.target.checked); setPage(1) }} className="h-4 w-4 rounded" />
+          {t('products.showInactive')}
         </label>
         <button onClick={resetFilters} className="text-sm text-slate-500 hover:text-slate-800">{t('common.reset')}</button>
         <button onClick={exportCsv} className="rounded-xl bg-white px-4 py-2.5 text-sm font-semibold text-slate-600 ring-1 ring-slate-200 hover:bg-slate-50">

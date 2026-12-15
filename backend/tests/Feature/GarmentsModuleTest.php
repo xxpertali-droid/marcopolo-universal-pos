@@ -358,18 +358,22 @@ class GarmentsModuleTest extends TestCase
 
     public function test_garments_routes_available_across_business_types(): void
     {
-        Setting::set('business_type', 'retail');
+        $admin = $this->admin();
 
-        $this->actingAs($this->admin(), 'sanctum')
+        $this->actingAs($admin, 'sanctum')
             ->getJson('/api/v1/garments/exchanges')
             ->assertOk();
 
-        $this->actingAs($this->admin(), 'sanctum')
+        // ISOLATED: a non-garments vertical (retail) is rejected (403).
+        Setting::set('business_type', 'retail');
+        $this->actingAs($admin, 'sanctum')
+            ->getJson('/api/v1/garments/exchanges')
+            ->assertStatus(403);
+        $this->actingAs($admin, 'sanctum')
             ->getJson('/api/v1/garments/gift-vouchers')
-            ->assertOk();
-
-        $this->actingAs($this->admin(), 'sanctum')
+            ->assertStatus(403);
+        $this->actingAs($admin, 'sanctum')
             ->getJson('/api/v1/garments/tailoring')
-            ->assertOk();
+            ->assertStatus(403);
     }
 }

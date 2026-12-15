@@ -38,30 +38,41 @@ describe('business type isolation', () => {
 })
 
 describe('business type metadata', () => {
-  it('enables every module for every business (universal platform)', () => {
-    // A representative module from every vertical must be live in every type.
-    for (const t of SUPPORTED_BUSINESS_TYPES) {
-      const mods = modulesForBusinessType(t)
-      expect(mods.tables).toBe(true)         // restaurant
-      expect(mods.recipes).toBe(true)        // restaurant / bakery
-      expect(mods.prescriptions).toBe(true)  // medical
-      expect(mods.rooms).toBe(true)          // hotel
-      expect(mods.events).toBe(true)         // catering
-      expect(mods.batches).toBe(true)        // medical / wholesale
-      expect(mods.serials).toBe(true)        // retail / electronics
-      expect(mods.gift_vouchers).toBe(true)  // garments
-      expect(mods.barcode).toBe(true)        // retail / grocery / etc.
-    }
+  it('isolates modules per vertical (only the active type\'s modules surface)', () => {
+    // Restaurant: restaurant modules only.
+    const restaurant = modulesForBusinessType('restaurant')
+    expect(restaurant.tables).toBe(true)
+    expect(restaurant.kitchen_display).toBe(true)
+    expect(restaurant.recipes).toBe(true)
+    expect(restaurant.prescriptions).toBeUndefined()   // medical module
+    expect(restaurant.rooms).toBeUndefined()           // hotel module
+    expect(restaurant.events).toBeUndefined()          // catering module
+
+    // Medical: medical modules only, never restaurant/retail ones.
+    const medical = modulesForBusinessType('medical')
+    expect(medical.prescriptions).toBe(true)
+    expect(medical.batches).toBe(true)
+    expect(medical.expiry_alerts).toBe(true)
+    expect(medical.tables).toBeUndefined()
+
+    // Hotel: hotel modules only.
+    const hotel = modulesForBusinessType('hotel')
+    expect(hotel.rooms).toBe(true)
+    expect(hotel.folio_billing).toBe(true)
+    expect(hotel.events).toBeUndefined()
   })
 
-  it('supports the wholesale and general verticals with the universal module map', () => {
+  it('isolates modules for the wholesale and general verticals', () => {
     const wholesale = modulesForBusinessType('wholesale')
     expect(wholesale.batches).toBe(true)
     expect(wholesale.wholesale_store).toBe(true)
+    expect(wholesale.rooms).toBeUndefined()  // hotel module
+
+    // General: no vertical-specific modules at all.
     const general = modulesForBusinessType('general')
-    expect(general.tables).toBe(true)
-    expect(general.events).toBe(true)
-    expect(general.rooms).toBe(true)
+    expect(general.tables).toBeUndefined()
+    expect(general.events).toBeUndefined()
+    expect(general.rooms).toBeUndefined()
   })
 
   it('labels known and unknown types', () => {
@@ -72,15 +83,43 @@ describe('business type metadata', () => {
     expect(businessTypeLabel('')).toBe('—')
   })
 
-  it('surfaces the full attribute set for every vertical (universal product form)', () => {
-    const all = [
-      'discount_percent', 'loyalty_points', 'is_weighable', 'weight_value',
-      'perishable', 'expiry_date', 'generic_name', 'dosage_strength',
-      'wholesale_price', 'min_order_qty',
-    ]
-    for (const t of SUPPORTED_BUSINESS_TYPES) {
-      expect(productAttributesForBusinessType(t)).toEqual(expect.arrayContaining(all))
-    }
+  it('surfaces only the relevant product attributes per vertical (isolated product form)', () => {
+    // Grocery: weight + perishable/expiry, never medical or wholesale fields.
+    expect(productAttributesForBusinessType('grocery')).toEqual(
+      expect.arrayContaining(['is_weighable', 'weight_value', 'perishable', 'expiry_date'])
+    )
+    expect(productAttributesForBusinessType('grocery')).not.toContain('generic_name')
+    expect(productAttributesForBusinessType('grocery')).not.toContain('dosage_strength')
+    expect(productAttributesForBusinessType('grocery')).not.toContain('wholesale_price')
+
+    // Medical: expiry/generic/dosage, never weight or wholesale.
+    expect(productAttributesForBusinessType('medical')).toEqual(
+      expect.arrayContaining(['expiry_date', 'generic_name', 'dosage_strength'])
+    )
+    expect(productAttributesForBusinessType('medical')).not.toContain('is_weighable')
+    expect(productAttributesForBusinessType('medical')).not.toContain('min_order_qty')
+
+    // Wholesale: wholesale price + min order, never weight or medical.
+    expect(productAttributesForBusinessType('wholesale')).toEqual(
+      expect.arrayContaining(['wholesale_price', 'min_order_qty'])
+    )
+    expect(productAttributesForBusinessType('wholesale')).not.toContain('generic_name')
+
+    // Hotel: no business-specific product attributes at all.
+    expect(productAttributesForBusinessType('hotel')).toEqual([])
+
+    // Every type gets discount_percent except medical (fixed pricing) and hotel.
+    expect(productAttributesForBusinessType('restaurant')).toContain('discount_percent')
+    expect(productAttributesForBusinessType('retail')).toContain('discount_percent')
+    expect(productAttributesForBusinessType('medical')).not.toContain('discount_percent')
+
+    // Retail + garments surface loyalty points; grocery does not.
+    expect(productAttributesForBusinessType('retail')).toContain('loyalty_points')
+    expect(productAttributesForBusinessType('garments')).toContain('loyalty_points')
+    expect(productAttributesForBusinessType('grocery')).not.toContain('loyalty_points')
+
+    // Unknown type resolves to an empty list (fail closed).
+    expect(productAttributesForBusinessType('nonsense')).toEqual([])
   })
 
   it('labels every business configuration flag', () => {

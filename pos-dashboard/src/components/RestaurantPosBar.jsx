@@ -23,6 +23,14 @@ const ORDER_TYPES = [
   { id: 'delivery', label: 'Delivery' },
 ]
 
+// Stable pure helper (module scope) so no callback identity depends on `floors`.
+const flattenFloors = (floors) => {
+  const all = []
+  Object.values(floors || {}).forEach((sections) =>
+    Object.values(sections || {}).forEach((tables) => all.push(...tables)))
+  return all
+}
+
 export default function RestaurantPosBar({ onContextChange, lastOrderId, autoSendKot, kitchenDisplayEnabled }) {
   const [orderType, setOrderType] = useState('dine_in')
   const [floors, setFloors] = useState({})
@@ -36,34 +44,37 @@ export default function RestaurantPosBar({ onContextChange, lastOrderId, autoSen
   const sinceRef = useRef(new Date().toISOString())
   const firstLoad = useRef(true)
 
-  const flatTables = useCallback(() => {
-    const all = []
-    Object.values(floors).forEach((sections) =>
-      Object.values(sections).forEach((tables) => all.push(...tables)))
-    return all
-  }, [floors])
+  const inFlightRef = useRef(false)
 
   const refresh = useCallback(async () => {
+    if (inFlightRef.current) return
+    inFlightRef.current = true
     try {
       const [layout, notifs] = await Promise.all([
         api.get('/restaurant/layout'),
         kitchenDisplayEnabled ? api.get('/restaurant/ready-notifications', { params: { since: sinceRef.current } }) : Promise.resolve({ data: { data: { items: [] } } }),
       ])
-      setFloors(layout.data.data.floors || {})
+      const fetchedFloors = layout.data.data.floors || {}
+      setFloors(fetchedFloors)
+      setError('')
       const items = notifs.data.data?.items || []
       if (items.length) {
         setReady((prev) => [...prev, ...items.map((i) => i.table_id)].filter((v, idx, a) => a.indexOf(v) === idx))
         sinceRef.current = notifs.data.data?.since || sinceRef.current
       }
-      // Reconcile a selected table that may have been freed or renumbered.
+      // Reconcile a selected table using the freshly fetched table list.
       setSelected((sel) => {
         if (!sel) return sel
-        const t = flatTables().find((x) => x.id === sel.id)
+        const t = flattenFloors(fetchedFloors).find((x) => x.id === sel.id)
         return t ? { ...sel, status: t.status, open_orders: t.open_orders } : sel
       })
-      if (firstLoad.current) { firstLoad.current = false; const f = Object.keys(layout.data.data.floors || {})[0]; setFloor((p) => p || f) }
-    } catch (e) { setError(e.response?.data?.message || 'Could not load tables.') }
-  }, [kitchenDisplayEnabled, flatTables])
+      if (firstLoad.current) { firstLoad.current = false; const f = Object.keys(fetchedFloors)[0]; setFloor((p) => p || f) }
+    } catch (e) {
+      setError(e.response?.data?.message || 'Could not load tables.')
+    } finally {
+      inFlightRef.current = false
+    }
+  }, [kitchenDisplayEnabled])
 
   useEffect(() => {
     refresh()
@@ -97,7 +108,7 @@ export default function RestaurantPosBar({ onContextChange, lastOrderId, autoSen
   }
 
   const readyForTable = (tableId) => ready.includes(tableId)
-  const tables = flatTables()
+  const tables = flattenFloors(floors)
 
   return (
     <div className="rounded-xl border border-slate-200 bg-white p-3 space-y-3">

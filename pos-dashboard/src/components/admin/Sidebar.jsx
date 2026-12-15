@@ -50,8 +50,8 @@ function Group({ group, collapsed, activePath }) {
             )
             const cls = `relative flex items-center gap-3 rounded-lg px-3 py-2 text-sm transition ${
               active
-                ? 'bg-white/10 text-white before:absolute before:inset-y-1.5 before:start-0 before:w-0.5 before:rounded-full before:bg-crimson'
-                : 'text-slate-300 hover:bg-white/5 hover:text-white'
+                ? 'bg-crimson/15 text-white before:absolute before:inset-y-1.5 before:start-0 before:w-1 before:rounded-full before:bg-crimson'
+                : 'text-slate-300 hover:bg-white/10 hover:text-white'
             }`
             const title = collapsed ? label : undefined
             return isLink ? (
@@ -103,7 +103,7 @@ export default function Sidebar({ collapsed, onToggle, mobileOpen, onMobileClose
   const nav = visibleNav(activeModules, superOwner)
 
   const content = (
-    <div className="flex h-full flex-col bg-[linear-gradient(180deg,#1c174a_0%,#262163_46%,#171338_100%)] text-white">
+    <div className="flex h-full flex-col bg-navy text-white">
       <div className={`flex items-center gap-3 px-5 h-16 border-b border-white/10 ${collapsed ? 'justify-center px-0' : ''}`}>
         <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-crimson to-crimson-600 text-lg shadow-[0_4px_12px_-2px_rgba(239,62,56,0.5)] ring-1 ring-white/20">
           ☕

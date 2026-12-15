@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Api\V1;
 
+use App\Http\Controllers\Concerns\GuardsBusinessType;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Api\V1\StoreOrderRequest;
 use App\Models\CashRegister;
@@ -29,6 +30,8 @@ use Illuminate\Validation\ValidationException;
 
 class OrderController extends Controller
 {
+    use GuardsBusinessType;
+
     public const TAX_RATE = 0.0875;
 
     /**
@@ -72,6 +75,8 @@ class OrderController extends Controller
      */
     public function show(PosOrder $order)
     {
+        $this->assertInActiveBusiness($order);
+
         return response()->json([
             'success' => true,
             'message' => 'Order retrieved',
@@ -84,6 +89,8 @@ class OrderController extends Controller
      */
     public function refund(Request $request, PosOrder $order)
     {
+        $this->assertInActiveBusiness($order);
+
         if ($order->status === 'refunded') {
             return response()->json([
                 'success' => false,
@@ -101,6 +108,13 @@ class OrderController extends Controller
                     if ($product) {
                         $product->adjustStock((int) $item->quantity, 'refund', $reason, $request->user()->id, $order->branch_id);
                     }
+                    // Serial-tracked items: the returned unit physically comes
+                    // back to the store, so its serial is re-sellable again.
+                    // Without this a refunded electronics unit stays marked
+                    // `sold` forever (serial-stock drift).
+                    ProductSerial::where('pos_order_item_id', $item->id)
+                        ->where('status', ProductSerial::SOLD)
+                        ->update(['status' => ProductSerial::IN_STOCK, 'pos_order_item_id' => null]);
                 }
 
                 // Restaurant: a sale deducted the RECIPE ingredients (not just the
@@ -152,9 +166,10 @@ class OrderController extends Controller
                 $order->update(['status' => 'refunded']);
             });
         } catch (\Throwable $e) {
+            report($e); // log the real cause server-side; never leak it to the client
             return response()->json([
                 'success' => false,
-                'message' => 'Could not refund this order: '.$e->getMessage(),
+                'message' => 'Could not refund this order.',
             ], 500);
         }
 
@@ -231,6 +246,11 @@ class OrderController extends Controller
                 $orderNumber = $allocateNumber();
                 $lines = collect($request->validated('items'));
                 $branchId = $request->user()->branch_id;
+                // Bakery end-of-day discount rules apply to every line of a sale
+                // when the `discount_rules` module is active (bakery-unique).
+                $applyBakeryDiscount = \App\Support\BusinessType::activeModuleEnabled('discount_rules');
+                // Wholesale minimum-order enforcement (feature-flag gated).
+                $applyMinOrder = \App\Support\BusinessType::activeFlagEnabled('min_order_enabled');
                 // Resolve the customer early so price-level (Retail/Wholesale/
                 // Dealer) billing can pick the right price per line.
                 $customerId = $request->input('customer_id');
@@ -248,7 +268,7 @@ class OrderController extends Controller
                     ->get()
                     ->keyBy('id');
 
-                // In-stock batches per product (FIFO: oldest expiry first), so a
+                // In-stock batches per product (FEFO: oldest expiry first), so a
                 // sale of a batch-tracked product decrements the right lots.
                 // EXPIRED batches are excluded: an expired batch can never be
                 // sold, and a batch-tracked line that cannot be fulfilled from
@@ -262,6 +282,26 @@ class OrderController extends Controller
                     ->orderBy('id')
                     ->get()
                     ->groupBy('product_id');
+
+                // ALL in-stock batches regardless of expiry, used only to decide
+                // whether a product is batch-tracked at all. A product that has
+                // any batch rows is managed strictly by lot (never by aggregate
+                // stock), so an all-expired pool must refuse the sale rather than
+                // silently falling back to aggregate stock (see the deduction
+                // loop — an expired batch is never sold).
+                $batchTrackedProductIds = ProductBatch::whereIn('product_id', $lines->pluck('product_id'))
+                    ->where('quantity', '>', 0)
+                    ->distinct()
+                    ->pluck('product_id');
+
+                // Prescription items for the sale (if any), loaded once so the
+                // per-line prescription-required check below is not N+1. A
+                // prescription-only medicine must be covered by the supplied
+                // prescription to be dispensed.
+                $prescriptionItems = [];
+                if ($request->filled('prescription_id')) {
+                    $prescriptionItems = (array) (\App\Models\Prescription::find($request->input('prescription_id'))?->items ?? []);
+                }
 
                 // Effective unit price for a line is resolved by linePricing()
                 // (variant override, weighable price-per-kg, or per-unit price).
@@ -295,10 +335,43 @@ class OrderController extends Controller
                         }
                     }
                     $available = $product->availableAt($branchId);
-                    if ($available < $this->linePricing($line, $product, $variants, $customer)['quantity']) {
+                    if ($available < $this->linePricing($line, $product, $variants, $customer, $applyBakeryDiscount)['quantity']) {
                         throw ValidationException::withMessages([
                             'items' => "Insufficient stock for \"{$product->name}\" (only {$available} left).",
                         ]);
+                    }
+                    // Product-level expiry (medical / grocery / bakery): a product
+                    // carrying its own expiry date that has passed is never sold.
+                    // This is the aggregate-stock safety net; batch-tracked products
+                    // are also protected per-lot in the deduction loop below.
+                    if ($product->expiry_date && $product->expiry_date->isBefore(now()->startOfDay())) {
+                        throw ValidationException::withMessages([
+                            'items' => "\"{$product->name}\" is expired and cannot be sold.",
+                        ]);
+                    }
+                    // Pharmacy: a prescription-only medicine is never dispensed
+                    // without a supplied prescription that includes it.
+                    if ($product->prescription_required) {
+                        $covered = collect($prescriptionItems)->contains(
+                            fn ($it) => (int) ($it['product_id'] ?? 0) === (int) $product->id
+                        );
+                        if (! $covered) {
+                            throw ValidationException::withMessages([
+                                'items' => "\"{$product->name}\" requires a prescription that includes it.",
+                            ]);
+                        }
+                    }
+                    // Wholesale minimum order quantity: a product configured with
+                    // a min order cannot be sold below it while the feature is on
+                    // (wholesale-only flag). A product-specific rule, not a
+                    // customer rule — a bulk product is never split below its lot.
+                    if ($applyMinOrder && (int) $product->min_order_qty > 0) {
+                        $ordered = (float) ($line['quantity'] ?? 1);
+                        if ($ordered < (float) $product->min_order_qty) {
+                            throw ValidationException::withMessages([
+                                'items' => "\"{$product->name}\" has a minimum order of {$product->min_order_qty} unit(s).",
+                            ]);
+                        }
                     }
                 }
 
@@ -312,7 +385,7 @@ class OrderController extends Controller
                     $product = $products->get($line['product_id']);
                     $resolved = $this->resolveLineModifiers($line, $product);
                     $lineModifiers[$idx] = $resolved;
-                    $subtotal += $this->linePricing($line, $product, $variants, $customer)['line_total']
+                    $subtotal += $this->linePricing($line, $product, $variants, $customer, $applyBakeryDiscount)['line_total']
                         + collect($resolved)->sum('extra_price');
                 }
                 $subtotal = round($subtotal, 2);
@@ -366,7 +439,7 @@ class OrderController extends Controller
                 $promotionId = null;
                 foreach ($lines as $line) {
                     $product = $products->get($line['product_id']);
-                    [$pDisc, $pId] = RetailController::linePromotion($product, $this->linePricing($line, $product, $variants)['line_total']);
+                    [$pDisc, $pId] = RetailController::linePromotion($product, $this->linePricing($line, $product, $variants, $customer, $applyBakeryDiscount)['line_total']);
                     if ($pDisc > 0) {
                         $promotionDiscount += $pDisc;
                         $promotionId ??= $pId;
@@ -478,6 +551,7 @@ class OrderController extends Controller
                     'customer_id' => $customerId,
                     'cash_register_id' => $register?->id,
                     'branch_id' => $request->user()->branch_id,
+                    ...(\Illuminate\Support\Facades\Schema::hasColumn('pos_orders', 'business_type') ? ['business_type' => \App\Models\Setting::activeBusinessType()] : []),
                     'subtotal' => $subtotal,
                     'tax' => $tax,
                     'discount_amount' => $discount,
@@ -540,12 +614,15 @@ class OrderController extends Controller
                     // weighable/loose line the base is kg; for a multi-unit line the
                     // base is the product's BASE unit (quantity × conversion).
                     // line_total always equals unit_price × quantity (base units).
-                    $pricing = $this->linePricing($line, $product, $variants, $customer);
+                    $pricing = $this->linePricing($line, $product, $variants, $customer, $applyBakeryDiscount);
                     $baseQty = $pricing['quantity'];
                     $item = PosOrderItem::create([
                         'pos_order_id' => $order->id,
                         'product_id' => $product->id,
                         'variant_id' => ! empty($line['variant_id']) ? (int) $line['variant_id'] : null,
+                        'variant_name' => ! empty($line['variant_id']) && ($variants->get($line['variant_id']) ?? null)
+                            ? $variants->get($line['variant_id'])->name
+                            : null,
                         'product_name' => $product->name,
                         'unit_price' => $pricing['unit_price'],
                         'quantity' => $baseQty,
@@ -576,17 +653,26 @@ class OrderController extends Controller
                         $variant->stock_quantity = max(0, (int) $variant->stock_quantity - (int) $line['quantity']);
                         $variant->save();
                     }
-                    $product->adjustStock(-$baseQty, 'sale', 'Sale '.$order->order_number, $request->user()->id, $branchId);
+                    // Non-inventory services (per-head packages/menus, staff,
+                    // consultation, ...) never consume stock: skip the decrement
+                    // so a service can be sold in any quantity and never goes
+                    // negative.
+                    if ($product->tracksStock()) {
+                        $product->adjustStock(-$baseQty, 'sale', 'Sale '.$order->order_number, $request->user()->id, $branchId);
+                    }
 
-                    // Batch-tracked products: decrement lots FIFO (oldest expiry first).
-                    // Only NON-EXPIRED batches are in the pool, so if the required
-                    // quantity cannot be met from them the sale is refused — an
-                    // expired batch is never sold (the transaction rolls back,
-                    // including the aggregate stock decrement above).
+                    // Batch-tracked products: decrement lots FEFO (oldest expiry
+                    // first). Only NON-EXPIRED batches are in the pool, so if the
+                    // required quantity cannot be met from them the sale is
+                    // refused — an expired batch is never sold (the transaction
+                    // rolls back, including the aggregate stock decrement above).
+                    // A product with ANY batch rows is managed strictly by lot,
+                    // so even an all-expired pool (empty non-expired subset)
+                    // refuses the sale instead of falling back to aggregate stock.
                     $batchUsed = null;
-                    if (isset($batches[$product->id])) {
+                    if ($batchTrackedProductIds->contains((int) $product->id)) {
                         $remaining = (int) $baseQty;
-                        foreach ($batches[$product->id] as $batch) {
+                        foreach ($batches[$product->id] ?? [] as $batch) {
                             if ($remaining <= 0) {
                                 break;
                             }
@@ -881,11 +967,24 @@ class OrderController extends Controller
      *
      * @return array{unit_price:float,quantity:float,line_total:float,weight_kg:?float,product_unit_id:?int,unit_quantity:?float}
      */
-    private function linePricing(array $line, Product $product, $variants = null, ?Customer $customer = null): array
+    private function linePricing(array $line, Product $product, $variants = null, ?Customer $customer = null, bool $applyBakeryDiscount = false): array
     {
         // The base price is the customer's price level (Retail/Wholesale/Dealer)
         // when one is billed, otherwise the product's selling price.
         $basePrice = $customer ? $customer->priceFor($product) : (float) $product->selling_price;
+
+        // Bakery end-of-day discount rules: apply the in-force same-day rule to
+        // the base unit price so a bakery sale bills the discounted end-of-day
+        // price. Gated by the `discount_rules` module (bakery-unique) so no
+        // other vertical is affected; the discount feeds the price-per-kg /
+        // multi-unit / variant price alike. A product-specific rule wins over
+        // the catch-all (see BakeryService::ruleFor).
+        if ($applyBakeryDiscount) {
+            $rule = app(\App\Services\BakeryService::class)->ruleFor($product);
+            if ($rule) {
+                $basePrice = round($basePrice * (1 - (float) $rule->discount_percent / 100), 2);
+            }
+        }
 
         // 1. Loose / weighable sale — weight takes priority.
         if (! empty($line['weight']) && (float) $line['weight'] > 0) {
@@ -945,33 +1044,24 @@ class OrderController extends Controller
     }
 
     /**
-     * A record belongs to the active business when it is untagged (legacy) or
-     * explicitly tagged with the active type. Mirrors GuardsBusinessType.
-     */
-    private function belongsToActiveBusiness(?string $businessType): bool
-    {
-        return $businessType === null || $businessType === Setting::activeBusinessType();
-    }
-
-    /**
      * Post a sale to the double-entry ledger (balanced debits/credits).
+     *
+     * A paid tender settles into CASH or BANK depending on the method's
+     * `is_cash` flag (a mobile-wallet / bank-transfer / easypaisa / jazzcash
+     * sale is BANK, not the till); an unpaid (credit/room/partial) balance
+     * settles into AR.
      */
     private function postSaleToLedger($order, string $method, float $total, float $paidAmount, float $creditAmount, $user): void
     {
         $date = now()->toDateString();
         $desc = 'Sale '.$order->order_number;
+        $paidAccount = $this->tenderAccount($method);
 
-        if ($method === 'cash') {
-            AccountService::post('CASH', 'debit', $total, $date, $desc, $order->order_number, $user->id);
-        } elseif (in_array($method, ['card', 'mobile'], true)) {
-            AccountService::post('BANK', 'debit', $total, $date, $desc, $order->order_number, $user->id);
-        } else {
-            if ($paidAmount > 0) {
-                AccountService::post('CASH', 'debit', $paidAmount, $date, $desc, $order->order_number, $user->id);
-            }
-            if ($creditAmount > 0) {
-                AccountService::post('AR', 'debit', $creditAmount, $date, $desc, $order->order_number, $user->id);
-            }
+        if ($paidAmount > 0) {
+            AccountService::post($paidAccount, 'debit', $paidAmount, $date, $desc, $order->order_number, $user->id);
+        }
+        if ($creditAmount > 0) {
+            AccountService::post('AR', 'debit', $creditAmount, $date, $desc, $order->order_number, $user->id);
         }
 
         AccountService::post('SALES', 'credit', $total, $date, $desc, $order->order_number, $user->id);
@@ -1011,21 +1101,32 @@ class OrderController extends Controller
         $date = now()->toDateString();
         $desc = 'Refund '.$order->order_number;
         $ref = 'REV-'.$order->order_number;
+        $paidAccount = $this->tenderAccount($method);
 
-        if ($method === 'cash') {
-            AccountService::post('CASH', 'credit', $total, $date, $desc, $ref, $user->id);
-        } elseif (in_array($method, ['card', 'mobile'], true)) {
-            AccountService::post('BANK', 'credit', $total, $date, $desc, $ref, $user->id);
-        } else {
-            if ($paidAmount > 0) {
-                AccountService::post('CASH', 'credit', $paidAmount, $date, $desc, $ref, $user->id);
-            }
-            if ($creditAmount > 0) {
-                AccountService::post('AR', 'credit', $creditAmount, $date, $desc, $ref, $user->id);
-            }
+        if ($paidAmount > 0) {
+            AccountService::post($paidAccount, 'credit', $paidAmount, $date, $desc, $ref, $user->id);
+        }
+        if ($creditAmount > 0) {
+            AccountService::post('AR', 'credit', $creditAmount, $date, $desc, $ref, $user->id);
         }
 
         AccountService::post('SALES', 'debit', $total, $date, $desc, $ref, $user->id);
+    }
+
+    /**
+     * The ledger account a paid tender settles into: CASH when the method is
+     * cash (or a PaymentMethod flagged is_cash), otherwise BANK (card, mobile
+     * wallet, easypaisa, jazzcash, bank transfer). Falls back to BANK for an
+     * unknown code so a wallet/transfer sale is never misattributed to the till.
+     */
+    private function tenderAccount(string $method): string
+    {
+        if ($method === 'cash') {
+            return 'CASH';
+        }
+        $pm = \App\Models\PaymentMethod::where('code', $method)->first();
+
+        return ($pm && (bool) $pm->is_cash) ? 'CASH' : 'BANK';
     }
 
     /**

@@ -123,18 +123,20 @@ export default function ProductForm({ open, product, categories, onClose, onSave
         selling_price: Number(form.selling_price || 0),
         stock_quantity: Number(form.stock_quantity || 0),
         low_stock_threshold: Number(form.low_stock_threshold || 0),
-        expiry_date: form.expiry_date || null,
-        // Business-specific attributes (empty values are omitted so legacy
-        // records are never overwritten with blanks).
-        ...(form.wholesale_price !== '' ? { wholesale_price: Number(form.wholesale_price) } : {}),
-        min_order_qty: Number(form.min_order_qty || 0),
-        is_weighable: !!form.is_weighable,
-        ...(form.weight_value !== '' ? { weight_value: Number(form.weight_value) } : {}),
-        perishable: !!form.perishable,
-        ...(form.generic_name ? { generic_name: form.generic_name } : {}),
-        ...(form.dosage_strength ? { dosage_strength: form.dosage_strength } : {}),
-        ...(form.discount_percent !== '' ? { discount_percent: Number(form.discount_percent) } : {}),
-        loyalty_points: Number(form.loyalty_points || 0),
+        // Business-specific attributes: only those relevant to the active
+        // vertical are sent (empty values are omitted so legacy records are
+        // never overwritten with blanks). The backend enforces the same
+        // whitelist, so an irrelevant field can never reach the wrong vertical.
+        ...(attrs.includes('expiry_date') ? { expiry_date: form.expiry_date || null } : {}),
+        ...(attrs.includes('wholesale_price') && form.wholesale_price !== '' ? { wholesale_price: Number(form.wholesale_price) } : {}),
+        ...(attrs.includes('min_order_qty') ? { min_order_qty: Number(form.min_order_qty || 0) } : {}),
+        ...(attrs.includes('is_weighable') ? { is_weighable: !!form.is_weighable } : {}),
+        ...(attrs.includes('weight_value') && form.weight_value !== '' ? { weight_value: Number(form.weight_value) } : {}),
+        ...(attrs.includes('perishable') ? { perishable: !!form.perishable } : {}),
+        ...(attrs.includes('generic_name') && form.generic_name ? { generic_name: form.generic_name } : {}),
+        ...(attrs.includes('dosage_strength') && form.dosage_strength ? { dosage_strength: form.dosage_strength } : {}),
+        ...(attrs.includes('discount_percent') && form.discount_percent !== '' ? { discount_percent: Number(form.discount_percent) } : {}),
+        ...(attrs.includes('loyalty_points') ? { loyalty_points: Number(form.loyalty_points || 0) } : {}),
         // Tag new products with the active business type so the backend can
         // isolate them. Kept out of the update payload only when not editing a
         // business-tagged product (never re-tags silently).

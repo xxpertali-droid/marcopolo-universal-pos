@@ -69,6 +69,8 @@ class PurchaseController extends Controller
             'items.*.quantity' => 'required|integer|min:1',
             'items.*.unit_cost' => 'required|numeric|min:0',
             'paid_amount' => 'nullable|numeric|min:0',
+            'tax' => 'nullable|numeric|min:0',
+            'expenses' => 'nullable|numeric|min:0',
             'reference' => 'nullable|string|max:100',
             'invoice_number' => 'nullable|string|max:100',
             'due_date' => 'nullable|date',
@@ -104,7 +106,9 @@ class PurchaseController extends Controller
                     $subtotal += $line['unit_cost'] * $line['quantity'];
                 }
                 $subtotal = round($subtotal, 2);
-                $total = $subtotal;
+                $tax = round((float) ($data['tax'] ?? 0), 2);
+                $expenses = round((float) ($data['expenses'] ?? 0), 2);
+                $total = round($subtotal + $tax + $expenses, 2);
                 $paid = round((float) ($data['paid_amount'] ?? $total), 2);
                 $credit = round($total - $paid, 2);
 
@@ -119,7 +123,8 @@ class PurchaseController extends Controller
                     'due_date' => $data['due_date'] ?? null,
                     'notes' => $data['notes'] ?? null,
                     'subtotal' => $subtotal,
-                    'tax' => 0,
+                    'tax' => $tax,
+                    'expenses' => $expenses,
                     'total' => $total,
                     'paid_amount' => $paid,
                     'credit_amount' => max(0, $credit),

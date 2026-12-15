@@ -26,7 +26,7 @@ describe('SalesChart', () => {
     expect(cx).toBeGreaterThan(0)
     expect(cx).toBeLessThan(640)
     // The SVG path must not contain NaN coordinates either.
-    const path = container.querySelector('path[stroke="#10b981"]')
+    const path = container.querySelector('path[stroke="#ef3e38"]')
     expect(path.getAttribute('d')).not.toContain('NaN')
   })
 
@@ -38,7 +38,7 @@ describe('SalesChart', () => {
         { day: 'Wed', value: 120 },
       ]} />
     )
-    const path = container.querySelector('path[stroke="#10b981"]')
+    const path = container.querySelector('path[stroke="#ef3e38"]')
     expect(path.getAttribute('d')).not.toContain('NaN')
   })
 })

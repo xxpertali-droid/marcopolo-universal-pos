@@ -21,6 +21,7 @@ class PosOrder extends Model
         'customer_id',
         'cash_register_id',
         'branch_id',
+        'business_type',
         'subtotal',
         'tax',
         'discount_amount',
@@ -168,8 +169,16 @@ class PosOrder extends Model
      */
     public function scopeInActiveBusiness($query)
     {
+        // Scope via the line items' product business_type, which exists on every
+        // DB (products.business_type). The direct pos_orders.business_type column
+        // (added by the migration) is used when present for strict filtering;
+        // falling back to the product path keeps pre-migration DBs working.
+        if (\Illuminate\Support\Facades\Schema::hasColumn('pos_orders', 'business_type')) {
+            return $query->where(\App\Models\Setting::activeBusinessScope());
+        }
+
         return $query->whereHas('items.product', function ($q) {
-            $q->where(\App\Models\Setting::activeBusinessScope());
+            $q->where('business_type', \App\Models\Setting::activeBusinessType());
         });
     }
 

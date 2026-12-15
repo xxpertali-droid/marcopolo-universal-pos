@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Api\V1;
 
 use App\Http\Controllers\Concerns\GuardsBusinessType;
 use App\Http\Controllers\Controller;
+use App\Models\Doctor;
 use App\Models\Prescription;
 use App\Models\Product;
 use Illuminate\Http\Request;
@@ -51,6 +52,7 @@ class PrescriptionController extends Controller
             'patient_name' => 'required|string|max:150',
             'patient_phone' => 'nullable|string|max:40',
             'doctor_name' => 'nullable|string|max:150',
+            'doctor_id' => 'nullable|exists:doctors,id',
             'status' => 'nullable|in:dispensed,partial,awaiting',
             'items' => 'required|array|min:1',
             'items.*.product_id' => 'required|exists:products,id',
@@ -63,7 +65,8 @@ class PrescriptionController extends Controller
         $prescription = Prescription::create([
             'patient_name' => $data['patient_name'],
             'patient_phone' => $data['patient_phone'] ?? null,
-            'doctor_name' => $data['doctor_name'] ?? null,
+            'doctor_name' => $this->resolveDoctorName($data),
+            'doctor_id' => $data['doctor_id'] ?? null,
             'items' => $normalized,
             'total' => $total,
             'user_id' => $request->user()->id,
@@ -83,6 +86,7 @@ class PrescriptionController extends Controller
             'patient_name' => 'required|string|max:150',
             'patient_phone' => 'nullable|string|max:40',
             'doctor_name' => 'nullable|string|max:150',
+            'doctor_id' => 'nullable|exists:doctors,id',
             'status' => 'nullable|in:dispensed,partial,awaiting',
             'items' => 'required|array|min:1',
             'items.*.product_id' => 'required|exists:products,id',
@@ -95,7 +99,8 @@ class PrescriptionController extends Controller
         $prescription->update([
             'patient_name' => $data['patient_name'],
             'patient_phone' => $data['patient_phone'] ?? null,
-            'doctor_name' => $data['doctor_name'] ?? null,
+            'doctor_name' => $this->resolveDoctorName($data),
+            'doctor_id' => $data['doctor_id'] ?? null,
             'items' => $normalized,
             'total' => $total,
             'status' => $data['status'] ?? 'dispensed',
@@ -156,6 +161,7 @@ class PrescriptionController extends Controller
             'patient_name' => $p->patient_name,
             'patient_phone' => $p->patient_phone,
             'doctor_name' => $p->doctor_name,
+            'doctor_id' => $p->doctor_id,
             'items' => $p->items,
             'total' => $p->total,
             'user_id' => $p->user_id,
@@ -163,5 +169,21 @@ class PrescriptionController extends Controller
             'created_at' => $p->created_at,
             'updated_at' => $p->updated_at,
         ];
+    }
+
+    /**
+     * Resolve the free-text doctor name: prefer the linked doctor's name when a
+     * doctor_id is supplied, otherwise keep the supplied name (backward compat).
+     */
+    private function resolveDoctorName(array $data): ?string
+    {
+        if (! empty($data['doctor_id'])) {
+            $doctor = Doctor::find($data['doctor_id']);
+            if ($doctor) {
+                return $doctor->name;
+            }
+        }
+
+        return $data['doctor_name'] ?? null;
     }
 }

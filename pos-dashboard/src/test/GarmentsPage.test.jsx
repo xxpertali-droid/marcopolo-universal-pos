@@ -8,6 +8,10 @@ const { api } = vi.hoisted(() => ({
   api: { get: vi.fn(), post: vi.fn(), put: vi.fn(), patch: vi.fn(), delete: vi.fn() },
 }))
 vi.mock('../api/client.js', () => ({ default: api }))
+// Business-type isolation: provide the active vertical so the pickers scope.
+vi.mock('../context/BusinessContext.jsx', () => ({
+  useBusiness: () => ({ businessType: 'garments' }),
+}))
 
 const wrap = (ui) => render(<LocaleProvider>{ui}</LocaleProvider>)
 

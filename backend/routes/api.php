@@ -18,12 +18,15 @@ use App\Http\Controllers\Api\V1\WastageController;
 use App\Http\Controllers\Api\V1\BakeryReportController;
 use App\Http\Controllers\Api\V1\BakeryController;
 use App\Http\Controllers\Api\V1\PrescriptionController;
+use App\Http\Controllers\Api\V1\DoctorController;
+use App\Http\Controllers\Api\V1\MedicalDashboardController;
 use App\Http\Controllers\Api\V1\HotelRoomController;
 use App\Http\Controllers\Api\V1\HotelReservationController;
 use App\Http\Controllers\Api\V1\HotelFolioController;
 use App\Http\Controllers\Api\V1\HotelHousekeepingController;
 use App\Http\Controllers\Api\V1\HotelReportController;
 use App\Http\Controllers\Api\V1\CateringEventController;
+use App\Http\Controllers\Api\V1\CateringEnquiryController;
 use App\Http\Controllers\Api\V1\GroceryController;
 use App\Http\Controllers\Api\V1\RetailController;
 use App\Http\Controllers\Api\V1\WholesaleController;
@@ -91,7 +94,9 @@ Route::prefix('v1')->group(function () {
     Route::post('/auth/login', [AuthController::class, 'login']);
     Route::post('/auth/register', [AuthController::class, 'register']);
 
-    // Authenticated (cashier + admin)
+    // Auth endpoints: ANY authenticated user — including a self-registered
+    // `customer` — must be able to identify (/auth/me) and log out. These are
+    // deliberately OUTSIDE the role:cashier gate below.
     Route::middleware('auth:sanctum')->group(function () {
         Route::post('/auth/logout', [AuthController::class, 'logout']);
         Route::get('/auth/me', [AuthController::class, 'me']);
@@ -99,6 +104,13 @@ Route::prefix('v1')->group(function () {
         Route::put('/auth/profile', [AuthController::class, 'updateProfile']);
         Route::put('/auth/password', [AuthController::class, 'changePassword']);
         Route::post('/auth/avatar', [AuthController::class, 'uploadAvatar']);
+    });
+
+    // Business routes (cashier + admin). Gated with role:cashier so a self-registered
+    // `customer` token (register always creates role=customer, rank below cashier)
+    // cannot reach POS operations — it would otherwise pass auth:sanctum and be able
+    // to create sales, mutate stock/ledger, and read the full catalog.
+    Route::middleware(['auth:sanctum', 'role:cashier'])->group(function () {
 
         // Catalog & sales (both roles)
         Route::get('/settings', [SettingsController::class, 'index']);
@@ -168,6 +180,7 @@ Route::prefix('v1')->group(function () {
         // Store-wise inventory (cashiers read on-hand / low-stock / valuation)
         Route::get('/inventory', [InventoryController::class, 'index']);
         Route::get('/inventory/low-stock', [InventoryController::class, 'lowStock']);
+        Route::get('/inventory/out-of-stock', [InventoryController::class, 'outOfStock']);
         Route::get('/inventory/valuation', [InventoryController::class, 'valuation']);
 
         // Held orders (cashier holds/resumes at the POS; admin reviews)
@@ -240,6 +253,9 @@ Route::prefix('v1')->group(function () {
         Route::get('/riders', [DeliveryController::class, 'riders'])->middleware('module:delivery')->middleware('flag:delivery_enabled');
         Route::get('/prescriptions', [PrescriptionController::class, 'index'])->middleware('module:prescriptions');
         Route::get('/prescriptions/{prescription}', [PrescriptionController::class, 'show'])->middleware('module:prescriptions');
+        Route::get('/doctors', [DoctorController::class, 'index'])->middleware('module:prescriptions');
+        Route::get('/doctors/{doctor}', [DoctorController::class, 'show'])->middleware('module:prescriptions');
+        Route::get('/medical/dashboard', [MedicalDashboardController::class, 'stats'])->middleware('module:prescriptions');
         Route::get('/hotel-rooms', [HotelRoomController::class, 'index'])->middleware('module:rooms');
         Route::get('/hotel-rooms/{hotelRoom}', [HotelRoomController::class, 'show'])->middleware('module:rooms');
         Route::get('/hotel-reservations', [HotelReservationController::class, 'index'])->middleware('module:reservations');
@@ -253,7 +269,13 @@ Route::prefix('v1')->group(function () {
         // Housekeeping (reads).
         Route::get('/hotel-housekeeping', [HotelHousekeepingController::class, 'index'])->middleware('module:housekeeping');
         Route::get('/catering-events', [CateringEventController::class, 'index'])->middleware('module:events');
+        // Static sub-resource — MUST be registered before the {cateringEvent} route
+        // so route-model binding does not try to resolve "stats" as an event id.
+        Route::get('/catering-events/stats', [CateringEventController::class, 'stats'])->middleware('module:events');
         Route::get('/catering-events/{cateringEvent}', [CateringEventController::class, 'show'])->middleware('module:events');
+        // Catering enquiries (funnel: enquiry → quotation → booking).
+        Route::get('/catering-enquiries', [CateringEnquiryController::class, 'index'])->middleware('module:events');
+        Route::get('/catering-enquiries/{cateringEnquiry}', [CateringEnquiryController::class, 'show'])->middleware('module:events');
         // Grocery Store vertical (only when the `grocery_store` module is enabled).
         Route::get('/grocery/khata/{customer}/statement', [GroceryController::class, 'khataStatement'])->middleware('module:grocery_store');
         Route::get('/grocery/khata/outstanding', [GroceryController::class, 'khataOutstanding'])->middleware('module:grocery_store');
@@ -392,6 +414,9 @@ Route::prefix('v1')->group(function () {
             Route::post('/prescriptions', [PrescriptionController::class, 'store'])->middleware('module:prescriptions');
             Route::put('/prescriptions/{prescription}', [PrescriptionController::class, 'update'])->middleware('module:prescriptions');
             Route::delete('/prescriptions/{prescription}', [PrescriptionController::class, 'destroy'])->middleware('module:prescriptions');
+            Route::post('/doctors', [DoctorController::class, 'store'])->middleware('module:prescriptions');
+            Route::put('/doctors/{doctor}', [DoctorController::class, 'update'])->middleware('module:prescriptions');
+            Route::delete('/doctors/{doctor}', [DoctorController::class, 'destroy'])->middleware('module:prescriptions');
             Route::post('/hotel-rooms', [HotelRoomController::class, 'store'])->middleware('module:rooms');
             Route::put('/hotel-rooms/{hotelRoom}', [HotelRoomController::class, 'update'])->middleware('module:rooms');
             Route::delete('/hotel-rooms/{hotelRoom}', [HotelRoomController::class, 'destroy'])->middleware('module:rooms');
@@ -423,6 +448,13 @@ Route::prefix('v1')->group(function () {
             Route::delete('/catering-events/{cateringEvent}', [CateringEventController::class, 'destroy'])->middleware('module:events');
             Route::post('/catering-events/{cateringEvent}/advance', [CateringEventController::class, 'advance'])->middleware('module:events');
             Route::post('/catering-events/{cateringEvent}/convert', [CateringEventController::class, 'convert'])->middleware('module:events');
+            Route::post('/catering-enquiries', [CateringEnquiryController::class, 'store'])->middleware('module:events');
+            Route::put('/catering-enquiries/{cateringEnquiry}', [CateringEnquiryController::class, 'update'])->middleware('module:events');
+            Route::delete('/catering-enquiries/{cateringEnquiry}', [CateringEnquiryController::class, 'destroy'])->middleware('module:events');
+            Route::post('/catering-enquiries/{cateringEnquiry}/convert', [CateringEnquiryController::class, 'convert'])->middleware('module:events');
+            // Restore uses a raw id so route-model binding (which excludes trashed)
+            // does not 404 on an archived enquiry.
+            Route::post('/catering-enquiries/{id}/restore', [CateringEnquiryController::class, 'restore'])->middleware('module:events');
             // Grocery Store vertical — admin-only mutation.
             Route::post('/grocery/bulk-price-update', [GroceryController::class, 'bulkPriceUpdate'])->middleware('module:grocery_store');
             // Retail Store vertical — admin-only mutations.

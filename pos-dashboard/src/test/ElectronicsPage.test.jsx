@@ -9,6 +9,10 @@ const { api } = vi.hoisted(() => ({
   api: { get: vi.fn(), post: vi.fn(), put: vi.fn(), patch: vi.fn(), delete: vi.fn() },
 }))
 vi.mock('../api/client.js', () => ({ default: api }))
+// Business-type isolation: provide the active vertical so the pickers scope.
+vi.mock('../context/BusinessContext.jsx', () => ({
+  useBusiness: () => ({ businessType: 'electronics' }),
+}))
 
 const wrap = (ui) => render(<LocaleProvider>{ui}</LocaleProvider>)
 
@@ -73,7 +77,8 @@ describe('ElectronicsPage', () => {
     await screen.findByText('IMEI-0001')
     fireEvent.click(screen.getByText('Repairs'))
     expect(await screen.findByText('RJB-260101')).toBeInTheDocument()
-    expect(screen.getByDisplayValue('received')).toBeInTheDocument()
+    // The status renders translated (en: "Received") for the raw "received" value.
+    expect(screen.getByDisplayValue('Received')).toBeInTheDocument()
   })
 
   it('loads the serial-stock report', async () => {
@@ -81,6 +86,6 @@ describe('ElectronicsPage', () => {
     await screen.findByText('IMEI-0001')
     fireEvent.click(screen.getByText('Reports'))
     expect(await screen.findByText('Serial Stock')).toBeInTheDocument()
-    expect(screen.getByText('in_stock')).toBeInTheDocument()
+    expect(screen.getByText('In stock')).toBeInTheDocument()
   })
 })

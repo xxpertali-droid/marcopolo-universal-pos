@@ -452,6 +452,7 @@ class RestaurantService
                 'user_id' => $userId ?? $source->user_id,
                 'customer_id' => $source->customer_id,
                 'branch_id' => $source->branch_id,
+                ...(\Illuminate\Support\Facades\Schema::hasColumn('pos_orders', 'business_type') ? ['business_type' => $source->business_type] : []),
                 'cash_register_id' => $source->cash_register_id,
                 'currency' => $source->currency,
                 'exchange_rate' => $source->exchange_rate,
@@ -633,7 +634,9 @@ class RestaurantService
                 ]);
             }
 
-            $product->adjustStock(-$pricing['quantity'], 'sale', 'Order '.$order->order_number, $userId, $branchId);
+            $product->tracksStock()
+                ? $product->adjustStock(-$pricing['quantity'], 'sale', 'Order '.$order->order_number, $userId, $branchId)
+                : null;
 
             return $item;
         });

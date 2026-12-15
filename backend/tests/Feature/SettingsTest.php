@@ -61,11 +61,16 @@ class SettingsTest extends TestCase
                     'active_modules' => ['tables', 'kitchen_display', 'delivery'],
                 ],
             ])
-            // UNIVERSAL: every module is live for every business type.
+            // ISOLATED: the default vertical (restaurant) activates ONLY its own
+            // modules — tables/kitchen/delivery/deals/KOT — and never hotel rooms,
+            // catering events or medical prescriptions.
             ->assertJsonPath('data.active_modules.tables', true)
-            ->assertJsonPath('data.active_modules.rooms', true)
-            ->assertJsonPath('data.active_modules.events', true)
-            ->assertJsonPath('data.active_modules.prescriptions', true);
+            ->assertJsonPath('data.active_modules.kitchen_display', true)
+            ->assertJsonPath('data.active_modules.delivery', true)
+            ->assertJsonPath('data.active_modules.deals', true)
+            ->assertJsonPath('data.active_modules.rooms', null)
+            ->assertJsonPath('data.active_modules.events', null)
+            ->assertJsonPath('data.active_modules.prescriptions', null);
     }
 
     public function test_super_owner_can_update_business_type_but_admin_cannot(): void
@@ -111,14 +116,84 @@ class SettingsTest extends TestCase
             ->assertStatus(403);
     }
 
+    public function test_admin_can_save_business_settings_and_they_persist(): void
+    {
+        $admin = User::create([
+            'name' => 'Settings Admin',
+            'email' => 'admin-save@example.com',
+            'phone' => '+10000000041',
+            'password' => 'password',
+            'role' => 'admin',
+            'status' => 'active',
+        ]);
+
+        $this->actingAs($admin, 'sanctum')
+            ->putJson('/api/v1/settings', [
+                'business_name' => 'Marcopolo Media',
+                'business_address' => 'Karachi Pakistan',
+                'business_phone' => '03152275905',
+                'business_email' => 'abc@gmail.com',
+                'currency' => 'PKR',
+                'invoice_prefix' => 'INV-',
+                'receipt_width' => '58',
+                'print_receipt' => true,
+                'receipt_footer' => 'Thank you!',
+                'tax_rate_percent' => 1.75,
+                'currency_symbol' => 'Rs',
+                'currency_precision' => 2,
+                'currency_thousands_sep' => ',',
+                'currency_decimal_sep' => '.',
+                'currency_position' => 'before',
+                'exchange_rates_auto_update' => true,
+                'exchange_rates_interval_hours' => 24,
+            ])
+            ->assertOk()
+            ->assertJsonPath('success', true);
+
+        // Persisted to the settings table (task: settings survive a refresh).
+        $this->assertDatabaseHas('settings', ['key' => 'business_name', 'value' => 'Marcopolo Media']);
+        $this->assertDatabaseHas('settings', ['key' => 'invoice_prefix', 'value' => 'INV-']);
+        $this->assertDatabaseHas('settings', ['key' => 'receipt_width', 'value' => '58']);
+        $this->assertDatabaseHas('settings', ['key' => 'print_receipt', 'value' => '1']);
+        $this->assertDatabaseHas('settings', ['key' => 'tax_rate', 'value' => '0.0175']);
+
+        // A re-fetch (page refresh) returns the saved values.
+        $this->actingAs($this->admin(), 'sanctum')
+            ->getJson('/api/v1/settings/all')
+            ->assertOk()
+            ->assertJsonPath('data.business_name', 'Marcopolo Media')
+            ->assertJsonPath('data.business_address', 'Karachi Pakistan')
+            ->assertJsonPath('data.business_phone', '03152275905')
+            ->assertJsonPath('data.business_email', 'abc@gmail.com')
+            ->assertJsonPath('data.invoice_prefix', 'INV-')
+            ->assertJsonPath('data.receipt_width', '58')
+            ->assertJsonPath('data.print_receipt', '1')
+            ->assertJsonPath('data.tax_rate', '0.0175')
+            // The admin settings endpoint exposes the active vertical's module
+            // map + overrides, consistent with GET /settings.
+            ->assertJsonStructure(['data' => ['active_modules', 'module_overrides', 'business_flags', 'business_types']]);
+    }
+
     public function test_each_business_type_resolves_and_has_module_map(): void
     {
         foreach (array_keys(BusinessType::all()) as $type) {
             $this->assertTrue(BusinessType::isValid($type));
-            // UNIVERSAL: every vertical (including `general`) activates every
-            // module, so no business type has an empty module map.
-            $this->assertNotEmpty(BusinessType::modulesFor($type), "{$type} should activate modules");
         }
+
+        // ISOLATED: every vertical activates ONLY its own modules; `general` is
+        // the base POS with no optional modules (its map is intentionally empty).
+        $this->assertNotEmpty(BusinessType::modulesFor('retail'));
+        $this->assertNotEmpty(BusinessType::modulesFor('restaurant'));
+        $this->assertNotEmpty(BusinessType::modulesFor('hotel'));
+        $this->assertSame([], BusinessType::modulesFor('general'));
+
+        // Cross-vertical exclusion: a restaurant never sees hotel rooms or
+        // medical prescriptions; a hotel never sees restaurant tables.
+        $this->assertTrue(BusinessType::moduleEnabled('restaurant', 'tables'));
+        $this->assertFalse(BusinessType::moduleEnabled('restaurant', 'rooms'));
+        $this->assertFalse(BusinessType::moduleEnabled('restaurant', 'prescriptions'));
+        $this->assertTrue(BusinessType::moduleEnabled('hotel', 'rooms'));
+        $this->assertFalse(BusinessType::moduleEnabled('hotel', 'tables'));
 
         $this->assertFalse(BusinessType::isValid('nonsense'));
         $this->assertSame(BusinessType::DEFAULT, BusinessType::resolve(null));

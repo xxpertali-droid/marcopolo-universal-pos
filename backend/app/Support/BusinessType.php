@@ -9,12 +9,12 @@ namespace App\Support;
  * is the single source of truth for which verticals exist, how each is labelled
  * (for the UI), and which optional modules each vertical activates.
  *
- * The platform is UNIVERSAL: every module and every configuration flag is
- * enabled for every business type, so any feature can be reached regardless of
- * the selected vertical. The per-vertical maps are retained (in
- * verticalModules() / verticalFlags()) as the reference source from which the
- * universal set is derived; adding a module or flag to any vertical
- * automatically makes it live platform-wide.
+ * The platform is ISOLATED: each vertical activates ONLY its own module and
+ * configuration-flag map (see modules() / flags()), so e.g. a Grocery store
+ * never sees restaurant tables, hotel rooms or prescriptions. moduleEnabled() /
+ * activeModuleEnabled() / activeFlagEnabled() are the single fail-closed checks
+ * that decide availability; an admin may enable an extra module for the active
+ * vertical via a stored override (moduleOverrides()).
  *
  * Adding a new vertical = add a constant here, a label, and (optionally) its
  * module map; the settings API, the Settings page selector and any feature
@@ -39,6 +39,17 @@ class BusinessType
      * Keeps the historical café/restaurant behaviour as the safe default.
      */
     public const DEFAULT = self::RESTAURANT;
+
+    /**
+     * Every business-specific product attribute the platform knows (beyond the
+     * base fields). Each vertical surfaces a subset via productAttributes();
+     * this is the full union, used to validate payloads and filter imports.
+     */
+    public const PRODUCT_ATTRIBUTE_KEYS = [
+        'wholesale_price', 'min_order_qty', 'is_weighable', 'weight_value',
+        'perishable', 'expiry_date', 'generic_name', 'dosage_strength',
+        'is_controlled', 'discount_percent', 'loyalty_points',
+    ];
 
     /**
      * Human-readable labels for every module key (mirrored on the frontend in
@@ -122,12 +133,13 @@ class BusinessType
     }
 
     /**
-     * The optional modules each vertical historically activated.
+     * The optional modules each vertical activates.
      *
-     * Kept as the reference source from which the universal module map is
-     * derived (see modules()). Every module any vertical enables becomes
-     * enabled for EVERY vertical, so adding a module here automatically makes
-     * it live platform-wide — this is the single list that decides availability.
+     * This is the reference source of truth for module availability (see
+     * modules()). Every module a vertical lists here is enabled for that
+     * vertical ONLY — modules are isolated, not universal. Adding a module to a
+     * vertical makes it available to that vertical; it is NOT added to any
+     * other vertical.
      *
      * @return array<string, array<string, bool>> type => [module => enabled]
      */
@@ -206,28 +218,38 @@ class BusinessType
     }
 
     /**
-     * Optional modules a vertical activates.
+     * The modules each vertical activates.
      *
-     * UNIVERSAL: every module is enabled for every business type. The base POS
-     * (products, inventory, sales, purchases, customers, suppliers, cash
-     * register, expenses, reports, branches, users) is always on, and every
-     * vertical-specific workflow is also available to every vertical, so a
-     * business can reach any feature regardless of its type. The per-vertical
-     * reference map lives in verticalModules(); this method is the single
-     * place that decides availability platform-wide.
+     * ISOLATED (not universal): a vertical returns ONLY its own module map, so
+     * e.g. a Grocery store never sees restaurant tables, hotel rooms or
+     * prescriptions. `moduleEnabled()` / `activeModuleEnabled()` are the single
+     * checks that decide availability; unknown types and unknown modules fail
+     * closed (false). An admin may enable an extra module via a stored override
+     * (see moduleOverrides()/activeModules()).
      *
      * @return array<string, array<string, bool>> type => [module => enabled]
      */
     public static function modules(): array
     {
-        $all = [];
-        foreach (self::verticalModules() as $map) {
-            foreach (array_keys($map) as $module) {
-                $all[$module] = true;
-            }
+        return self::verticalModules();
+    }
+
+    /**
+     * The admin-stored module overrides for a vertical, keyed by business type:
+     * `{"<type>": {"<module>": bool}}`. Applied on top of the type's own module
+     * map by activeModules() so an admin can explicitly enable (or disable) an
+     * extra module for the active business without touching other verticals.
+     */
+    public static function moduleOverrides(?string $type): array
+    {
+        if ($type === null || ! self::isValid($type)) {
+            return [];
         }
 
-        return array_fill_keys(array_keys(self::all()), $all);
+        $all = json_decode((string) \App\Models\Setting::value('module_overrides', '{}'), true);
+        $all = is_array($all) ? $all : [];
+
+        return is_array($all[$type] ?? null) ? $all[$type] : [];
     }
 
     /**
@@ -243,12 +265,13 @@ class BusinessType
     /**
      * Whether a module is enabled for a given vertical.
      *
-     * This is the single `isModuleEnabled('module_name')`-style check. The
-     * platform is universal: every real module is enabled for every valid
-     * vertical (see modules()). Unknown types and unknown modules resolve to
-     * false (fail closed), so a typo'd module key or an invalid type never
-     * silently enables anything. For the request-scoped check against the
-     * CURRENTLY ACTIVE business type, use activeModuleEnabled().
+     * This is the single `isModuleEnabled('module_name')`-style check. Modules
+     * are ISOLATED: a vertical only enables the modules in its own map (see
+     * modules()), so a Grocery vertical never enables restaurant tables or hotel
+     * rooms. Unknown types and unknown modules resolve to false (fail closed),
+     * so a typo'd module key or an invalid type never silently enables anything.
+     * For the request-scoped check against the CURRENTLY ACTIVE business type,
+     * use activeModuleEnabled().
      */
     public static function moduleEnabled(?string $type, string $module): bool
     {
@@ -268,13 +291,21 @@ class BusinessType
     }
 
     /**
-     * The modules enabled for the business type currently active on the install.
+     * The modules enabled for the business type currently active on the install,
+     * with any admin-stored overrides applied on top of the type's own modules.
      *
      * @return array<string, bool>
      */
     public static function activeModules(): array
     {
-        return self::modulesFor(\App\Models\Setting::activeBusinessType());
+        $type = \App\Models\Setting::activeBusinessType();
+        $modules = self::modulesFor($type);
+
+        foreach (self::moduleOverrides($type) as $module => $enabled) {
+            $modules[$module] = (bool) $enabled;
+        }
+
+        return $modules;
     }
 
     /**
@@ -310,7 +341,7 @@ class BusinessType
             self::RESTAURANT => [['Portion', 'por'], ['Plate', 'plt'], ['Piece', 'pc']],
             self::BAKERY => [['Kg', 'kg'], ['Gram', 'g'], ['Piece', 'pc'], ['Dozen', 'doz'], ['Box', 'box']],
             self::MEDICAL => [['Tablet', 'tab'], ['Strip', 'str'], ['Bottle', 'btl'], ['Box', 'box'], ['Sachet', 'sac']],
-            self::HOTEL => [['Night', 'nt'], ['Person/Night', 'pn']],
+            self::HOTEL => [['Night', 'nt'], ['Person/Night', 'pn'], ['Piece', 'pc']],
             self::CATERING => [['Per Person', 'pax'], ['Plate', 'plt'], ['Tray', 'tray']],
             self::WHOLESALE => [['Carton', 'ctn'], ['Case', 'cs'], ['Piece', 'pc'], ['Kg', 'kg']],
             self::ELECTRONICS => [['Piece', 'pc'], ['Box', 'box'], ['Set', 'set']],
@@ -320,12 +351,76 @@ class BusinessType
     }
 
     /**
-     * The configuration flags each vertical historically exposed (defaults).
+     * The business-specific product attributes each vertical surfaces in the
+     * product form / grid.
      *
-     * Kept as the reference source from which the universal flag map is derived
-     * (see flags()). Every flag any vertical exposes becomes available to EVERY
-     * vertical, so adding a flag here automatically makes it a platform-wide
-     * option — this is the single list that decides which toggles exist.
+     * ISOLATED: each vertical returns only its OWN relevant attributes, so e.g.
+     * a Medical store surfaces expiry/generic/dosage fields while a Hotel never
+     * sees wholesale or weight-pricing fields. The base fields (name, category,
+     * sku, barcode, unit, prices, stock, low-stock threshold, active) are always
+     * on and are NOT listed here. `productAttributes()` / `productAttributesFor()`
+     * are the single accessors; unknown types resolve to an empty list.
+     *
+     * @return array<string, array<int, string>> type => [attribute, …]
+     */
+    private static function verticalProductAttributes(): array
+    {
+        return [
+            self::RETAIL => ['discount_percent', 'loyalty_points', 'wholesale_price'],
+            self::GROCERY => ['discount_percent', 'is_weighable', 'weight_value', 'perishable', 'expiry_date'],
+            self::RESTAURANT => ['discount_percent'],
+            self::BAKERY => ['discount_percent', 'is_weighable', 'weight_value', 'perishable', 'expiry_date'],
+            self::MEDICAL => ['perishable', 'expiry_date', 'generic_name', 'dosage_strength'],
+            self::HOTEL => [],
+            self::CATERING => ['discount_percent'],
+            self::WHOLESALE => ['discount_percent', 'wholesale_price', 'min_order_qty'],
+            self::ELECTRONICS => ['discount_percent'],
+            self::GARMENTS => ['discount_percent', 'loyalty_points'],
+            self::GENERAL => ['discount_percent'],
+        ];
+    }
+
+    /**
+     * The business-specific product attributes each vertical surfaces.
+     *
+     * ISOLATED: each vertical returns only its own attribute set, so the product
+     * form exposes exactly the relevant fields for the active business type.
+     * `productAttributesFor()` is the single per-type accessor; unknown types
+     * resolve to an empty list.
+     *
+     * @return array<string, array<int, string>> type => [attribute, …]
+     */
+    public static function productAttributes(): array
+    {
+        return self::verticalProductAttributes();
+    }
+
+    /**
+     * The product attributes relevant to a given vertical (empty for unknown).
+     *
+     * @return array<int, string>
+     */
+    public static function productAttributesFor(?string $type): array
+    {
+        return self::productAttributes()[$type] ?? [];
+    }
+
+    /**
+     * Whether a product attribute is relevant to a given vertical.
+     */
+    public static function hasProductAttribute(?string $type, string $attribute): bool
+    {
+        return in_array($attribute, self::productAttributesFor($type), true);
+    }
+
+    /**
+     * The configuration flags each vertical exposes (defaults).
+     *
+     * This is the reference source of truth for flag availability (see flags()).
+     * Every flag a vertical lists here is exposed for that vertical ONLY — flags
+     * are isolated, not universal. Adding a flag to a vertical makes it a
+     * setting on that vertical's Settings page; it is NOT added to any other
+     * vertical.
      *
      * @return array<string, array<string, bool>> type => [ flag => enabled ]
      */
@@ -355,26 +450,17 @@ class BusinessType
     /**
      * Business-specific configuration flags a vertical exposes (defaults).
      *
-     * UNIVERSAL: every configuration flag is available to every business type.
-     * Each key maps to a persisted boolean setting the admin can toggle on the
-     * Settings page; the full set of flags is returned for every vertical so an
-     * admin can switch any feature on/off regardless of the business type. The
-     * base POS (catalog, stock, sales, reports) is always on and is not listed.
-     * The per-vertical reference map lives in verticalFlags(); this method is
-     * the single place that decides which toggles exist platform-wide.
+     * ISOLATED: each vertical returns only its own flag map, so an admin on a
+     * Grocery store never sees restaurant service-charge or kitchen-display
+     * toggles. Each key maps to a persisted boolean setting the admin can
+     * toggle on the Settings page; the base POS (catalog, stock, sales, reports)
+     * is always on and is not listed. Unknown flags fail closed (false).
      *
      * @return array<string, array<string, bool>> type => [ flag => enabled ]
      */
     public static function flags(): array
     {
-        $all = [];
-        foreach (self::verticalFlags() as $map) {
-            foreach (array_keys($map) as $flag) {
-                $all[$flag] = true;
-            }
-        }
-
-        return array_fill_keys(array_keys(self::all()), $all);
+        return self::verticalFlags();
     }
 
     /**

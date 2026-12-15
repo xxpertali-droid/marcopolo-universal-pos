@@ -43,10 +43,16 @@
       Migration `...000016`, `Customer::redeemLoyalty` + ledger + refund reversal,
       `redeem_points` at checkout, `GET /customers/{id}/loyalty`, CartPanel redeem
       control. 8 feature tests + 3 frontend tests. **DONE 2026-12-05.**
-- [ ] **Restaurant reservations + split bills** (Phase 13) — table reservations
-      with times, and splitting a bill across customers/payment methods.
-- [ ] **Shift scheduling** (Phase 12) — planned employee shifts (start/end,
-      register, break) alongside the existing check-in/out attendance.
+- [x] **Restaurant reservations + split bills** (Phase 13) — table reservations
+      with times, and splitting a bill across customers/payment methods. Verified
+      2026-12-13 (`RestaurantReservationTest` + split/merge routes).
+- [x] **Shift scheduling** (Phase 12) — planned employee shifts (start/end,
+      register, break) alongside the existing check-in/out attendance. Verified
+      2026-12-13 (`EmployeeShiftTest`).
+- [x] **POS variant picker at checkout** (R3) — a variant product can be sold as
+      a specific variant at the cashier POS (VariantModal + variant-aware cart
+      pricing/stock/held/offline + `variant_name` receipt snapshot). Verified
+      2026-12-13 (`VariantModal.test.jsx`, `ProductVariantTest`, build green).
 
 ## Priority P2 — Reporting / analytics completeness (Phase 19)
 
@@ -60,6 +66,25 @@
 
 ## Priority P3 — Localization, hardware, security polish
 
+- [ ] **Security review findings (2026-12-15, from security-reviewer)** — medium-priority
+      items to fix in a follow-up pass (C1 auth-bypass + H1 refund error-leak were
+      fixed before this commit; these remain tracked):
+      - **M1** Order idempotency lookup (`client_ref`) not business-scoped → cross-type
+        order read (`OrderController::store`, ~line 195). Scope with `inActiveBusiness()`.
+      - **M2** `StoreOrderRequest` accepts cross-business foreign refs (customer/table/
+        waiter/deal/kitchen_station) with only `exists:` → cross-vertical credit/loyalty.
+      - **M3** `MedicalDashboardController` batch-expiry KPIs + today-purchases/prescriptions
+        unscoped → cross-type leak (needs business_type column on those tables).
+      - **M4** `ProductController::import` reads unvalidated uploaded file (no mime/size
+        limit) → DoS/arbitrary content. Validate `mimes:csv` + `max:5120`.
+      - **M5** `/products/export` reachable by cashiers (registered in cashier+admin
+        group, controller intends admin-only) → move to `role:admin` group.
+      - **M6** No upper bound on order `quantity`/`weight` for non-inventory services →
+        absurd totals / loyalty / AR. Cap `items.*.quantity`/`weight` (e.g. `max:1000000`).
+      - **L1** Client-controlled `image` string in `StoreProductRequest` → set only via
+        the upload endpoint. **L2** `prescription_required` not gated by vertical.
+        **L3** `assigned_user_id`/doctor links not business/role-checked.
+        **L4** `/medical/dashboard` exposed to cashiers. **L5** `client_ref` idempotency race.
 - [ ] **Urdu / RTL** — Urdu dictionary + RTL layout for the remaining admin pages
       (only a handful of pages currently use `t()`; the ~30 admin pages still
       render English strings).

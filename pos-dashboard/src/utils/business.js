@@ -30,52 +30,32 @@ export const SUPPORTED_BUSINESS_TYPES = [
   'retail', 'grocery', 'restaurant', 'bakery', 'medical', 'hotel', 'catering', 'wholesale', 'electronics', 'garments', 'general',
 ]
 
-// The full set of vertical modules the platform exposes. Every business type
-// activates EVERY module (the platform is universal), so this single map is
-// shared by all types. Keys mirror the `active_modules` flags the backend
-// reports; `barcode`, `weight_pricing` and `variants` are POS capabilities
-// surfaced to the cashier.
-const ALL_MODULES = {
-  barcode: true,
-  weight_pricing: true,
-  variants: true,
-  serials: true,
-  tables: true,
-  kitchen_display: true,
-  delivery: true,
-  recipes: true,
-  modifiers: true,
-  deals: true,
-  kot: true,
-  cake_orders: true,
-  wastage: true,
-  discount_rules: true,
-  batch_production: true,
-  batches: true,
-  prescriptions: true,
-  expiry_alerts: true,
-  rooms: true,
-  reservations: true,
-  folio_billing: true,
-  housekeeping: true,
-  events: true,
-  advance_orders: true,
-  bulk_menus: true,
-  grocery_store: true,
-  retail_store: true,
-  wholesale_store: true,
-  electronics_store: true,
-  variant_matrix: true,
-  season_collections: true,
-  exchange_policy: true,
-  tailoring: true,
-  gift_vouchers: true,
+// Canonical modules per business type. ISOLATED: each vertical activates ONLY
+// its own modules (mirrors backend BusinessType::verticalModules()), so a
+// Grocery store never sees restaurant tables, hotel rooms or prescriptions,
+// and a restaurant never sees pharmacy batches. The `module_overrides` setting
+// lets an admin explicitly enable an extra module for the active type.
+export const BUSINESS_MODULES = {
+  retail: { barcode: true, weight_pricing: false, variants: true, serials: true, retail_store: true },
+  grocery: { barcode: true, weight_pricing: true, variants: false, serials: false, grocery_store: true },
+  restaurant: { tables: true, kitchen_display: true, delivery: true, recipes: true, modifiers: true, deals: true, kot: true },
+  bakery: { recipes: true, batch_production: true, weight_pricing: true, cake_orders: true, wastage: true, discount_rules: true },
+  medical: { batches: true, serials: true, prescriptions: true, expiry_alerts: true },
+  hotel: { rooms: true, reservations: true, folio_billing: true, housekeeping: true },
+  catering: { events: true, advance_orders: true, bulk_menus: true },
+  wholesale: { batches: true, wholesale_store: true },
+  electronics: { barcode: true, serials: true, variants: true, electronics_store: true },
+  garments: { barcode: true, variants: true, variant_matrix: true, season_collections: true, exchange_policy: true, tailoring: true, gift_vouchers: true },
+  general: {},
 }
 
-// Canonical modules per business type. UNIVERSAL: every type activates every
-// module, so a business can reach any feature regardless of its vertical.
-export const BUSINESS_MODULES = Object.fromEntries(
-  SUPPORTED_BUSINESS_TYPES.map((t) => [t, { ...ALL_MODULES }])
+// Every module key the platform exposes (union across verticals), used to build
+// the Settings module-override list and to default unknown types safely.
+export const ALL_MODULES = Object.fromEntries(
+  Object.values(BUSINESS_MODULES)
+    .flatMap((m) => Object.keys(m))
+    .filter((k, i, a) => a.indexOf(k) === i)
+    .map((k) => [k, true])
 )
 
 // Human-readable labels for the module flags (used by the wizard / config page).
@@ -140,19 +120,24 @@ export function modulesForBusinessType(value) {
 }
 
 // Which business-specific product attributes a vertical surfaces in the product
-// form / grid. UNIVERSAL: every business surfaces the full set of attributes so
-// any feature (weight pricing, expiry, serials, wholesale, medical, discounts)
-// is available regardless of the vertical. The base fields (name, category, sku,
+// form / grid. ISOLATED: each vertical surfaces ONLY its own relevant
+// attributes (mirrors backend BusinessType::verticalProductAttributes()), so a
+// Medical store shows expiry/generic/dosage fields while a Hotel never sees
+// wholesale or weight-pricing fields. The base fields (name, category, sku,
 // barcode, unit, prices, stock, low-stock threshold, active) are always on.
-const ALL_PRODUCT_ATTRIBUTES = [
-  'discount_percent', 'loyalty_points', 'is_weighable', 'weight_value',
-  'perishable', 'expiry_date', 'generic_name', 'dosage_strength',
-  'wholesale_price', 'min_order_qty',
-]
-
-export const PRODUCT_ATTRIBUTES = Object.fromEntries(
-  SUPPORTED_BUSINESS_TYPES.map((t) => [t, [...ALL_PRODUCT_ATTRIBUTES]])
-)
+export const PRODUCT_ATTRIBUTES = {
+  retail: ['discount_percent', 'loyalty_points', 'wholesale_price'],
+  grocery: ['discount_percent', 'is_weighable', 'weight_value', 'perishable', 'expiry_date'],
+  restaurant: ['discount_percent'],
+  bakery: ['discount_percent', 'is_weighable', 'weight_value', 'perishable', 'expiry_date'],
+  medical: ['perishable', 'expiry_date', 'generic_name', 'dosage_strength'],
+  hotel: [],
+  catering: ['discount_percent'],
+  wholesale: ['discount_percent', 'wholesale_price', 'min_order_qty'],
+  electronics: ['discount_percent'],
+  garments: ['discount_percent', 'loyalty_points'],
+  general: ['discount_percent'],
+}
 
 // Human labels for each business-specific product attribute.
 export const PRODUCT_ATTRIBUTE_LABELS = {
@@ -168,9 +153,9 @@ export const PRODUCT_ATTRIBUTE_LABELS = {
   min_order_qty: 'Min. order qty',
 }
 
-// The attributes to surface for a given business type. UNIVERSAL: every type
-// returns the full attribute set, so the product form exposes every business-
-// specific field regardless of the vertical.
+// The attributes to surface for a given business type. ISOLATED: each type
+// returns only its own attribute set, so the product form exposes exactly the
+// relevant fields for the active vertical.
 export function productAttributesForBusinessType(value) {
   const key = normalizeBusinessType(value)
   return PRODUCT_ATTRIBUTES[key] || []

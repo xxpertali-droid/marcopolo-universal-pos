@@ -267,4 +267,150 @@ class BusinessTypeIsolationTest extends TestCase
         $this->assertContains('Mine', $names);
         $this->assertNotContains('Foreign', $names);
     }
+
+    /**
+     * Creating a product with an attribute NOT relevant to the active business
+     * type is rejected (per-vertical product-attribute isolation).
+     */
+    public function test_product_creation_rejects_attributes_not_relevant_to_active_business(): void
+    {
+        Sanctum::actingAs($this->admin());
+        $this->setBusiness('restaurant');
+        $cat = $this->category('Resto Cat', 'restaurant');
+
+        // min_order_qty / wholesale_price are wholesale attributes — rejected for a restaurant.
+        $r = $this->postJson('/api/v1/products', [
+            'category_id' => $cat->id, 'name' => 'Bad', 'purchase_price' => 5,
+            'selling_price' => 9, 'stock_quantity' => 0, 'min_order_qty' => 2,
+        ]);
+        $r->assertStatus(422);
+        $this->assertStringContainsString('min_order_qty', $r->json('message'));
+
+        $r = $this->postJson('/api/v1/products', [
+            'category_id' => $cat->id, 'name' => 'Bad2', 'purchase_price' => 5,
+            'selling_price' => 9, 'stock_quantity' => 0, 'wholesale_price' => 8,
+        ]);
+        $r->assertStatus(422);
+        $this->assertStringContainsString('wholesale_price', $r->json('message'));
+    }
+
+    /**
+     * A product created with attributes relevant to the active business succeeds.
+     */
+    public function test_product_creation_accepts_attributes_relevant_to_active_business(): void
+    {
+        Sanctum::actingAs($this->admin());
+        $this->setBusiness('grocery');
+        $cat = $this->category('Grocery Cat', 'grocery');
+
+        $r = $this->postJson('/api/v1/products', [
+            'category_id' => $cat->id, 'name' => 'Weighable', 'purchase_price' => 5,
+            'selling_price' => 9, 'stock_quantity' => 0,
+            'is_weighable' => true, 'weight_value' => 1.5, 'expiry_date' => '2027-01-01',
+            'perishable' => true,
+        ]);
+        $r->assertStatus(201);
+        $this->assertTrue($r->json('data.is_weighable'));
+        $this->assertSame(1.5, (float) $r->json('data.weight_value'));
+    }
+
+    /**
+     * A bulk import silently drops attributes that are not relevant to the
+     * active business (a universal CSV carries every column; a restaurant import
+     * must not pick up wholesale or medical fields).
+     */
+    public function test_import_drops_attributes_not_relevant_to_active_business(): void
+    {
+        Sanctum::actingAs($this->admin());
+        $this->setBusiness('restaurant');
+        $cat = $this->category('Resto Cat', 'restaurant');
+
+        $r = $this->postJson('/api/v1/products/import', [
+            'rows' => [
+                ['name' => 'Imported', 'sku' => 'IMPORT-SKU-1', 'category' => $cat->name, 'purchase_price' => 5,
+                 'selling_price' => 9, 'stock_quantity' => 1,
+                 'wholesale_price' => 8, 'min_order_qty' => 3, 'generic_name' => 'X'],
+            ],
+        ]);
+        $r->assertStatus(200);
+        $this->assertSame(1, $r->json('data.created'));
+        $p = Product::where('name', 'Imported')->first();
+        $this->assertNull($p->wholesale_price);
+        $this->assertNull($p->generic_name);
+        $this->assertSame(0, (int) $p->min_order_qty);
+    }
+
+    /**
+     * GET /settings exposes the per-type product-attribute map.
+     */
+    public function test_settings_exposes_per_type_product_attributes(): void
+    {
+        Sanctum::actingAs($this->admin());
+        $this->setBusiness('grocery');
+
+        $r = $this->getJson('/api/v1/settings');
+        $r->assertStatus(200);
+        $attrs = $r->json('data.product_attributes');
+        $this->assertIsArray($attrs);
+        $this->assertContains('is_weighable', $attrs['grocery']);
+        $this->assertContains('expiry_date', $attrs['medical']);
+        $this->assertNotContains('wholesale_price', $attrs['restaurant']);
+        $this->assertSame([], $attrs['hotel']);
+    }
+
+    /**
+     * Units are scoped to the active business: only the active type's units plus
+     * untagged (global/legacy) units surface — never another business's units.
+     */
+    public function test_units_are_scoped_to_active_business(): void
+    {
+        Sanctum::actingAs($this->admin());
+        $this->setBusiness('restaurant');
+
+        $global = \App\Models\Unit::create(['name' => 'Piece', 'symbol' => 'pc']);
+        $resto = \App\Models\Unit::create(['name' => 'Portion', 'symbol' => 'por', 'business_type' => 'restaurant']);
+        $grocery = \App\Models\Unit::create(['name' => 'Kg', 'symbol' => 'kg', 'business_type' => 'grocery']);
+
+        $r = $this->getJson('/api/v1/units');
+        $r->assertStatus(200);
+        $names = collect($r->json('data'))->pluck('name')->all();
+        $this->assertContains('Piece', $names, 'global unit missing');
+        $this->assertContains('Portion', $names, 'restaurant unit missing');
+        $this->assertNotContains('Kg', $names, 'grocery unit leaked into restaurant');
+
+        // Switching to grocery flips the scoping.
+        $this->setBusiness('grocery');
+        $r = $this->getJson('/api/v1/units');
+        $names = collect($r->json('data'))->pluck('name')->all();
+        $this->assertContains('Kg', $names);
+        $this->assertNotContains('Portion', $names, 'restaurant unit leaked into grocery');
+    }
+
+    /**
+     * A unit created under a business is tagged with that business type.
+     */
+    public function test_created_unit_is_tagged_with_active_business(): void
+    {
+        Sanctum::actingAs($this->admin());
+        $this->setBusiness('medical');
+
+        $r = $this->postJson('/api/v1/units', ['name' => 'Tablet', 'symbol' => 'tab']);
+        $r->assertStatus(201);
+        $this->assertSame('medical', $r->json('data.business_type'));
+    }
+
+    /**
+     * A unit owned by another business cannot be updated or deleted.
+     */
+    public function test_cannot_update_or_delete_another_business_unit(): void
+    {
+        Sanctum::actingAs($this->admin());
+        $this->setBusiness('restaurant');
+        $grocery = \App\Models\Unit::create(['name' => 'Kg', 'symbol' => 'kg', 'business_type' => 'grocery']);
+
+        $this->putJson("/api/v1/units/{$grocery->id}", ['name' => 'Hacked'])->assertStatus(403);
+        $this->deleteJson("/api/v1/units/{$grocery->id}")->assertStatus(403);
+
+        $this->assertSame('Kg', $grocery->fresh()->name);
+    }
 }

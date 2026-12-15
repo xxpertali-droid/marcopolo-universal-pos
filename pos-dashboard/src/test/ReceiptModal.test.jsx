@@ -2,7 +2,12 @@ import { describe, it, expect, beforeEach } from 'vitest'
 import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { applyCurrencyConfig } from '../utils/currency.js'
+import { LocaleProvider } from '../i18n/LocaleContext.jsx'
 import ReceiptModal from '../components/pos/ReceiptModal.jsx'
+
+// ReceiptModal uses useLocale(); wrap so the hook resolves (a missing provider
+// makes useLocale() return null and crash the render).
+const wrap = (ui) => render(<LocaleProvider>{ui}</LocaleProvider>)
 
 const order = {
   id: 1,
@@ -32,6 +37,11 @@ const baseSettings = {
   receipt_footer: 'Thank you, come again!',
 }
 
+// Restaurant business with the kot module active — the KOT button is gated on
+// the modules the backend actually reports (a catering install that has no
+// `kot`/`kitchen_display` module must never show a KOT button that would 403).
+const restaurantSettings = { ...baseSettings, active_modules: { kot: true, kitchen_display: true } }
+
 const baseProps = {
   open: true,
   order,
@@ -44,11 +54,14 @@ const baseProps = {
 
 beforeEach(() => {
   applyCurrencyConfig({ code: 'PKR', base_currency: 'PKR', exchange_rates: {} })
+  // Reset the locale preference so one test's Urdu selection doesn't leak.
+  localStorage.removeItem('marcopolo:locale')
+  document.documentElement.removeAttribute('dir')
 })
 
 describe('ReceiptModal thermal layouts', () => {
   it('renders at 80mm width by default', () => {
-    render(<ReceiptModal {...baseProps} />)
+    wrap(<ReceiptModal {...baseProps} />)
     const el = document.getElementById('receipt-print')
     expect(el).toBeTruthy()
     expect(el.getAttribute('data-width')).toBe('80')
@@ -56,38 +69,38 @@ describe('ReceiptModal thermal layouts', () => {
   })
 
   it('renders at 58mm width when configured', () => {
-    render(<ReceiptModal {...baseProps} settings={{ ...baseSettings, receipt_width: '58' }} />)
+    wrap(<ReceiptModal {...baseProps} settings={{ ...baseSettings, receipt_width: '58' }} />)
     const el = document.getElementById('receipt-print')
     expect(el.getAttribute('data-width')).toBe('58')
     expect(el.style.width).toBe('219px')
   })
 
   it('shows the business header, address and phone', () => {
-    render(<ReceiptModal {...baseProps} />)
+    wrap(<ReceiptModal {...baseProps} />)
     expect(screen.getByText('Karachi Kitchen')).toBeInTheDocument()
     expect(screen.getByText('12 Main St, Karachi')).toBeInTheDocument()
     expect(screen.getByText(/Tel:/)).toBeInTheDocument()
   })
 
   it('shows tax, discount and total details', () => {
-    render(<ReceiptModal {...baseProps} />)
+    wrap(<ReceiptModal {...baseProps} />)
     expect(screen.getByText('Discount')).toBeInTheDocument()
     expect(screen.getByText('Tax')).toBeInTheDocument()
     expect(screen.getByText('TOTAL')).toBeInTheDocument()
   })
 
   it('renders a barcode of the invoice number', () => {
-    render(<ReceiptModal {...baseProps} />)
+    wrap(<ReceiptModal {...baseProps} />)
     expect(document.querySelector('[aria-label="Barcode POS-1042"]')).toBeTruthy()
   })
 
   it('shows the configured footer message', () => {
-    render(<ReceiptModal {...baseProps} />)
+    wrap(<ReceiptModal {...baseProps} />)
     expect(screen.getByText('Thank you, come again!')).toBeInTheDocument()
   })
 
   it('confines a long slip to a viewport-bounded, vertically scrollable card', () => {
-    render(<ReceiptModal {...baseProps} />)
+    wrap(<ReceiptModal {...baseProps} />)
     // The modal card must not exceed the viewport height (max-h-[calc(100vh-2rem)]),
     // and the receipt wrapper must scroll vertically so the whole slip is
     // reachable on screen and the Print button stays visible.
@@ -100,26 +113,36 @@ describe('ReceiptModal thermal layouts', () => {
     expect(scroll.className).toMatch(/overflow-y-auto/)
     expect(scroll.className).toMatch(/min-h-0/)
   })
+
+  it('renders Urdu labels and RTL direction when the locale is ur', () => {
+    localStorage.setItem('marcopolo:locale', 'ur')
+    wrap(<ReceiptModal {...baseProps} />)
+    // Receipt labels translate to Urdu and the document flips to RTL.
+    expect(screen.getByText('انوائس')).toBeInTheDocument()
+    expect(screen.getByText('کل')).toBeInTheDocument()
+    expect(screen.getByText('رسید پرنٹ کریں')).toBeInTheDocument()
+    expect(document.documentElement.getAttribute('dir')).toBe('rtl')
+  })
 })
 
 describe('ReceiptModal KOT printing', () => {
-  it('offers a KOT button for restaurant businesses', () => {
-    render(<ReceiptModal {...baseProps} businessType="restaurant" />)
+  it('offers a KOT button when the kot module is active (restaurant)', () => {
+    wrap(<ReceiptModal {...baseProps} businessType="restaurant" settings={restaurantSettings} />)
     expect(screen.getByText('Print KOT')).toBeInTheDocument()
   })
 
-  it('offers a KOT button for catering businesses', () => {
-    render(<ReceiptModal {...baseProps} businessType="catering" />)
-    expect(screen.getByText('Print KOT')).toBeInTheDocument()
+  it('does not offer a KOT button for a vertical with no kot module (catering)', () => {
+    wrap(<ReceiptModal {...baseProps} businessType="catering" settings={baseSettings} />)
+    expect(screen.queryByText('Print KOT')).not.toBeInTheDocument()
   })
 
   it('does not offer a KOT button for retail', () => {
-    render(<ReceiptModal {...baseProps} businessType="retail" />)
+    wrap(<ReceiptModal {...baseProps} businessType="retail" />)
     expect(screen.queryByText('Print KOT')).not.toBeInTheDocument()
   })
 
   it('opens the KOT with items and no prices', async () => {
-    render(<ReceiptModal {...baseProps} businessType="restaurant" />)
+    wrap(<ReceiptModal {...baseProps} businessType="restaurant" settings={restaurantSettings} />)
     await userEvent.click(screen.getByText('Print KOT'))
     // KOT header + items are present; no money total is shown in the ticket.
     expect(screen.getByText('KITCHEN ORDER TICKET')).toBeInTheDocument()
@@ -130,7 +153,7 @@ describe('ReceiptModal KOT printing', () => {
   })
 
   it('closes the KOT modal', async () => {
-    render(<ReceiptModal {...baseProps} businessType="restaurant" />)
+    wrap(<ReceiptModal {...baseProps} businessType="restaurant" settings={restaurantSettings} />)
     await userEvent.click(screen.getByText('Print KOT'))
     expect(screen.getByText('KITCHEN ORDER TICKET')).toBeInTheDocument()
     await userEvent.click(screen.getAllByText('Close')[1])

@@ -26,7 +26,7 @@ class StoreOrderRequest extends FormRequest
             'items.*.modifiers' => 'nullable|array',
             'items.*.modifiers.*.option_id' => 'required|integer|exists:modifier_options,id',
             'items.*.modifiers.*.quantity' => 'nullable|numeric|gt:0',
-            'payment_method' => 'nullable|in:card,cash,mobile,credit,partial,bank_transfer,easypaisa,jazzcash,room',
+            'payment_method' => 'nullable|in:card,cash,mobile,mobile_wallet,credit,partial,bank_transfer,easypaisa,jazzcash,room',
             'customer_id' => 'nullable|integer|exists:customers,id',
             'paid_amount' => 'nullable|numeric|min:0',
             // Pharmacy: prescription dispensed by this sale + the patient/prescriber

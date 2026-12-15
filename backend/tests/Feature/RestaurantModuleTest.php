@@ -336,6 +336,91 @@ class RestaurantModuleTest extends TestCase
             ->assertStatus(422);
     }
 
+    /**
+     * A required "Size"-style group is the reported failure: a held order of
+     * such a product must carry the selected option (and its extra price) so a
+     * resumed cart checks out cleanly, and must reject an unselected required
+     * group just like the order path does.
+     */
+    public function test_held_order_with_required_modifier_persists_selection_and_price(): void
+    {
+        $group = ModifierGroup::create([
+            'name' => 'Size', 'is_required' => true, 'is_multiple' => false,
+            'min_selections' => 1, 'max_selections' => 1, 'is_active' => true,
+            'business_type' => 'restaurant',
+        ]);
+        $option = $group->options()->create(['name' => 'Large', 'extra_price' => 100, 'is_active' => true]);
+        $product = $this->product(['name' => 'Chicken Tikka', 'selling_price' => 800]);
+
+        $this->actingAs($this->admin(), 'sanctum')
+            ->postJson("/api/v1/products/{$product->id}/modifiers", ['group_ids' => [$group->id]])
+            ->assertOk();
+
+        $res = $this->actingAs($this->cashier(), 'sanctum')
+            ->postJson('/api/v1/held-orders', [
+                'items' => [
+                    ['product_id' => $product->id, 'quantity' => 2, 'modifiers' => [['option_id' => $option->id]]],
+                ],
+            ])
+            ->assertStatus(201);
+
+        // 800 × 2 base + 100 extra (added once per line, matching the order
+        // path) = 1700 subtotal; the snapshot is persisted.
+        $this->assertEquals('1700.00', $res->json('data.subtotal'));
+        $this->assertSame('Large', $res->json('data.items.0.modifiers.0.option_name'));
+        $this->assertDatabaseHas('held_orders', ['subtotal' => '1700.00']);
+    }
+
+    public function test_held_order_rejects_missing_required_modifier(): void
+    {
+        $group = $this->makeModifierGroup();
+        $product = $this->product(['name' => 'Pizza', 'selling_price' => 200]);
+        $this->actingAs($this->admin(), 'sanctum')
+            ->postJson("/api/v1/products/{$product->id}/modifiers", ['group_ids' => [$group->id]])
+            ->assertOk();
+
+        $this->actingAs($this->cashier(), 'sanctum')
+            ->postJson('/api/v1/held-orders', [
+                'items' => [['product_id' => $product->id, 'quantity' => 1]],
+            ])
+            ->assertStatus(422);
+    }
+
+    /**
+     * Multiple cart lines with different option selections: each line keeps its
+     * own snapshot and the extra prices are summed into the order subtotal.
+     */
+    public function test_order_with_multiple_lines_each_with_distinct_modifiers(): void
+    {
+        $group = $this->makeModifierGroup(); // required "Cheese" group
+        $optA = $group->options()->first();  // Extra Cheese +50
+        $optB = $group->options()->create(['name' => 'Double Cheese', 'extra_price' => 90, 'is_active' => true]);
+
+        $pizza = $this->product(['name' => 'Pizza A', 'selling_price' => 200]);
+        $burger = $this->product(['name' => 'Burger B', 'selling_price' => 300]);
+        $this->actingAs($this->admin(), 'sanctum')
+            ->postJson("/api/v1/products/{$pizza->id}/modifiers", ['group_ids' => [$group->id]])
+            ->assertOk();
+        $this->actingAs($this->admin(), 'sanctum')
+            ->postJson("/api/v1/products/{$burger->id}/modifiers", ['group_ids' => [$group->id]])
+            ->assertOk();
+
+        $res = $this->actingAs($this->cashier(), 'sanctum')
+            ->postJson('/api/v1/orders', [
+                'items' => [
+                    ['product_id' => $pizza->id, 'quantity' => 1, 'modifiers' => [['option_id' => $optA->id]]],
+                    ['product_id' => $burger->id, 'quantity' => 1, 'modifiers' => [['option_id' => $optB->id]]],
+                ],
+                'payment_method' => 'cash',
+            ])
+            ->assertStatus(201);
+
+        // (200 + 50) + (300 + 90) = 640.
+        $this->assertEquals(640.0, (float) $res->json('data.subtotal'));
+        $this->assertDatabaseHas('pos_order_item_modifiers', ['option_name' => 'Extra Cheese', 'extra_price' => 50]);
+        $this->assertDatabaseHas('pos_order_item_modifiers', ['option_name' => 'Double Cheese', 'extra_price' => 90]);
+    }
+
     // ---- Split / merge / move ----------------------------------------------
 
     public function test_split_bill_moves_lines_to_new_order(): void
@@ -602,10 +687,15 @@ class RestaurantModuleTest extends TestCase
 
     public function test_restaurant_routes_available_for_every_business(): void
     {
-        // UNIVERSAL: tables + table_service_enabled are live for every business,
-        // so a non-restaurant business can reach the restaurant floor too.
+        // ISOLATED: tables + table_service_enabled are live only for the restaurant
+        // vertical — a non-restaurant business (grocery) is rejected (403).
         Setting::set('business_type', 'grocery');
 
+        $this->actingAs($this->cashier(), 'sanctum')
+            ->getJson('/api/v1/restaurant/layout')
+            ->assertStatus(403);
+
+        Setting::set('business_type', 'restaurant');
         $this->actingAs($this->cashier(), 'sanctum')
             ->getJson('/api/v1/restaurant/layout')
             ->assertStatus(200);

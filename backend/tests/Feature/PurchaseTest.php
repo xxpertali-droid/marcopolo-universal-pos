@@ -145,6 +145,48 @@ class PurchaseTest extends TestCase
         $this->assertDatabaseHas('products', ['id' => $product->id, 'stock_quantity' => 5]);
     }
 
+    public function test_purchase_includes_tax_and_expenses_in_total_and_payable(): void
+    {
+        $admin = $this->user('admin');
+        Sanctum::actingAs($admin);
+        $supplier = Supplier::create(['name' => 'Fresh Co.', 'phone' => '+1000111000']);
+        $product = $this->product(stock: 5);
+
+        $r = $this->postJson('/api/v1/purchases', [
+            'supplier_id' => $supplier->id,
+            'items' => [['product_id' => $product->id, 'quantity' => 10, 'unit_cost' => 2.00]],
+            'tax' => 3.00,
+            'expenses' => 5.00,
+            'paid_amount' => 0,
+            'reference' => 'PUR-EXP',
+        ]);
+
+        // total = subtotal(20) + tax(3) + expenses(5) = 28; unpaid ⇒ payable 28.
+        $r->assertStatus(201)
+            ->assertJsonPath('data.subtotal', '20.00')
+            ->assertJsonPath('data.tax', '3.00')
+            ->assertJsonPath('data.expenses', '5.00')
+            ->assertJsonPath('data.total', '28.00')
+            ->assertJsonPath('data.credit_amount', '28.00');
+        $this->assertDatabaseHas('purchases', ['reference' => 'PUR-EXP', 'tax' => '3.00', 'expenses' => '5.00', 'total' => '28.00']);
+        $this->assertDatabaseHas('suppliers', ['id' => $supplier->id, 'payable' => '28.00']);
+        // Stock still received in full (10 units) regardless of extras.
+        $this->assertDatabaseHas('products', ['id' => $product->id, 'stock_quantity' => 15]);
+    }
+
+    public function test_purchase_rejects_negative_expenses(): void
+    {
+        $admin = $this->user('admin');
+        Sanctum::actingAs($admin);
+        $supplier = Supplier::create(['name' => 'Fresh Co.', 'phone' => '+1000111000']);
+        $product = $this->product();
+        $this->postJson('/api/v1/purchases', [
+            'supplier_id' => $supplier->id,
+            'items' => [['product_id' => $product->id, 'quantity' => 1, 'unit_cost' => 2.00]],
+            'expenses' => -5,
+        ])->assertStatus(422);
+    }
+
     public function test_purchase_requires_supplier_and_line_items(): void
     {
         $admin = $this->user('admin');

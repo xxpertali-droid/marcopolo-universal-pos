@@ -182,9 +182,10 @@ class ElectronicsModuleTest extends TestCase
     public function test_electronics_routes_are_universally_available(): void
     {
         Sanctum::actingAs($this->admin());
-        // UNIVERSAL: the electronics_store module is live for every business type.
+        // ISOLATED: the electronics_store module is live only for the electronics
+        // vertical — a non-electronics business is rejected (403).
         Setting::set('business_type', 'retail');
-        $this->getJson('/api/v1/electronics/warranties')->assertStatus(200);
+        $this->getJson('/api/v1/electronics/warranties')->assertStatus(403);
 
         Setting::set('business_type', 'electronics');
         $this->getJson('/api/v1/electronics/warranties')->assertStatus(200);

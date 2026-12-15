@@ -157,6 +157,58 @@ class HotelModuleTest extends TestCase
         $this->assertDatabaseHas('hotel_reservations', ['id' => $id, 'cnic_number' => '35202-1234567-1']);
     }
 
+    // ---- Check-out: extra bed/person + tax billing --------------------------
+
+    public function test_checkout_bills_extra_beds_persons_and_tax(): void
+    {
+        $room = $this->room([
+            'rate_per_night' => 5000,
+            'extra_bed_charge' => 500,
+            'extra_person_charge' => 300,
+            'tax_rate' => 10,
+        ]);
+        // 2 nights, 1 extra bed, 2 guests (=> 1 extra person).
+        $reservationId = $this->actingAs($this->admin(), 'sanctum')
+            ->postJson('/api/v1/hotel-reservations', [
+                'room_id' => $room->id, 'guest_name' => 'Adeel',
+                'check_in' => now()->toDateString(), 'check_out' => now()->addDays(2)->toDateString(),
+                'rate' => 5000, 'advance_paid' => 0, 'extra_beds' => 1, 'guests_count' => 2,
+            ])->assertStatus(201)->json('data.id');
+
+        $resp = $this->actingAs($this->admin(), 'sanctum')
+            ->patchJson("/api/v1/hotel-reservations/{$reservationId}/check-out")
+            ->assertStatus(200);
+
+        // room 2x5000=10000; extra bed 2x1x500=1000; extra person 2x1x300=600;
+        // taxable 11600; 10% tax = 1160; total = 12760. No longer just 2x5000.
+        $this->assertEquals(12760.0, (float) $resp->json('data.folio.amount'));
+    }
+
+    public function test_folio_summary_itemizes_extras_and_tax(): void
+    {
+        $room = $this->room([
+            'rate_per_night' => 5000,
+            'extra_bed_charge' => 500,
+            'tax_rate' => 10,
+        ]);
+        $reservationId = $this->actingAs($this->admin(), 'sanctum')
+            ->postJson('/api/v1/hotel-reservations', [
+                'room_id' => $room->id, 'guest_name' => 'Adeel',
+                'check_in' => now()->toDateString(), 'check_out' => now()->addDays(2)->toDateString(),
+                'rate' => 5000, 'advance_paid' => 0, 'extra_beds' => 1,
+            ])->assertStatus(201)->json('data.id');
+
+        $summary = $this->actingAs($this->admin(), 'sanctum')
+            ->getJson("/api/v1/hotel-reservations/{$reservationId}/folio")
+            ->assertStatus(200)->json('data');
+
+        // room 10000 + extra bed 1000 = 11000 taxable; 10% = 1100; total 12100.
+        $this->assertEquals(10000.0, (float) $summary['room_charge']);
+        $this->assertEquals(1000.0, (float) $summary['extra_charges']);
+        $this->assertEquals(1100.0, (float) $summary['tax_amount']);
+        $this->assertEquals(12100.0, (float) $summary['grand_total']);
+    }
+
     // ---- Folio: posting + charge-to-room + settle ---------------------------
 
     public function test_folio_posting_charge_to_room_and_settle(): void    {
@@ -327,14 +379,19 @@ class HotelModuleTest extends TestCase
 
     public function test_hotel_routes_available_across_business_types(): void
     {
-        Setting::set('business_type', 'restaurant');
+        $admin = $this->admin();
 
-        $this->actingAs($this->admin(), 'sanctum')
+        $this->actingAs($admin, 'sanctum')
             ->getJson('/api/v1/hotel-housekeeping')
             ->assertOk();
 
-        $this->actingAs($this->admin(), 'sanctum')
+        // ISOLATED: a non-hotel vertical (restaurant) is rejected (403).
+        Setting::set('business_type', 'restaurant');
+        $this->actingAs($admin, 'sanctum')
+            ->getJson('/api/v1/hotel-housekeeping')
+            ->assertStatus(403);
+        $this->actingAs($admin, 'sanctum')
             ->getJson('/api/v1/hotel/reports/occupancy')
-            ->assertOk();
+            ->assertStatus(403);
     }
 }

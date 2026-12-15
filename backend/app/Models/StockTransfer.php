@@ -20,7 +20,9 @@ class StockTransfer extends Model
 
     public function product(): BelongsTo
     {
-        return $this->belongsTo(Product::class);
+        // Keep soft-deleted products visible in transfer history: a product can
+        // be retired (soft-deleted) while historical transfer rows still name it.
+        return $this->belongsTo(Product::class)->withTrashed();
     }
 
     public function fromBranch(): BelongsTo

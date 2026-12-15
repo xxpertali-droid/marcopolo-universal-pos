@@ -92,4 +92,12 @@ class Inventory extends Model
         return $query->whereColumn('quantity', '<=', 'reorder_level')
             ->where('reorder_level', '>', 0);
     }
+
+    /**
+     * On-hand stock is zero (nothing sellable at this store).
+     */
+    public function scopeOutOfStock($query)
+    {
+        return $query->where('quantity', '=', 0);
+    }
 }

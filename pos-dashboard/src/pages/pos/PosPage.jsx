@@ -6,6 +6,8 @@ import { useLocale } from '../../i18n/LocaleContext.jsx'
 import { formatTime } from '../../utils/date.js'
 import ProductGrid from '../../components/ProductGrid.jsx'
 import CartPanel from '../../components/CartPanel.jsx'
+import ModifierModal from '../../components/ModifierModal.jsx'
+import VariantModal from '../../components/VariantModal.jsx'
 import CheckoutModal from '../../components/CheckoutModal.jsx'
 import ReceiptModal from '../../components/pos/ReceiptModal.jsx'
 import RestaurantPosBar from '../../components/RestaurantPosBar.jsx'
@@ -31,12 +33,21 @@ export default function PosPage() {
   const { config: curCfg } = useCurrency()
   const { user, logout } = useAuth()
   const { t } = useLocale()
-  const { businessType, activeModules } = useBusiness()
+  const { businessType, activeModules, settings } = useBusiness()
   const [products, setProducts] = useState([])
   const [categories, setCategories] = useState(['All'])
   const [customers, setCustomers] = useState([])
   const [taxRate, setTaxRate] = useState(DEFAULT_TAX_RATE)
   const [cart, setCart] = useState({})
+  // Selected product options (modifiers) per cart line, keyed by the line key.
+  const [mods, setMods] = useState({})
+  // Selected product variant per cart line, keyed by the product id (the
+  // variant object so the price/name/stock are available to the line).
+  const [variantSel, setVariantSel] = useState({})
+  // Product whose variant is being chosen (variant picker open).
+  const [variantModal, setVariantModal] = useState(null)
+  // Product whose required options are being chosen (modifier picker open).
+  const [modModal, setModModal] = useState(null)
   const [category, setCategory] = useState('All')
   const [search, setSearch] = useState('')
   const [barcode, setBarcode] = useState('')
@@ -132,13 +143,25 @@ export default function PosPage() {
     for (const o of await getQueuedOrders()) {
       try {
         const payload = {
-          items: o.items.map((i) => ({ product_id: i.product_id, quantity: i.quantity })),
-          payment_method: o.payment_method,
+          items: o.items.map((i) => ({
+            product_id: i.product_id,
+            quantity: i.quantity,
+            ...(i.variant_id ? { variant_id: i.variant_id } : {}),
+            ...(i.modifiers?.length ? { modifiers: i.modifiers } : {}),
+          })),
           discount: o.discount,
           client_ref: o.clientRef,
         }
+        // A queued split sale carries its tender lines; replay them verbatim
+        // (the backend derives the dominant method). Single-method offline sales
+        // keep the legacy payment_method + paid_amount shape.
+        if (o.payments && o.payments.length) {
+          payload.payments = o.payments
+        } else {
+          payload.payment_method = o.payment_method
+          if (o.payment_method === 'partial') payload.paid_amount = o.paid_amount
+        }
         if (o.customer_id) payload.customer_id = o.customer_id
-        if (o.payment_method === 'partial') payload.paid_amount = o.paid_amount
         if (o.redeem_points > 0) payload.redeem_points = o.redeem_points
         await api.post('/orders', payload)
         await removeQueuedOrder(o.clientRef)
@@ -151,7 +174,12 @@ export default function PosPage() {
       if (h.sync !== 'pending') continue
       try {
         await api.post('/held-orders', {
-          items: (h.items || []).map((i) => ({ product_id: i.product_id, quantity: i.quantity })),
+          items: (h.items || []).map((i) => ({
+            product_id: i.product_id,
+            quantity: i.quantity,
+            ...(i.variant_id ? { variant_id: i.variant_id } : {}),
+            ...(i.modifiers?.length ? { modifiers: i.modifiers } : {}),
+          })),
           discount: h.discount_amount || 0,
           customer_id: h.customer_id || null,
           customer_name: h.customer_name || null,
@@ -227,12 +255,19 @@ export default function PosPage() {
   const cartItems = useMemo(
     () =>
       Object.entries(cart)
-        .map(([id, qty]) => ({ product: products.find((p) => String(p.id) === String(id)), qty }))
-        .filter((i) => i.product),
-    [cart, products]
+        .map(([id, qty]) => {
+          const product = products.find((p) => String(p.id) === String(id))
+          if (!product) return null
+          return { product, qty, variant: variantSel[id] || null }
+        })
+        .filter(Boolean),
+    [cart, products, variantSel]
   )
 
-  const subtotal = cartItems.reduce((s, i) => s + Number(i.product.selling_price) * i.qty, 0)
+  // A variant line prices at the variant price; a plain line at the product's
+  // selling price. The backend enforces the same (variant price wins) so the
+  // frontend totals agree with the order that is actually created.
+  const subtotal = cartItems.reduce((s, i) => s + Number(i.variant?.price ?? i.product.selling_price) * i.qty, 0)
   // The discount input is entered in the DISPLAY currency (the cashier sees the
   // converted totals) but is applied to the BASE-currency subtotal and persisted
   // in the base currency. Convert display -> base before applying, so the saved
@@ -263,27 +298,71 @@ export default function PosPage() {
     return () => { live = false }
   }, [customerId])
 
+  // Active (sellable) variants for a product, from the products payload.
+  const activeVariants = (p) => (p?.variants || []).filter((v) => v.is_active !== false)
+  const variantStock = (v) => Number(v?.stock_quantity ?? 0)
+
   const add = (id) => {
     const p = products.find((x) => String(x.id) === String(id))
     if (!p) return
+    const variant = variantSel[id]
+    const vars = activeVariants(p)
+    // A product with variants must be sold as a specific variant (no "base"
+    // fallback). First add — or a resumed held line without a variant — opens
+    // the picker so the cashier chooses before checkout. Incrementing an
+    // existing line that already has a variant skips the modal and preserves it.
+    const needsVariant = vars.length > 0 && !variant
+    if (needsVariant) {
+      setVariantModal(p)
+      return
+    }
     // Validate against the branch-aware sellable stock so the frontend agrees
     // with the backend (which enforces availableAt(branch)). Fall back to the
-    // global quantity for cached/legacy payloads.
-    const avail = Number(p.available_stock ?? p.stock_quantity ?? 0)
+    // global quantity for cached/legacy payloads. A variant line validates
+    // against the variant's own stock, which the backend decrements on sale.
+    const avail = variant ? variantStock(variant) : Number(p.available_stock ?? p.stock_quantity ?? 0)
     if (avail <= (cart[id] || 0)) {
       setToast(`No more stock for ${p.name}`)
+      return
+    }
+    // Products with configured options (e.g. a required "Size" group) need a
+    // selection before they reach the cart. If the line isn't already carrying
+    // one — a first add, or a resumed held line without options — open the
+    // picker so the cashier chooses before checkout. Incrementing an existing
+    // line that already has options skips the modal and preserves the choice.
+    const hasOptions = Number(p.modifier_groups_count) > 0
+    const needsChoice = hasOptions && !(mods[id] && mods[id].length)
+    if (needsChoice) {
+      setModModal(p)
       return
     }
     setCart((c) => ({ ...c, [id]: (c[id] || 0) + 1 }))
   }
   const inc = add
-  const dec = (id) => setCart((c) => {
-    const next = { ...c }
-    if ((next[id] ?? 0) <= 1) delete next[id]
-    else next[id] -= 1
-    return next
-  })
-  const remove = (id) => setCart((c) => { const n = { ...c }; delete n[id]; return n })
+  const dec = (id) => {
+    if ((cart[id] ?? 0) <= 1) {
+      setCart((c) => { const n = { ...c }; delete n[id]; return n })
+      setMods((m) => { const n = { ...m }; delete n[id]; return n })
+      setVariantSel((v) => { const n = { ...v }; delete n[id]; return n })
+    } else {
+      setCart((c) => ({ ...c, [id]: (c[id] || 0) - 1 }))
+    }
+  }
+  const remove = (id) => {
+    setCart((c) => { const n = { ...c }; delete n[id]; return n })
+    setMods((m) => { const n = { ...m }; delete n[id]; return n })
+    setVariantSel((v) => { const n = { ...v }; delete n[id]; return n })
+  }
+  // A cart line carries its selected options (modifiers) and variant so the
+  // backend can validate and price them; only lines with a selection include
+  // the corresponding `modifiers` array / `variant_id`.
+  const linePayload = (i) => {
+    const line = { product_id: i.product.id, quantity: i.qty }
+    if (i.variant) line.variant_id = i.variant.id
+    const m = mods[i.product.id]
+    if (m && m.length) line.modifiers = m
+    return line
+  }
 
   const onBarcode = async (e) => {
     e.preventDefault()
@@ -304,8 +383,24 @@ export default function PosPage() {
 
   const applyResume = (held) => {
     const cart = {}
-    for (const it of held.items || []) cart[it.product_id] = it.quantity
+    const nextMods = {}
+    const nextVariants = {}
+    for (const it of held.items || []) {
+      cart[it.product_id] = it.quantity
+      // Restore the selected options so a resumed held order checks out cleanly.
+      if (it.modifiers && it.modifiers.length) nextMods[it.product_id] = it.modifiers
+      // Restore the chosen variant (stored as variant_id on the held line) by
+      // resolving it back to the variant object on the product, so the line
+      // prices and validates as the variant again.
+      if (it.variant_id) {
+        const prod = products.find((x) => String(x.id) === String(it.product_id))
+        const v = (prod?.variants || []).find((vv) => String(vv.id) === String(it.variant_id))
+        if (v) nextVariants[it.product_id] = v
+      }
+    }
     setCart(cart)
+    setMods(nextMods)
+    setVariantSel(nextVariants)
     setCustomerId(held.customer_id ? String(held.customer_id) : '')
     setDiscount(String(held.discount_amount || 0))
     setMobileCartOpen(true)
@@ -314,7 +409,7 @@ export default function PosPage() {
   const hold = async () => {
     if (cartItems.length === 0) return
     const payload = {
-      items: cartItems.map((i) => ({ product_id: i.product.id, quantity: i.qty })),
+      items: cartItems.map(linePayload),
       discount: discountAmount,
       customer_id: customerId || null,
       customer_name: selectedCustomer?.name || null,
@@ -333,7 +428,15 @@ export default function PosPage() {
         ...payload,
         sync: 'pending',
         held_at: new Date().toISOString(),
-        items: cartItems.map((i) => ({ product_id: i.product.id, name: i.product.name, quantity: i.qty, unit_price: i.product.selling_price, line_total: i.product.selling_price * i.qty })),
+        items: cartItems.map((i) => ({
+          product_id: i.product.id,
+          name: i.product.name,
+          quantity: i.qty,
+          unit_price: i.variant?.price ?? i.product.selling_price,
+          line_total: (i.variant?.price ?? i.product.selling_price) * i.qty,
+          ...(i.variant ? { variant_id: i.variant.id, variant_name: i.variant.name } : {}),
+          ...(mods[i.product.id]?.length ? { modifiers: mods[i.product.id] } : {}),
+        })),
         subtotal,
         discount_amount: discountAmount,
         tax,
@@ -343,6 +446,8 @@ export default function PosPage() {
       setToast('Order held offline — syncs when online')
     }
     setCart({})
+    setMods({})
+    setVariantSel({})
     setCustomerId('')
     setDiscount('')
   }
@@ -361,17 +466,25 @@ export default function PosPage() {
     setToast('Order resumed')
   }
 
-  const completeOrder = async (method, paidAmount) => {
+  const completeOrder = async (method, paidAmount, payments) => {
+    // A split tender hands us normalized `payments[]` (method_code + amount +
+    // optional change) instead of a single method; the backend derives the
+    // dominant method and posts each tender to its own ledger account.
+    const isSplit = Array.isArray(payments) && payments.length > 0
     try {
       const payload = {
-        items: cartItems.map((i) => ({ product_id: i.product.id, quantity: i.qty })),
-        payment_method: method,
+        items: cartItems.map(linePayload),
         discount: discountAmount,
         client_ref: uuid(),
       }
       if (customerId) payload.customer_id = customerId
-      if (method === 'partial') payload.paid_amount = paidAmount
       if (redeemPointsNum > 0) payload.redeem_points = redeemPointsNum
+      if (isSplit) {
+        payload.payments = payments
+      } else {
+        payload.payment_method = method
+        if (method === 'partial') payload.paid_amount = paidAmount
+      }
       // Universal: gate the dine-in context by the `tables` module (available
       // in every business), so the kitchen gets a table context and the table
       // is seated / freed correctly whenever the feature is on.
@@ -387,20 +500,40 @@ export default function PosPage() {
       } else {
         // Offline: queue the sale locally and show an immediate receipt.
         const clientRef = payload.client_ref
-        const creditAmount = method === 'credit' ? total : method === 'partial' ? Math.round((total - (paidAmount || 0)) * 100) / 100 : 0
-        const paid = method === 'credit' ? 0 : method === 'partial' ? (paidAmount || 0) : total
+        // Split paid/credit allocation (credit tenders are unpaid at the till).
+        const splitPaid = isSplit
+          ? payments.filter((p) => p.method_code !== 'credit').reduce((s, p) => s + (p.amount - (p.change || 0)), 0)
+          : 0
+        const splitCredit = isSplit
+          ? payments.filter((p) => p.method_code === 'credit').reduce((s, p) => s + (p.amount - (p.change || 0)), 0)
+          : 0
+        const creditAmount = isSplit
+          ? Math.round(splitCredit * 100) / 100
+          : method === 'credit' ? total : method === 'partial' ? Math.round((total - (paidAmount || 0)) * 100) / 100 : 0
+        const paid = isSplit
+          ? Math.round(splitPaid * 100) / 100
+          : method === 'credit' ? 0 : method === 'partial' ? (paidAmount || 0) : total
         const localOrder = {
           client_ref: clientRef,
-          items: cartItems.map((i) => ({ product_id: i.product.id, name: i.product.name, quantity: i.qty, unit_price: i.product.selling_price, line_total: i.product.selling_price * i.qty })),
+          items: cartItems.map((i) => ({
+            product_id: i.product.id,
+            name: i.product.name,
+            quantity: i.qty,
+            unit_price: i.variant?.price ?? i.product.selling_price,
+            line_total: (i.variant?.price ?? i.product.selling_price) * i.qty,
+            ...(i.variant ? { variant_id: i.variant.id, variant_name: i.variant.name } : {}),
+            ...(mods[i.product.id]?.length ? { modifiers: mods[i.product.id] } : {}),
+          })),
           subtotal,
           discount: discountAmount,
           loyalty_discount: loyaltyDiscount,
           redeem_points: redeemPointsNum,
           tax,
           total,
-          payment_method: method,
+          payment_method: method || (isSplit ? 'card' : method),
           paid_amount: paid,
           credit_amount: creditAmount,
+          payments: isSplit ? payments : undefined,
           customer_id: customerId || null,
           customer_name: selectedCustomer?.name || null,
           created_at: new Date().toISOString(),
@@ -418,25 +551,37 @@ export default function PosPage() {
           const avail = Number(p.available_stock ?? p.stock_quantity ?? 0)
           next.available_stock = Math.max(0, avail - line.qty)
           if (p.available_stock != null) next.stock_quantity = Math.max(0, (Number(p.stock_quantity) || 0) - line.qty)
+          // A variant sale also decrements the variant's own stock so the local
+          // catalog can't oversell that variant before the next sync.
+          if (line.variant) {
+            next.variants = (p.variants || []).map((v) =>
+              String(v.id) === String(line.variant.id)
+                ? { ...v, stock_quantity: Math.max(0, Number(v.stock_quantity ?? 0) - line.qty) }
+                : v
+            )
+          }
           return next
         }))
         setLastOrder({
           id: 'offline',
           order_number: `OFF-${clientRef.slice(0, 6).toUpperCase()}`,
           customer: selectedCustomer ? { name: selectedCustomer.name } : null,
-          items: localOrder.items.map((i, idx) => ({ id: idx + 1, product_name: i.name, quantity: i.quantity, line_total: i.line_total })),
+          items: localOrder.items.map((i, idx) => ({ id: idx + 1, product_name: i.variant_name ? `${i.name} · ${i.variant_name}` : i.name, quantity: i.quantity, line_total: i.line_total })),
           subtotal,
           discount_amount: discountAmount,
           tax,
           total,
           paid_amount: paid,
-          payment_method: method,
+          payment_method: localOrder.payment_method,
+          payments: isSplit ? payments : undefined,
           credit_amount: creditAmount,
           created_at: localOrder.created_at,
         })
         setToast('Order saved offline — will sync when online')
       }
       setCart({})
+      setMods({})
+      setVariantSel({})
       setCustomerId('')
       setDiscount('')
       setCheckoutOpen(false)
@@ -453,7 +598,7 @@ export default function PosPage() {
   const chargeOrderToRoom = async (reservation) => {
     try {
       const payload = {
-        items: cartItems.map((i) => ({ product_id: i.product.id, quantity: i.qty })),
+        items: cartItems.map(linePayload),
         payment_method: 'room',
         discount: discountAmount,
         client_ref: uuid(),
@@ -468,6 +613,8 @@ export default function PosPage() {
       setLastOrder({ ...order, customer: { name: reservation.guest_name } })
       setToast(`Charged to ${reservation.guest_name}'s room`)
       setCart({})
+      setMods({})
+      setVariantSel({})
       setCustomerId('')
       setDiscount('')
       setCheckoutOpen(false)
@@ -481,6 +628,10 @@ export default function PosPage() {
 
   const filtered = products.filter(
     (p) =>
+      // Only sellable (active) products reach the cashier. A deactivated product
+      // (e.g. a stale demo item preserved for history) must not appear here —
+      // the order flow refuses to sell it anyway.
+      p.is_active !== false &&
       matchesBusinessType(p, businessType) &&
       (category === 'All' || p.category?.name === category) &&
       p.name.toLowerCase().includes(search.toLowerCase())
@@ -494,6 +645,7 @@ export default function PosPage() {
 
   const cartProps = {
     items: cartItems,
+    mods,
     subtotal,
     discountAmount,
     discount,
@@ -521,13 +673,13 @@ export default function PosPage() {
   }
 
   return (
-    <div className="min-h-screen bg-[#f4f5f7] flex flex-col">
+    <div className="min-h-screen bg-[#f7f8fc] flex flex-col">
       {/* POS header */}
-      <header className="sticky top-0 z-20 bg-navy text-white">
+      <header className="sticky top-0 z-20 bg-navy text-white shadow-[0_4px_20px_-8px_rgba(38,33,99,0.5)]">
         <div className="flex items-center gap-3 px-4 py-3">
-          <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-crimson text-xl">☕</span>
+          <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-gradient-to-br from-crimson to-crimson-600 text-xl shadow-[0_4px_12px_-2px_rgba(239,62,56,0.5)]">☕</span>
           <div className="leading-tight hidden sm:block">
-            <h1 className="text-base font-bold">Brew &amp; Co.</h1>
+            <h1 className="text-base font-extrabold tracking-tight">{settings?.business_name || 'MarcoPolo POS'}</h1>
             <p className="text-[11px] text-slate-300">Cashier POS · {user?.name}</p>
           </div>
 
@@ -635,7 +787,7 @@ export default function PosPage() {
       {!mobileCartOpen && (
         <button
           onClick={() => setMobileCartOpen(true)}
-          className="lg:hidden fixed bottom-4 end-4 z-30 inline-flex items-center gap-2 rounded-full bg-navy text-white px-5 py-4 shadow-lg"
+          className="lg:hidden fixed bottom-4 end-4 z-30 inline-flex items-center gap-2 rounded-full bg-crimson text-white px-5 py-4 shadow-[0_10px_24px_-8px_rgba(239,62,56,0.8)]"
         >
           🛒 Cart
           {itemCount > 0 && (
@@ -647,13 +799,45 @@ export default function PosPage() {
       {mobileCartOpen && (
         <div className="lg:hidden fixed inset-0 z-40">
           <div className="absolute inset-0 bg-slate-900/40" onClick={() => setMobileCartOpen(false)} />
-          <div className="absolute end-0 top-0 h-full w-full max-w-sm bg-[#f4f5f7] p-3 overflow-y-auto">
+          <div className="absolute end-0 top-0 h-full w-full max-w-sm bg-[#f7f8fc] p-3 overflow-y-auto">
             <button onClick={() => setMobileCartOpen(false)} className="mb-2 ms-auto flex items-center gap-1 rounded-lg bg-white px-3 py-1.5 text-sm text-slate-600 ring-1 ring-slate-200">
               <Icon name="x" className="h-4 w-4" /> Close
             </button>
             <CartPanel {...cartProps} />
           </div>
         </div>
+      )}
+
+      {variantModal && (
+        <VariantModal
+          product={variantModal}
+          onClose={() => setVariantModal(null)}
+          onConfirm={(variant) => {
+            setVariantSel((v) => ({ ...v, [variantModal.id]: variant }))
+            // A product that also needs required modifiers (e.g. a restaurant
+            // item with a variant AND a size group) chains to the modifier picker
+            // so the line is never added without its required options.
+            const stillNeedsMods = Number(variantModal.modifier_groups_count) > 0 && !(mods[variantModal.id] && mods[variantModal.id].length)
+            if (stillNeedsMods) {
+              setModModal(variantModal)
+            } else {
+              setCart((c) => ({ ...c, [variantModal.id]: (c[variantModal.id] || 0) + 1 }))
+            }
+            setVariantModal(null)
+          }}
+        />
+      )}
+
+      {modModal && (
+        <ModifierModal
+          product={modModal}
+          onClose={() => setModModal(null)}
+          onConfirm={(modifiers) => {
+            setMods((m) => ({ ...m, [modModal.id]: modifiers }))
+            setCart((c) => ({ ...c, [modModal.id]: (c[modModal.id] || 0) + 1 }))
+            setModModal(null)
+          }}
+        />
       )}
 
       <CheckoutModal

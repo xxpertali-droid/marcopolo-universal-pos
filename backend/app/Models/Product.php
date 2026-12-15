@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\SoftDeletes;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
@@ -11,6 +12,7 @@ use Illuminate\Validation\ValidationException;
 class Product extends Model
 {
     use HasFactory;
+    use SoftDeletes;
 
     /**
      * How many days ahead a product is flagged as "expiring soon". Any product
@@ -42,12 +44,14 @@ class Product extends Model
         'generic_name',
         'dosage_strength',
         'is_controlled',
+        'prescription_required',
         'kitchen_station_id',
         'season',
         'is_clearance',
         'discount_percent',
         'loyalty_points',
         'stock_quantity',
+        'tracks_stock',
         'low_stock_threshold',
         'expiry_date',
         'is_active',
@@ -63,12 +67,15 @@ class Product extends Model
         'is_loose' => 'boolean',
         'perishable' => 'boolean',
         'is_controlled' => 'boolean',
+        'prescription_required' => 'boolean',
+        'tracks_stock' => 'boolean',
         'is_clearance' => 'boolean',
         'is_active' => 'boolean',
         'min_order_qty' => 'integer',
         'loyalty_points' => 'integer',
         'low_stock_threshold' => 'integer',
         'expiry_date' => 'date',
+        'deleted_at' => 'datetime',
     ];
 
     protected $appends = ['image_url', 'available_stock'];
@@ -237,8 +244,28 @@ class Product extends Model
      * allocation is authoritative. Otherwise the sale draws from the shared /
      * warehouse pool (the global stock_quantity), preserving legacy behaviour.
      */
+    /**
+     * True when this product is a non-inventory service (per-head catering
+     * package/menu/staff, general consultation/setup, ...) whose on-hand stock
+     * is meaningless. A service is always sellable, is never stock-validated or
+     * decremented on sale, and never surfaces low/out-of-stock UI.
+     */
+    public function tracksStock(): bool
+    {
+        return (bool) $this->tracks_stock;
+    }
+
+    /**
+     * The quantity a sale at this branch may draw on. A non-inventory service
+     * reports an effectively-unlimited availability so it is never refused for
+     * "insufficient stock".
+     */
     public function availableAt(?int $branchId): float
     {
+        if (! $this->tracksStock()) {
+            return PHP_INT_MAX;
+        }
+
         if (! $branchId) {
             return (float) $this->stock_quantity;
         }

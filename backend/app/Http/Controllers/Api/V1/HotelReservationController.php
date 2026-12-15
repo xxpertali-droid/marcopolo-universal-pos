@@ -325,6 +325,10 @@ class HotelReservationController extends Controller
             }
 
             $roomCharge = round($nights * $rate, 2);
+            // Bill the full stay: room charge + extra-bed/person charges + tax
+            // (see HotelReservation::stayBreakdown). The base rate/nights are
+            // kept on the folio so the bill can be itemized.
+            $breakdown = $locked->stayBreakdown();
             $folio = HotelFolio::updateOrCreate(
                 ['reservation_id' => $locked->id],
                 [
@@ -334,7 +338,7 @@ class HotelReservationController extends Controller
                     'check_out' => $checkOut->toDateString(),
                     'nights' => $nights,
                     'rate' => $rate,
-                    'amount' => $roomCharge,
+                    'amount' => $breakdown['total'],
                     'status' => 'open',
                 ]
             );

@@ -284,6 +284,23 @@ const P = {
       <path d="M14 18h6" />
     </>
   ),
+  grid: (
+    <>
+      <rect x="3" y="3" width="7" height="7" rx="1" />
+      <rect x="14" y="3" width="7" height="7" rx="1" />
+      <rect x="3" y="14" width="7" height="7" rx="1" />
+      <rect x="14" y="14" width="7" height="7" rx="1" />
+    </>
+  ),
+  recipe: (
+    <>
+      <path d="M9 2v20" />
+      <path d="M9 5h9a3 3 0 0 1 3 3v2a3 3 0 0 1-3 3H9" />
+      <path d="M5 2H4a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h1V2Z" />
+      <path d="M13 8h4" />
+      <path d="M13 12h4" />
+    </>
+  ),
 }
 
 export function Icon({ name, className = 'h-5 w-5', strokeWidth = 1.8 }) {

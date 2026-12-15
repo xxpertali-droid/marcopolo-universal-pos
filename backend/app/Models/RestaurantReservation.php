@@ -11,7 +11,7 @@ class RestaurantReservation extends Model
 
     protected $fillable = [
         'restaurant_table_id', 'guest_name', 'guest_phone', 'guests_count',
-        'reserved_at', 'notes', 'status', 'created_by',
+        'reserved_at', 'notes', 'status', 'created_by', 'business_type',
     ];
 
     protected $casts = [

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import api from '../../api/client.js'
-import { Card, PageHeader, EmptyState, PrimaryBtn } from '../../components/ui.jsx'
+import { Card, EmptyState, PrimaryBtn } from '../../components/ui.jsx'
+import { ModuleHeader } from '../../components/admin/ModuleShell.jsx'
 import { Icon } from '../../icons.jsx'
 import { formatTime } from '../../utils/date.js'
 
@@ -59,10 +60,12 @@ export default function KitchenDisplayPage() {
   })
 
   return (
-    <div className="space-y-6">
-      <PageHeader title="Kitchen Display" subtitle="In-progress orders as kitchen tickets.">
-        <span className="text-sm text-slate-500">{openTickets.length} open ticket{openTickets.length === 1 ? '' : 's'}</span>
-      </PageHeader>
+    <div className="p-6 max-w-7xl mx-auto space-y-6">
+      <ModuleHeader accent="restaurant" icon="orders" title="Kitchen Display" subtitle="In-progress orders as kitchen tickets.">
+        <span className="inline-flex items-center gap-1.5 rounded-full bg-white/15 px-3 py-1 text-xs font-semibold text-white ring-1 ring-white/25">
+          {openTickets.length} open ticket{openTickets.length === 1 ? '' : 's'}
+        </span>
+      </ModuleHeader>
 
       {error && <div className="bg-crimson-50 text-crimson-700 rounded-xl px-4 py-3 text-sm">{error}</div>}
 

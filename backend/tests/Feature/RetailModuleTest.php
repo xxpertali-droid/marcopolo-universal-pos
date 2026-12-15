@@ -84,9 +84,9 @@ class RetailModuleTest extends TestCase
     public function test_promotion_universally_available_by_module_flag(): void
     {
         Sanctum::actingAs($this->admin());
-        // UNIVERSAL: the retail_store module is live for every business type.
+        // ISOLATED: the retail_store module is live only for the retail vertical.
         Setting::set('business_type', 'grocery');
-        $this->getJson('/api/v1/retail/promotions')->assertStatus(200);
+        $this->getJson('/api/v1/retail/promotions')->assertStatus(403);
 
         Setting::set('business_type', 'retail');
         $this->getJson('/api/v1/retail/promotions')->assertStatus(200);

@@ -12,6 +12,7 @@ class Quotation extends Model
     protected $fillable = [
         'quotation_number', 'user_id', 'customer_id', 'customer_name', 'items',
         'subtotal', 'discount_amount', 'tax', 'total', 'status', 'valid_until', 'notes',
+        'business_type',
     ];
 
     protected $casts = [

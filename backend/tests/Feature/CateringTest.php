@@ -126,6 +126,67 @@ class CateringTest extends TestCase
         $this->assertDatabaseHas('catering_events', ['id' => $eventId, 'total' => '9000.00']);
     }
 
+    public function test_per_head_pricing_derives_total_when_model_is_set(): void
+    {
+        $biryani = $this->dish('Biryani', 'CAT-B-'.uniqid(), 750, 100);
+        $resp = $this->actingAs($this->admin(), 'sanctum')
+            ->postJson('/api/v1/catering-events', [
+                'title' => 'Wedding', 'client_name' => 'Ali',
+                'event_date' => now()->addDays(5)->toDateString(),
+                'pricing_mode' => 'per_head', 'per_head_rate' => 1000,
+                'guests' => 200,
+                'menu' => [['product_id' => $biryani->id, 'quantity' => 10]],
+                'total' => null,
+            ])->assertStatus(201);
+
+        // The pricing model is the primary quote: 1000 × 200 = 200000 (the menu
+        // is just the dishes under that rate, so it is not added again).
+        $this->assertDatabaseHas('catering_events', ['id' => $resp->json('data.id'), 'total' => '200000.00']);
+    }
+
+    public function test_package_pricing_adds_extras_and_subtracts_discount(): void
+    {
+        $resp = $this->actingAs($this->admin(), 'sanctum')
+            ->postJson('/api/v1/catering-events', [
+                'title' => 'Corporate', 'client_name' => 'Fatima',
+                'event_date' => now()->addDays(3)->toDateString(),
+                'pricing_mode' => 'package', 'package_price' => 50000,
+                'discount' => 5000,
+                'extra_items' => [['description' => 'Decor', 'amount' => 3000]],
+                'total' => null,
+            ])->assertStatus(201);
+
+        // 50000 + 3000 − 5000 = 48000.
+        $this->assertDatabaseHas('catering_events', ['id' => $resp->json('data.id'), 'total' => '48000.00']);
+    }
+
+    public function test_pricing_model_fields_are_stored_and_returned(): void
+    {
+        $resp = $this->actingAs($this->admin(), 'sanctum')
+            ->postJson('/api/v1/catering-events', [
+                'title' => 'Party', 'client_name' => 'Zara',
+                'event_date' => now()->addDays(2)->toDateString(),
+                'pricing_mode' => 'per_head', 'per_head_rate' => 1500, 'guests' => 100,
+                'event_type' => 'party', 'capacity' => 120, 'terms' => '50% advance',
+                'total' => null,
+            ])->assertStatus(201);
+
+        $resp->assertJsonPath('data.pricing_mode', 'per_head')
+            ->assertJsonPath('data.per_head_rate', '1500.00')
+            ->assertJsonPath('data.guests', 100)
+            ->assertJsonPath('data.total', '150000.00');
+    }
+
+    public function test_pricing_mode_validation_rejects_unknown_value(): void
+    {
+        $this->actingAs($this->admin(), 'sanctum')
+            ->postJson('/api/v1/catering-events', [
+                'title' => 'Invalid', 'client_name' => 'Ali',
+                'event_date' => now()->addDays(1)->toDateString(),
+                'pricing_mode' => 'per_guest', 'total' => null,
+            ])->assertStatus(422);
+    }
+
     public function test_convert_creates_order_and_decrements_stock(): void
     {
         $admin = $this->admin();
@@ -155,5 +216,106 @@ class CateringTest extends TestCase
         $this->actingAs($this->cashier(), 'sanctum')
             ->postJson('/api/v1/catering-events', ['title' => 'X', 'client_name' => 'Y', 'event_date' => '2026-12-25'])
             ->assertStatus(403);
+    }
+
+    public function test_advance_is_rejected_on_completed_event(): void
+    {
+        $admin = $this->admin();
+        $eventId = $this->actingAs($admin, 'sanctum')
+            ->postJson('/api/v1/catering-events', [
+                'title' => 'Wedding', 'client_name' => 'Ahmed', 'event_date' => '2026-12-25',
+                'total' => 10000, 'status' => 'completed',
+            ])->assertStatus(201)->json('data.id');
+
+        $this->actingAs($admin, 'sanctum')
+            ->postJson("/api/v1/catering-events/{$eventId}/advance", ['amount' => 1000])
+            ->assertStatus(422)
+            ->assertJsonValidationErrors('status');
+    }
+
+    public function test_advance_is_rejected_on_cancelled_event(): void
+    {
+        $admin = $this->admin();
+        $eventId = $this->actingAs($admin, 'sanctum')
+            ->postJson('/api/v1/catering-events', [
+                'title' => 'Wedding', 'client_name' => 'Ahmed', 'event_date' => '2026-12-25',
+                'total' => 10000, 'status' => 'cancelled',
+            ])->assertStatus(201)->json('data.id');
+
+        $this->actingAs($admin, 'sanctum')
+            ->postJson("/api/v1/catering-events/{$eventId}/advance", ['amount' => 1000])
+            ->assertStatus(422)
+            ->assertJsonValidationErrors('status');
+    }
+
+    public function test_create_clamps_advance_to_total(): void
+    {
+        $admin = $this->admin();
+        $this->actingAs($admin, 'sanctum')
+            ->postJson('/api/v1/catering-events', [
+                'title' => 'Wedding', 'client_name' => 'Ahmed', 'event_date' => '2026-12-25',
+                'total' => 10000, 'advance_paid' => 25000,
+            ])
+            ->assertStatus(201)
+            ->assertJsonPath('data.advance_paid', '10000.00')
+            ->assertJsonPath('data.balance', 0);
+    }
+
+    public function test_quotation_and_in_preparation_statuses_are_accepted(): void
+    {
+        $admin = $this->admin();
+
+        $this->actingAs($admin, 'sanctum')
+            ->postJson('/api/v1/catering-events', [
+                'title' => 'Quoted', 'client_name' => 'Ahmed', 'event_date' => '2026-12-25',
+                'total' => 5000, 'status' => 'quotation',
+            ])->assertStatus(201)->assertJsonPath('data.status', 'quotation');
+
+        $this->actingAs($admin, 'sanctum')
+            ->postJson('/api/v1/catering-events', [
+                'title' => 'Cooking', 'client_name' => 'Ali', 'event_date' => '2026-12-25',
+                'total' => 5000, 'status' => 'in_preparation',
+            ])->assertStatus(201)->assertJsonPath('data.status', 'in_preparation');
+    }
+
+    public function test_stats_returns_database_driven_dashboard_figures(): void
+    {
+        $admin = $this->admin();
+        $today = now()->toDateString();
+
+        // Confirmed event today (partly paid).
+        $this->actingAs($admin, 'sanctum')->postJson('/api/v1/catering-events', [
+            'title' => 'Wedding', 'client_name' => 'Ahmed', 'event_date' => $today,
+            'total' => 10000, 'advance_paid' => 2000, 'status' => 'confirmed',
+        ])->assertStatus(201);
+
+        // Completed event today (fully paid).
+        $this->actingAs($admin, 'sanctum')->postJson('/api/v1/catering-events', [
+            'title' => 'Corporate', 'client_name' => 'Fatima', 'event_date' => $today,
+            'total' => 5000, 'advance_paid' => 5000, 'status' => 'completed',
+        ])->assertStatus(201);
+
+        // Future inquiry (unpaid).
+        $this->actingAs($admin, 'sanctum')->postJson('/api/v1/catering-events', [
+            'title' => 'Birthday', 'client_name' => 'Ahmed', 'event_date' => now()->addDays(5)->toDateString(),
+            'total' => 20000, 'status' => 'inquiry',
+        ])->assertStatus(201);
+
+        $stats = $this->actingAs($admin, 'sanctum')
+            ->getJson('/api/v1/catering-events/stats')
+            ->assertOk()
+            ->json('data');
+
+        $this->assertSame(3, $stats['total_events']);
+        $this->assertSame(2, $stats['today_events']);
+        $this->assertSame(1, $stats['pending_enquiries']);
+        $this->assertSame(1, $stats['confirmed_bookings']);
+        $this->assertSame(1, $stats['completed_events']);
+        $this->assertSame(2, $stats['total_customers']);
+        // Whole-number money values serialize as integers in JSON.
+        $this->assertSame(35000, $stats['gross_total']);
+        $this->assertSame(7000, $stats['advances']);
+        $this->assertSame(28000, $stats['outstanding']);
+        $this->assertCount(3, $stats['status_distribution']);
     }
 }

@@ -26,7 +26,17 @@ export const NAV = [
     items: [
       { label: 'Restaurant Tables', icon: 'box', path: '/admin/restaurant-tables', module: 'tables' },
       { label: 'Kitchen Display', icon: 'orders', path: '/admin/kitchen-display', module: 'kitchen_display' },
-      { label: 'Bakery', icon: 'purchase', path: '/admin/bakery', module: 'recipes' },
+      { label: 'Kitchen Stations', icon: 'grid', path: '/admin/kitchen-stations', module: 'kitchen_display' },
+      { label: 'Delivery', icon: 'truck', path: '/admin/delivery', module: 'delivery' },
+      { label: 'Riders', icon: 'truck', path: '/admin/riders', module: 'delivery' },
+      { label: 'Menu Modifiers', icon: 'settings', path: '/admin/modifiers', module: 'modifiers' },
+      { label: 'Deals & Combos', icon: 'tag', path: '/admin/deals', module: 'deals' },
+      { label: 'Restaurant Reports', icon: 'reports', path: '/admin/restaurant-reports', module: 'tables' },
+      { label: 'Recipes & Ingredients', icon: 'recipe', path: '/admin/recipes', module: 'recipes' },
+      // Gated by `cake_orders` (bakery-UNIQUE) — NOT `recipes`, which is shared
+      // with the Restaurant vertical (recipe/BOM) and would leak the Bakery page
+      // into a Restaurant install.
+      { label: 'Bakery', icon: 'purchase', path: '/admin/bakery', module: 'cake_orders' },
       { label: 'Medical', icon: 'management', path: '/admin/medical', module: 'prescriptions' },
       { label: 'Hotel', icon: 'branch', path: '/admin/hotel', module: 'rooms' },
       { label: 'Catering', icon: 'tag', path: '/admin/catering', module: 'events' },

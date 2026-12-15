@@ -246,3 +246,50 @@ export function useCurrency() {
   useSyncExternalStore(subscribe, getCurrencyConfig, getCurrencyConfig)
   return { config, format: formatMoney }
 }
+
+/**
+ * Format a base-currency amount using an order's SALE-TIME currency snapshot
+ * (the `currency` code + `exchange_rate` recorded when the sale was made), so a
+ * receipt or report shows the amount in the currency the cashier actually saw at
+ * the till — never the rate in force at print time. Orders that carry no foreign
+ * snapshot (the common single-currency case) fall back to the base currency.
+ */
+export function formatWithSnapshot(value, order, cfg = config) {
+  const n = Number(value || 0)
+  if (!Number.isFinite(n)) return value
+  const base = cfg.baseCurrency || DEFAULTS.baseCurrency
+  const code = String(order?.currency || '').toUpperCase()
+  // Fall back to the base currency (its own symbol/meta, never the display
+  // currency's) when the order carries no foreign snapshot or an unusable rate.
+  const baseCfg = () => {
+    const meta = CURRENCIES[base]
+    return {
+      ...cfg,
+      code: base,
+      symbol: meta?.symbol ?? cfg.symbol,
+      precision: meta?.precision ?? cfg.precision,
+      locale: meta?.locale ?? cfg.locale,
+      position: meta?.position ?? cfg.position,
+      thousands: meta?.thousands ?? cfg.thousands,
+      decimal: meta?.decimal ?? cfg.decimal,
+    }
+  }
+  if (!code || code === base) return formatMoney(n, baseCfg())
+  const rate = Number(order?.exchange_rate)
+  if (!Number.isFinite(rate) || rate <= 0) return formatMoney(n, baseCfg())
+  const meta = CURRENCIES[code]
+  // Drive conversion off the sale-time rate and formatting off the sale-time
+  // currency's intrinsic meta, so a snapshot is never silently reinterpreted
+  // through today's (possibly different) rate.
+  return formatMoney(n, {
+    ...cfg,
+    code,
+    symbol: meta?.symbol ?? cfg.symbol,
+    precision: meta?.precision ?? cfg.precision,
+    locale: meta?.locale ?? cfg.locale,
+    position: meta?.position ?? cfg.position,
+    thousands: meta?.thousands ?? cfg.thousands,
+    decimal: meta?.decimal ?? cfg.decimal,
+    rates: { [code]: rate },
+  })
+}

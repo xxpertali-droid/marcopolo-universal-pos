@@ -75,6 +75,7 @@ class RestaurantOrderController extends Controller
                 'order_number' => $orderNumber,
                 'user_id' => $request->user()->id,
                 'branch_id' => $request->user()->branch_id,
+                ...(\Illuminate\Support\Facades\Schema::hasColumn('pos_orders', 'business_type') ? ['business_type' => \App\Models\Setting::activeBusinessType()] : []),
                 'cash_register_id' => optional(\App\Models\CashRegister::where('user_id', $request->user()->id)->where('status', 'open')->latest('id')->first())->id,
                 'currency' => \App\Services\CurrencyService::code(),
                 'exchange_rate' => \App\Services\CurrencyService::rate(\App\Services\CurrencyService::code()),

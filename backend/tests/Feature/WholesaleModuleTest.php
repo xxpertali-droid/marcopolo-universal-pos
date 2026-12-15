@@ -79,6 +79,26 @@ class WholesaleModuleTest extends TestCase
         $this->assertEquals(200, round((float) $retailOrder['subtotal'], 2)); // 2 × 100
     }
 
+    public function test_minimum_order_quantity_is_enforced_at_billing(): void
+    {
+        $product = $this->product(100, 80);
+        $product->update(['min_order_qty' => 10]);
+
+        Sanctum::actingAs($this->cashier());
+
+        // Below the configured minimum order -> 422 (wholesale min_order flag on).
+        $this->postJson('/api/v1/orders', [
+            'items' => [['product_id' => $product->id, 'quantity' => 5]],
+            'payment_method' => 'cash',
+        ])->assertStatus(422);
+
+        // At/above the minimum -> accepted.
+        $this->postJson('/api/v1/orders', [
+            'items' => [['product_id' => $product->id, 'quantity' => 10]],
+            'payment_method' => 'cash',
+        ])->assertStatus(201);
+    }
+
     public function test_salesman_and_route_crud_with_reports(): void
     {
         $admin = $this->admin();
@@ -141,9 +161,10 @@ class WholesaleModuleTest extends TestCase
     public function test_wholesale_routes_are_universally_available(): void
     {
         Sanctum::actingAs($this->admin());
-        // UNIVERSAL: the wholesale_store module is live for every business type.
+        // ISOLATED: the wholesale_store module is live only for the wholesale
+        // vertical — a non-wholesale business (retail) is rejected (403).
         Setting::set('business_type', 'retail');
-        $this->getJson('/api/v1/wholesale/salesmen')->assertStatus(200);
+        $this->getJson('/api/v1/wholesale/salesmen')->assertStatus(403);
 
         Setting::set('business_type', 'wholesale');
         $this->getJson('/api/v1/wholesale/salesmen')->assertStatus(200);

@@ -444,6 +444,50 @@ class BakeryModuleTest extends TestCase
             ])->assertStatus(422);
     }
 
+    public function test_sale_bills_the_in_force_discount_rule_price(): void
+    {
+        $cashier = $this->cashier();
+        $bread = $this->product(['name' => 'Bread', 'selling_price' => 100, 'stock_quantity' => 50]);
+        \App\Models\BakeryDiscountRule::create([
+            'product_id' => $bread->id,
+            'discount_percent' => 20,
+            'applies_after_time' => '00:00', // always in force
+            'is_auto' => true,
+            'business_type' => 'bakery',
+        ]);
+
+        $response = $this->actingAs($cashier, 'sanctum')
+            ->postJson('/api/v1/orders', [
+                'items' => [['product_id' => $bread->id, 'quantity' => 2]],
+                'payment_method' => 'cash',
+            ])->assertStatus(201);
+
+        $order = PosOrder::find($response->json('data.id'));
+        $this->assertNotNull($order);
+        // 2 x 80 (20% off 100) = 160 subtotal; the rule is applied at billing.
+        $this->assertEquals(160.0, (float) $order->subtotal);
+        $item = $order->items()->first();
+        $this->assertNotNull($item);
+        $this->assertEquals(80.0, (float) $item->unit_price);
+        $this->assertEquals(160.0, (float) $item->line_total);
+    }
+
+    public function test_sale_without_rule_uses_full_price(): void
+    {
+        $cashier = $this->cashier();
+        $bread = $this->product(['name' => 'Bread', 'selling_price' => 100, 'stock_quantity' => 50]);
+
+        $response = $this->actingAs($cashier, 'sanctum')
+            ->postJson('/api/v1/orders', [
+                'items' => [['product_id' => $bread->id, 'quantity' => 1]],
+                'payment_method' => 'cash',
+            ])->assertStatus(201);
+
+        $item = PosOrder::find($response->json('data.id'))->items()->first();
+        $this->assertEquals(100.0, (float) $item->unit_price);
+        $this->assertEquals(100.0, (float) $item->line_total);
+    }
+
     // ---- 6. Bakery reports ------------------------------------------------
 
     public function test_recipe_cost_report_shows_unit_cost_and_margin(): void
@@ -517,55 +561,80 @@ class BakeryModuleTest extends TestCase
         $this->assertEquals(-40.0, (float) $row['gross_margin']);
     }
 
-    // ---- 7. Module availability: bakery routes are universal ---------------
-    // The platform is UNIVERSAL (see BusinessType::modules()): every module is
-    // enabled for every business type, so bakery routes stay reachable even
-    // when the active business type is not bakery.
+    // ---- 7. Module availability: bakery routes are isolated ----------------
+    // The platform is ISOLATED (see BusinessType::modules()): a vertical activates
+    // ONLY its own modules, so bakery routes are reachable for the bakery vertical
+    // and rejected (403) for any other active business type.
 
     public function test_cake_orders_available_across_business_types(): void
     {
-        Setting::set('business_type', 'restaurant');
+        $admin = $this->admin();
 
-        $this->actingAs($this->admin(), 'sanctum')
+        $this->actingAs($admin, 'sanctum')
             ->getJson('/api/v1/cake-orders')
             ->assertOk();
+
+        Setting::set('business_type', 'restaurant');
+        $this->actingAs($admin, 'sanctum')
+            ->getJson('/api/v1/cake-orders')
+            ->assertStatus(403);
     }
 
     public function test_batch_production_passes_gate_for_non_bakery(): void
     {
-        Setting::set('business_type', 'restaurant');
+        $admin = $this->admin();
 
-        // The module gate is open (universal); the empty-items payload is now
-        // rejected by VALIDATION (422), not by the module flag (403).
-        $this->actingAs($this->admin(), 'sanctum')
+        // For the bakery vertical the empty-items payload is rejected by
+        // VALIDATION (422); for a foreign vertical the MODULE gate (403) fires first.
+        $this->actingAs($admin, 'sanctum')
             ->postJson('/api/v1/bakery/plans', ['plan_date' => now()->toDateString(), 'items' => []])
             ->assertStatus(422);
+
+        Setting::set('business_type', 'restaurant');
+        $this->actingAs($admin, 'sanctum')
+            ->postJson('/api/v1/bakery/plans', ['plan_date' => now()->toDateString(), 'items' => []])
+            ->assertStatus(403);
     }
 
     public function test_wastage_available_across_business_types(): void
     {
-        Setting::set('business_type', 'restaurant');
+        $admin = $this->admin();
 
-        $this->actingAs($this->admin(), 'sanctum')
+        $this->actingAs($admin, 'sanctum')
             ->getJson('/api/v1/wastages')
             ->assertOk();
+
+        Setting::set('business_type', 'restaurant');
+        $this->actingAs($admin, 'sanctum')
+            ->getJson('/api/v1/wastages')
+            ->assertStatus(403);
     }
 
     public function test_discount_rules_available_across_business_types(): void
     {
-        Setting::set('business_type', 'restaurant');
+        $admin = $this->admin();
 
-        $this->actingAs($this->admin(), 'sanctum')
+        $this->actingAs($admin, 'sanctum')
             ->getJson('/api/v1/bakery/discount-rules')
             ->assertOk();
+
+        Setting::set('business_type', 'restaurant');
+        $this->actingAs($admin, 'sanctum')
+            ->getJson('/api/v1/bakery/discount-rules')
+            ->assertStatus(403);
     }
 
     public function test_bakery_reports_available_across_business_types(): void
     {
-        Setting::set('business_type', 'grocery');
+        $admin = $this->admin();
 
-        $this->actingAs($this->admin(), 'sanctum')
+        $this->actingAs($admin, 'sanctum')
             ->getJson('/api/v1/bakery/reports/order-calendar')
             ->assertOk();
+
+        Setting::set('business_type', 'grocery');
+        $this->actingAs($admin, 'sanctum')
+            ->getJson('/api/v1/bakery/reports/order-calendar')
+            ->assertStatus(403);
     }
 }

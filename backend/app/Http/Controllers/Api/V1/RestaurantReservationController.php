@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Api\V1;
 
+use App\Http\Controllers\Concerns\GuardsBusinessType;
 use App\Http\Controllers\Controller;
 use App\Models\RestaurantReservation;
 use App\Models\RestaurantTable;
@@ -11,12 +12,16 @@ use Illuminate\Support\Facades\DB;
 
 class RestaurantReservationController extends Controller
 {
+    use GuardsBusinessType;
+
     public function __construct(private RestaurantService $restaurant) {}
     public function index(Request $request)
     {
         $per = min(max((int) $request->input('per_page', 20), 1), 100);
 
         $query = RestaurantReservation::with('table:id,name,code')
+            ->when(\Illuminate\Support\Facades\Schema::hasColumn('restaurant_reservations', 'business_type'),
+                fn ($q) => $q->where(\App\Models\Setting::activeBusinessScope()))
             ->latest('reserved_at');
 
         if ($request->has('status')) {
@@ -49,6 +54,8 @@ class RestaurantReservationController extends Controller
 
     public function show(RestaurantReservation $restaurantReservation)
     {
+        $this->assertInActiveBusiness($restaurantReservation);
+
         return response()->json([
             'success' => true,
             'message' => 'Reservation retrieved successfully',
@@ -88,6 +95,7 @@ class RestaurantReservationController extends Controller
             'notes' => $data['notes'] ?? null,
             'status' => $data['status'] ?? 'reserved',
             'created_by' => $request->user()->id,
+            ...(\Illuminate\Support\Facades\Schema::hasColumn('restaurant_reservations', 'business_type') ? ['business_type' => \App\Models\Setting::activeBusinessType()] : []),
         ]);
 
         // A reservation that is due right now (or explicitly 'seated') marks the
@@ -107,6 +115,8 @@ class RestaurantReservationController extends Controller
 
     public function update(Request $request, RestaurantReservation $restaurantReservation)
     {
+        $this->assertInActiveBusiness($restaurantReservation);
+
         $data = $request->validate([
             'restaurant_table_id' => 'required|exists:restaurant_tables,id',
             'guest_name' => 'required|string|max:150',
@@ -132,6 +142,8 @@ class RestaurantReservationController extends Controller
      */
     public function seat(RestaurantReservation $restaurantReservation)
     {
+        $this->assertInActiveBusiness($restaurantReservation);
+
         DB::transaction(function () use ($restaurantReservation) {
             $restaurantReservation->update(['status' => 'seated']);
             $restaurantReservation->table()->update(['status' => 'occupied']);
@@ -156,6 +168,8 @@ class RestaurantReservationController extends Controller
      */
     public function cancel(RestaurantReservation $restaurantReservation)
     {
+        $this->assertInActiveBusiness($restaurantReservation);
+
         DB::transaction(function () use ($restaurantReservation) {
             $restaurantReservation->update(['status' => 'cancelled']);
             // If the table is still 'reserved' (no one actually seated) it can be
@@ -179,6 +193,8 @@ class RestaurantReservationController extends Controller
      */
     public function noShow(RestaurantReservation $restaurantReservation)
     {
+        $this->assertInActiveBusiness($restaurantReservation);
+
         DB::transaction(function () use ($restaurantReservation) {
             $restaurantReservation->update(['status' => 'no_show']);
             $table = $restaurantReservation->table()->first();
@@ -196,6 +212,8 @@ class RestaurantReservationController extends Controller
 
     public function destroy(RestaurantReservation $restaurantReservation)
     {
+        $this->assertInActiveBusiness($restaurantReservation);
+
         $restaurantReservation->delete();
 
         return response()->json([

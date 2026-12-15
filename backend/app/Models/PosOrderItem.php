@@ -17,6 +17,7 @@ class PosOrderItem extends Model
         'pos_order_id',
         'product_id',
         'variant_id',
+        'variant_name',
         'product_name',
         'unit_price',
         'quantity',

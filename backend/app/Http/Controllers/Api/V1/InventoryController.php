@@ -67,6 +67,27 @@ class InventoryController extends Controller
     }
 
     /**
+     * Out-of-stock summary across all stores (zero on-hand). Distinct from
+     * low-stock: an item can be low-stock (below its reorder level) but still
+     * have units on hand, whereas out-of-stock means nothing sellable remains.
+     */
+    public function outOfStock(Request $request)
+    {
+        $items = Inventory::with(['product:id,name,sku', 'branch:id,name'])
+            ->whereHas('product', fn ($q) => $q->where(Setting::activeBusinessScope()))
+            ->outOfStock()
+            ->orderByDesc('product_id')
+            ->limit(100)
+            ->get();
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Out-of-stock items retrieved',
+            'data' => $items,
+        ]);
+    }
+
+    /**
      * Inventory valuation: on-hand stock valued at purchase cost, per store
      * and in total. Uses the ACTIVE business's products only.
      */

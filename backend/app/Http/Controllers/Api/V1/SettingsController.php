@@ -86,10 +86,10 @@ class SettingsController extends Controller
                 'locale' => Setting::value('locale', 'en'),
                 'business_type' => BusinessType::resolve(Setting::value('business_type')),
                 'business_types' => BusinessType::all(),
-                'active_modules' => BusinessType::modulesFor(
-                    BusinessType::resolve(Setting::value('business_type'))
-                ),
+                'active_modules' => BusinessType::activeModules(),
+                'module_overrides' => BusinessType::moduleOverrides(BusinessType::resolve(Setting::value('business_type'))),
                 'default_units' => BusinessType::defaultUnits(),
+                'product_attributes' => BusinessType::productAttributes(),
                 'business_flags' => $this->businessFlags(BusinessType::resolve(Setting::value('business_type'))),
             ], CurrencyService::rateMeta()),
         ]);
@@ -126,10 +126,10 @@ class SettingsController extends Controller
                 'currency_config' => $currency,
                 'supported_currencies' => CurrencyService::SUPPORTED,
                 'business_types' => BusinessType::all(),
-                'active_modules' => BusinessType::modulesFor(
-                    BusinessType::resolve($settings->get('business_type', BusinessType::DEFAULT))
-                ),
+                'active_modules' => BusinessType::activeModules(),
+                'module_overrides' => BusinessType::moduleOverrides(BusinessType::resolve($settings->get('business_type', BusinessType::DEFAULT))),
                 'default_units' => BusinessType::defaultUnits(),
+                'product_attributes' => BusinessType::productAttributes(),
                 'business_flags' => $this->businessFlags(BusinessType::resolve($settings->get('business_type', BusinessType::DEFAULT))),
             ], CurrencyService::rateMeta()),
         ]);
@@ -185,7 +185,19 @@ class SettingsController extends Controller
             'service_charge_enabled' => 'nullable|boolean',
             'service_charge_rate' => 'nullable|numeric|min:0|max:100',
             'delivery_enabled' => 'nullable|boolean',
+            // Admin-stored module overrides for the active vertical:
+            // { "<module>": true|false } — an admin may enable/disable an extra
+            // module for the active business type without affecting other types.
+            'module_overrides' => 'nullable|array',
+            'module_overrides.*' => 'boolean',
         ]);
+
+        if (array_key_exists('module_overrides', $data)) {
+            $type = BusinessType::resolve(Setting::value('business_type'));
+            $current = json_decode((string) Setting::value('module_overrides', '{}'), true) ?: [];
+            $current[$type] = array_map('boolval', $data['module_overrides']);
+            Setting::set('module_overrides', json_encode($current));
+        }
 
         // Changing the global business type is a system-level operation — only
         // the super owner may do it (server-side enforcement, not just the UI gate).

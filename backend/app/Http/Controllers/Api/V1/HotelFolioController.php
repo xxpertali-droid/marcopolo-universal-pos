@@ -207,7 +207,8 @@ class HotelFolioController extends Controller
                 'check_out' => $r->check_out,
                 'nights' => $nights,
                 'rate' => (float) $r->rate,
-                'amount' => round($nights * (float) $r->rate, 2),
+                // Full stay bill: room charge + extra-bed/person charges + tax.
+                'amount' => $r->stayAmount(),
                 'status' => 'open',
             ]);
         } catch (\Illuminate\Database\QueryException $e) {
@@ -222,6 +223,10 @@ class HotelFolioController extends Controller
         $byCategory = $folio->relationLoaded('items')
             ? $folio->items->groupBy('category')->map(fn ($g) => round($g->sum('amount'), 2))
             : collect();
+        // The stay bill itemized: base room charge + extra-bed/person charges +
+        // tax. The folio amount holds the full total; the breakdown lets the
+        // bill show what is the room, the extras and the tax.
+        $breakdown = $r->stayBreakdown();
 
         return [
             'id' => $folio->id,
@@ -233,7 +238,9 @@ class HotelFolioController extends Controller
             'check_out' => $folio->check_out?->toDateString(),
             'nights' => $folio->nights,
             'rate' => $folio->rate,
-            'room_charge' => (float) $folio->amount,
+            'room_charge' => $breakdown['room_charge'],
+            'extra_charges' => $breakdown['extra_charges'],
+            'tax_amount' => $breakdown['tax_amount'],
             'items' => $folio->relationLoaded('items') ? $folio->items->map(fn ($i) => [
                 'id' => $i->id, 'category' => $i->category, 'description' => $i->description,
                 'quantity' => $i->quantity, 'rate' => $i->rate, 'amount' => $i->amount,

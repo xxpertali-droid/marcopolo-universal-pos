@@ -60,9 +60,9 @@ describe('WholesalePage', () => {
     await screen.findByText('Dealer')
     fireEvent.click(screen.getByText('Cheques'))
     expect(await screen.findByText(/CHQ-001/)).toBeInTheDocument()
-    expect(screen.getByDisplayValue('pending')).toBeInTheDocument()
+    expect(screen.getByDisplayValue('Pending')).toBeInTheDocument()
     api.patch.mockResolvedValue({ data: { data: {} } })
-    fireEvent.change(screen.getByDisplayValue('pending'), { target: { value: 'cleared' } })
+    fireEvent.change(screen.getByDisplayValue('Pending'), { target: { value: 'cleared' } })
     await waitFor(() => expect(api.patch).toHaveBeenCalledWith('/wholesale/cheques/1/status', { status: 'cleared' }))
   })
 

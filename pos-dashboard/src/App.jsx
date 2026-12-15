@@ -51,10 +51,20 @@ import ReturnsPage from './pages/admin/ReturnsPage.jsx'
 import UsersPage from './pages/UsersPage.jsx'
 import RestaurantTablesPage from './pages/admin/RestaurantTablesPage.jsx'
 import KitchenDisplayPage from './pages/admin/KitchenDisplayPage.jsx'
+import DeliveryPage from './pages/admin/DeliveryPage.jsx'
+import ModifiersPage from './pages/admin/ModifiersPage.jsx'
+import DealsPage from './pages/admin/DealsPage.jsx'
+import KitchenStationsPage from './pages/admin/KitchenStationsPage.jsx'
+import RidersManagementPage from './pages/admin/RidersManagementPage.jsx'
+import RestaurantReportsPage from './pages/admin/RestaurantReportsPage.jsx'
+import RecipesPage from './pages/admin/RecipesPage.jsx'
 import BakeryPage from './pages/admin/BakeryPage.jsx'
 import MedicalPage from './pages/admin/MedicalPage.jsx'
 import HotelPage from './pages/admin/HotelPage.jsx'
 import CateringPage from './pages/admin/CateringPage.jsx'
+import CateringLayout from './pages/admin/catering/CateringLayout.jsx'
+import CateringDashboard from './pages/admin/catering/CateringDashboard.jsx'
+import EnquiriesPage from './pages/admin/catering/EnquiriesPage.jsx'
 import GroceryPage from './pages/admin/GroceryPage.jsx'
 import RetailPage from './pages/admin/RetailPage.jsx'
 import ElectronicsPage from './pages/admin/ElectronicsPage.jsx'
@@ -103,10 +113,24 @@ export default function App() {
                   RequireModule additionally blocks a direct URL when the module is off. */}
               <Route path="restaurant-tables" element={<RequireModule module="tables"><RestaurantTablesPage /></RequireModule>} />
               <Route path="kitchen-display" element={<RequireModule module="kitchen_display"><KitchenDisplayPage /></RequireModule>} />
-              <Route path="bakery" element={<RequireModule module="recipes"><BakeryPage /></RequireModule>} />
+              <Route path="kitchen-stations" element={<RequireModule module="kitchen_display"><KitchenStationsPage /></RequireModule>} />
+              <Route path="delivery" element={<RequireModule module="delivery"><DeliveryPage /></RequireModule>} />
+              <Route path="riders" element={<RequireModule module="delivery"><RidersManagementPage /></RequireModule>} />
+              <Route path="modifiers" element={<RequireModule module="modifiers"><ModifiersPage /></RequireModule>} />
+              <Route path="deals" element={<RequireModule module="deals"><DealsPage /></RequireModule>} />
+              <Route path="restaurant-reports" element={<RequireModule module="tables"><RestaurantReportsPage /></RequireModule>} />
+              <Route path="recipes" element={<RequireModule module="recipes"><RecipesPage /></RequireModule>} />
+              {/* Gated by cake_orders (bakery-unique) so a Restaurant install never
+                  sees/opens the Bakery page (recipes is shared with restaurant). */}
+              <Route path="bakery" element={<RequireModule module="cake_orders"><BakeryPage /></RequireModule>} />
               <Route path="medical" element={<RequireModule module="prescriptions"><MedicalPage /></RequireModule>} />
               <Route path="hotel" element={<RequireModule module="rooms"><HotelPage /></RequireModule>} />
-              <Route path="catering" element={<RequireModule module="events"><CateringPage /></RequireModule>} />
+              <Route path="catering" element={<RequireModule module="events"><CateringLayout /></RequireModule>}>
+                <Route index element={<Navigate to="dashboard" replace />} />
+                <Route path="dashboard" element={<CateringDashboard />} />
+                <Route path="enquiries" element={<EnquiriesPage />} />
+                <Route path="events" element={<CateringPage />} />
+              </Route>
               <Route path="grocery" element={<RequireModule module="grocery_store"><GroceryPage /></RequireModule>} />
               <Route path="retail" element={<RequireModule module="retail_store"><RetailPage /></RequireModule>} />
               <Route path="electronics" element={<RequireModule module="electronics_store"><ElectronicsPage /></RequireModule>} />

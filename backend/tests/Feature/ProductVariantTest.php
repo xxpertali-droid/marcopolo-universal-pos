@@ -88,6 +88,7 @@ class ProductVariantTest extends TestCase
 
         $item = $r->json('data.items')[0];
         $this->assertSame($variant->id, (int) $item['variant_id']);
+        $this->assertSame('Blue / L', $item['variant_name']);
         $this->assertSame(130.0, (float) $item['unit_price']);
     }
 

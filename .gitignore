@@ -37,6 +37,12 @@ production-prep/packages/*.zip
 sample.html
 litellm-config.yaml
 
+# --- Autopilot session debug/scratch (never commit) ----------
+backups/
+backend/.audit-tmp/
+backend/_backend_routes.txt
+backend/_routes.json
+
 # --- OS / IDE ------------------------------------------------
 .DS_Store
 Thumbs.db

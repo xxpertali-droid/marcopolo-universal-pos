@@ -3,6 +3,174 @@
 > Significant modifications, newest first. Backend = `C:\Projects\backend`,
 > Frontend = `C:\Projects\pos-dashboard`.
 
+## 2026-12-15 — Security fix: cashier group now excludes self-registered customers (C1) + refund no longer leaks exception text (H1)
+
+**Security.** A security-review pass found a CRITICAL authorization bypass: the
+public `POST /auth/register` always creates `role=customer` (rank 0), but the
+authenticated "cashier + admin" route group was gated only by `auth:sanctum` —
+no `role:` middleware — so any anonymous person could self-register and obtain a
+token that reached POS operations (`POST /orders` → stock/ledger mutation,
+`GET /products` with purchase/wholesale prices, inventory, settings, reports).
+
+- **C1 fix:** `routes/api.php` — the `auth:sanctum` group is now
+  `['auth:sanctum', 'role:cashier']`, so a `customer` token (and the placeholder
+  `rider`/`restaurant_owner` ranks) are rejected; cashier/staff/manager/admin/
+  super_owner are unaffected. Riders remain managed resources, not actors.
+- **H1 fix:** `OrderController::refund` no longer returns
+  `'Could not refund this order: '.$e->getMessage()` (a raw DB/PDO string) to the
+  client; it now `report()`s the exception and returns a generic message.
+- Remaining medium/low security findings (M1–M6, L1–L5) are tracked in
+  `PROJECT_BACKLOG.md` (Priority P3) for a follow-up pass.
+
+## 2026-12-15 — Non-inventory services are no longer stock-constrained (R4)
+
+**Bug/feature.** Per-head catering services (Birthday Package, Milad Menu,
+Service Staff, and every other `pax`/`svc` package, menu, staff, valet,
+consultation or setup line) are sold per guest / per visit and never consume a
+countable unit, so their on-hand stock is meaningless. Previously the demo
+seeder's `sale()` decremented them anyway (driving 3 to negative stock), and the
+sale path **refused** them outright — a catering business literally could not
+sell a "Birthday Package (per head)" for 100 guests because `availableAt()`
+returned 0 and the stock check rejected the line.
+
+- New `products.tracks_stock` boolean (default `true`, additive, backward-safe).
+  A product with `tracks_stock = false` is always sellable, is never
+  stock-validated or decremented on sale, and never surfaces low/out-of-stock UI.
+- `App\Support\ProductCatalog::isServiceEntry()` — single discriminator shared
+  by the demo seeder and the repair service: a catalog entry whose unit is
+  `pax`/`svc` **and** which seeds zero stock is a service (physical per-head
+  consumables like "Chai (per head)" with stock keep tracking).
+- `Product::availableAt()` returns effectively-unlimited availability for a
+  service, so every stock guard (sale, quotation convert, catering event
+  convert, restaurant line) admits it.
+- Sale/decrement paths guard on `tracksStock()`: `OrderController`, catering
+  event `convert`, quotation `convert`, `RestaurantService` line sale.
+- Demo seeder no longer decrements a service's stock, so re-seeding can never
+  create negative stock.
+- Frontend `ProductGrid` treats `tracks_stock === false` as always tappable.
+- Live data fixed: the 3 negative-stock services clamped to 0 and all 34
+  `pax`/`svc` zero-stock products marked `tracks_stock = false`.
+
+**Verified.** New `NonInventoryServiceTest` (7 tests: service never refused for
+low stock, service sale doesn't decrement, negative-stock service still sells,
+physical product still refused when out of stock, physical product still
+decrements, catalog discriminator, API exposes `tracks_stock`). +2
+`ProductGrid.test.jsx` cases. `php artisan products:audit catering` → OK (100/100).
+Frontend `npm run build` green. Full backend + frontend suites re-run below.
+
+## 2026-12-13 — Receipts use the sale-time currency snapshot (R2)
+
+**Feature.** A receipt printed later no longer re-expresses a stored base-currency
+amount through *today's* exchange rate. Every receipt amount (line totals,
+subtotal, discount, loyalty, tax, total, paid, credit) is now formatted using the
+currency code + exchange rate that were on display when the sale was made (the
+order's recorded snapshot), so a customer's printed total matches what the
+cashier saw at the till even if rates change afterwards.
+
+- `pos-dashboard/src/utils/currency.js` — new `formatWithSnapshot(value, order,
+  cfg)` helper: converts a base amount via the order's sale-time `exchange_rate`
+  and formats it with the sale-time currency's intrinsic symbol/precision; falls
+  back to the base currency (its own symbol, never the display symbol) when the
+  order carries no foreign snapshot or an unusable rate.
+- `pos-dashboard/src/components/pos/ReceiptModal.jsx` — all amounts render via
+  `formatWithSnapshot(order)` instead of the current-rate `fmt`.
+- `pos-dashboard/src/test/currency.test.js` — +4 tests (base fallback, sale-time
+  rate used not the current rate, invalid-rate fallback, base-currency snapshot).
+
+**Verified.** `npm run build` green; `currency.test.js` (22) + `ReceiptModal` +
+`ReceiptBarcode` tests pass.
+
+## 2026-12-13 — POS variant picker at checkout (R3)
+
+**Feature.** A product with variants (garment sizes/colours, electronics storage
+options, grocery pack sizes) can now be sold as a specific variant at the cashier
+POS. Previously the order path accepted `variant_id` (backend-supported and
+tested) but the checkout UI had no variant selector, so a variant-only product
+could only be added as the plain product.
+
+- `pos-dashboard/src/components/VariantModal.jsx` — **new** variant picker
+  (mirrors the existing ModifierModal pattern). Lists the product's active
+  variants with price and stock; a variant must be selected and in stock before
+  "Add to Cart" is enabled; the selected variant object is returned to the
+  caller so the cart line carries it.
+- `pos-dashboard/src/pages/pos/PosPage.jsx` — `variantSel` (per-line selected
+  variant) + `variantModal` state; `add()` opens the picker for a variant product
+  on first add and preserves the choice on increment; `cartItems` attach the
+  variant; `subtotal` prices a variant line at the variant price (matches the
+  backend rule); `linePayload` forwards `variant_id`; offline sale / offline held
+  / sync-replay paths forward `variant_id` and price variant lines at the variant
+  price; `applyResume` restores the variant from a held line's `variant_id`;
+  cart reset clears the selection; offline stock decrement also decrements the
+  variant's own stock.
+- `pos-dashboard/src/components/CartPanel.jsx` — shows the variant label and
+  prices a variant line at the variant price.
+- `pos-dashboard/src/components/ProductGrid.jsx` — shows a "N variants" badge and
+  gates tappability on variant stock (a product with variants is tappable when
+  any variant is in stock, not the base-product stock).
+- `pos-dashboard/src/test/VariantModal.test.jsx` — **new** (5 tests: lists active
+  variants, disables Add until an in-stock variant is selected, confirms with the
+  variant, cancels, empty state).
+- `backend/database/migrations/2026_12_13_000001_add_variant_name_to_pos_order_items.php`
+  — additive `variant_name` snapshot on `pos_order_items` so receipts show the
+  exact variant sold even if the variant is later renamed/deleted (mirrors the
+  `product_name` snapshot approach).
+- `backend/app/Models/PosOrderItem.php` — `variant_name` in `$fillable`.
+- `backend/app/Http/Controllers/Api/V1/OrderController.php` — store the variant
+  name snapshot on the order line.
+- `backend/tests/Feature/ProductVariantTest.php` — assert `variant_name` is
+  returned on a variant order line.
+
+**Verified.** Backend `ProductVariantTest` (5) passes; migration applied to
+`marcopolo_pos`. Frontend `npm run build` green (225 modules); `VariantModal`,
+`CartPanel`, `ProductGrid`, `CheckoutModal`, `ReceiptModal`, `RestaurantPosBar`,
+`posCalculations`, `ReceiptBarcode` tests pass.
+
+## 2026-12-11 — Soft-delete products instead of a hard delete
+
+**Fix.** Deleting a product that had stock-transfer history failed with MySQL
+1451 "Cannot delete or update a parent row" — `stock_transfers.product_id` is
+`ON DELETE RESTRICT`, so the physical delete in `ProductController::destroy()`
+was blocked by the foreign key. Products are now **soft-deleted** (framework
+layer only — no controller logic), so a product can be retired even when
+referenced by stock transfers, while historical rows keep their product.
+
+- `backend/database/migrations/2026_12_11_000001_add_soft_deletes_to_products_table.php`
+  — new migration adding nullable `deleted_at` to `products` (additive,
+  backward-compatible; applied to `marcopolo_pos`).
+- `backend/app/Models/Product.php` — add `SoftDeletes` trait + `deleted_at`
+  cast. `$product->delete()` now sets `deleted_at` instead of removing the row;
+  the product disappears from the catalog list (Eloquent global scope) but the
+  FK is never triggered.
+- `backend/app/Models/StockTransfer.php` — `product()` relation uses
+  `withTrashed()`, so soft-deleted products stay visible in transfer history.
+- `backend/tests/Feature/ProductSoftDeleteTest.php` — new: delete with a
+  transfer reference soft-deletes without error, is hidden from the list, and
+  still resolves in transfer history.
+
+**Verified.** `ProductSoftDeleteTest` (3 tests) passes; full backend suite
+`php artisan test` → 537 passed (3400 assertions), exit code 0.
+
+## 2026-12-10 — Gate the Bakery "Produce" action behind the batch_production module
+
+**Fix.** The Bakery page (recipes table) is reachable for any vertical with the
+shared `recipes` module — that includes the restaurant vertical, which uses
+recipes for food cost but has NO `batch_production` module. The **Produce**
+action posted to `/bakery/productions` unconditionally, so on a restaurant it
+rendered a button that the backend always 403s with "This feature (Batch
+Production) is not enabled for the current business type."
+
+- `pos-dashboard/src/pages/admin/BakeryPage.jsx` — hide the Produce button and
+  the produce modal unless `batch_production` is active in `active_modules`
+  (mirrors how `RequireModule` / `visibleNav` gate other bakery-only features).
+  Recipe management (list/create/edit/delete) stays available for the restaurant
+  vertical — that is its food-cost module.
+- `pos-dashboard/src/test/BakeryPage.test.jsx` — new test: Produce is hidden
+  when `batch_production` is disabled and shown when enabled.
+
+**Verified.** Frontend `npx vitest run` → 151 passed (23 files);
+`npm run build` green. Backend unchanged — the `module:batch_production` 403
+gate was already covered by `BakeryModuleTest::test_batch_production_passes_gate_for_non_bakery`.
+
 ## 2026-12-07 — Backend verification, git setup & secret hygiene
 
 Verifies the suite is green and prepares the project for GitHub + deployment.

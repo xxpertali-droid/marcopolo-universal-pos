@@ -12,10 +12,13 @@ import {
 // and lets the signed-in admin switch it (with a confirmed, safety-backed change).
 // The backend is the enforcement layer; this UI is the permission gate and the
 // safety flow (automatic full backup + explicit confirmation) around a switch.
-// Not locked and not Super-Owner-restricted at this stage.
+// Changing the GLOBAL business type is a system-level operation that the backend
+// enforces as super-owner-only (see SettingsController::update). The selector is
+// therefore editable ONLY for the Super Owner; a lower role sees a read-only
+// badge so the UI never offers an action the API will reject with a 403.
 export default function BusinessTypeSelector({ className = '' }) {
   const { t } = useLocale()
-  const { businessType, businessTypes, activeModules, canManageConfig, reload } = useBusiness()
+  const { businessType, businessTypes, activeModules, superOwner, reload } = useBusiness()
   const [types, setTypes] = useState([])
   const [current, setCurrent] = useState('')
   const [modules, setModules] = useState({})
@@ -107,7 +110,7 @@ export default function BusinessTypeSelector({ className = '' }) {
         <label className={labelCls}>{t('settings.businessType')}</label>
         {loading ? (
           <div className="h-10 rounded-lg bg-slate-100 animate-pulse" />
-        ) : canManageConfig ? (
+        ) : superOwner ? (
           <select value={current} onChange={requestChange} disabled={busy || !!confirm} className={inputCls}>
             {types.map((ty) => <option key={ty.value} value={ty.value}>{ty.label}</option>)}
           </select>

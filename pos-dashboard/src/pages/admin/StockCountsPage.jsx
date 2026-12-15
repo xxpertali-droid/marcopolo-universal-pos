@@ -199,7 +199,7 @@ export default function StockCountsPage() {
             </div>
 
             <div className="max-h-[55vh] overflow-y-auto">
-              <table className="w-full text-left text-sm">
+              <div className="overflow-x-auto"><table className="w-full text-left text-sm">
                 <thead className="sticky top-0 bg-white">
                   <tr className="border-b border-slate-100 bg-slate-50/60">
                     <th className={thCls}>{t('common.product')}</th>
@@ -230,7 +230,7 @@ export default function StockCountsPage() {
                     )
                   })}
                 </tbody>
-              </table>
+              </table></div>
             </div>
 
             <div className="mt-5 flex justify-end gap-2">

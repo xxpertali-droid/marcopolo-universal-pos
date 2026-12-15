@@ -2,16 +2,20 @@
 
 namespace App\Http\Controllers\Api\V1;
 
+use App\Http\Controllers\Concerns\GuardsBusinessType;
 use App\Http\Controllers\Controller;
 use App\Models\Customer;
 use App\Models\HeldOrder;
 use App\Models\Product;
 use App\Models\Setting;
+use App\Services\SaleLineService;
 use Illuminate\Http\Request;
 use Illuminate\Validation\ValidationException;
 
 class HeldOrderController extends Controller
 {
+    use GuardsBusinessType;
+
     /**
      * Held orders (not yet converted), newest first, with cashier + customer.
      */
@@ -21,6 +25,8 @@ class HeldOrderController extends Controller
 
         $paginator = HeldOrder::with('user:id,name', 'customer:id,name')
             ->where('status', 'held')
+            ->when(\Illuminate\Support\Facades\Schema::hasColumn('held_orders', 'business_type'),
+                fn ($q) => $q->where(\App\Models\Setting::activeBusinessScope()))
             ->latest('held_at')
             ->paginate($per)
             ->withQueryString();
@@ -44,6 +50,8 @@ class HeldOrderController extends Controller
 
     public function show(HeldOrder $heldOrder)
     {
+        $this->assertInActiveBusiness($heldOrder);
+
         return response()->json([
             'success' => true,
             'message' => 'Held order retrieved',
@@ -60,6 +68,10 @@ class HeldOrderController extends Controller
             'items' => 'required|array|min:1',
             'items.*.product_id' => 'required|integer|exists:products,id',
             'items.*.quantity' => 'required|integer|min:1',
+            // Restaurant: menu modifiers chosen on a held line (add-ons).
+            'items.*.modifiers' => 'nullable|array',
+            'items.*.modifiers.*.option_id' => 'required|integer|exists:modifier_options,id',
+            'items.*.modifiers.*.quantity' => 'nullable|numeric|gt:0',
             'customer_id' => 'nullable|integer|exists:customers,id',
             'customer_name' => 'nullable|string|max:150',
             'discount' => 'nullable|numeric|min:0',
@@ -81,6 +93,7 @@ class HeldOrderController extends Controller
                 'notes' => $data['notes'] ?? null,
                 'status' => 'held',
                 'held_at' => now(),
+                ...(\Illuminate\Support\Facades\Schema::hasColumn('held_orders', 'business_type') ? ['business_type' => \App\Models\Setting::activeBusinessType()] : []),
             ]);
         } catch (ValidationException $e) {
             return response()->json(['success' => false, 'message' => $e->getMessage(), 'errors' => $e->errors()], 422);
@@ -95,10 +108,16 @@ class HeldOrderController extends Controller
 
     public function update(Request $request, HeldOrder $heldOrder)
     {
+        $this->assertInActiveBusiness($heldOrder);
+
         $data = $request->validate([
             'items' => 'required|array|min:1',
             'items.*.product_id' => 'required|integer|exists:products,id',
             'items.*.quantity' => 'required|integer|min:1',
+            // Restaurant: menu modifiers chosen on a held line (add-ons).
+            'items.*.modifiers' => 'nullable|array',
+            'items.*.modifiers.*.option_id' => 'required|integer|exists:modifier_options,id',
+            'items.*.modifiers.*.quantity' => 'nullable|numeric|gt:0',
             'customer_id' => 'nullable|integer|exists:customers,id',
             'customer_name' => 'nullable|string|max:150',
             'discount' => 'nullable|numeric|min:0',
@@ -131,21 +150,14 @@ class HeldOrderController extends Controller
 
     public function destroy(HeldOrder $heldOrder)
     {
+        $this->assertInActiveBusiness($heldOrder);
+
         $heldOrder->delete();
 
         return response()->json([
             'success' => true,
             'message' => 'Held order removed',
         ]);
-    }
-
-    /**
-     * A record belongs to the active business when it is untagged (legacy) or
-     * explicitly tagged with the active type. Mirrors GuardsBusinessType.
-     */
-    private function belongsToActiveBusiness(?string $businessType): bool
-    {
-        return $businessType === null || $businessType === Setting::activeBusinessType();
     }
 
     /**
@@ -176,14 +188,24 @@ class HeldOrderController extends Controller
                 ]);
             }
             $qty = (int) $line['quantity'];
-            $subtotal += $product->selling_price * $qty;
+
+            // Resolve menu modifiers (restaurant add-ons) authoritatively — the
+            // same rules the order path uses (required-group and selection caps).
+            // The extra price is added to the held line total and the selection
+            // snapshot is persisted so a resumed cart restores the same options.
+            $resolved = app(SaleLineService::class)->resolveLineModifiers($line, $product);
+            $extra = collect($resolved)->sum('extra_price');
+            $lineTotal = round($product->selling_price * $qty + $extra, 2);
+
+            $subtotal += $lineTotal;
             $items[] = [
                 'product_id' => $product->id,
                 'name' => $product->name,
                 'sku' => $product->sku,
                 'quantity' => $qty,
                 'unit_price' => $product->selling_price,
-                'line_total' => round($product->selling_price * $qty, 2),
+                'line_total' => $lineTotal,
+                'modifiers' => $resolved,
             ];
         }
 

@@ -7,9 +7,96 @@ export const fmt = (n) => formatMoney(n)
 export const fmtNum = (n) => Number(n || 0).toLocaleString('en-US')
 
 export const inputCls =
-  'w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm shadow-[0_1px_2px_rgba(16,14,46,0.04)] outline-none transition focus:border-navy focus:ring-3 focus:ring-navy/12'
+  'w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm shadow-[0_1px_2px_rgba(16,14,46,0.04)] outline-none transition focus:border-crimson focus:ring-3 focus:ring-crimson/12 focus-visible:border-crimson focus-visible:ring-3 focus-visible:ring-crimson/15'
 
 export const labelCls = 'block text-sm font-medium text-slate-700 mb-1'
+
+// Shared button tokens — one scale so every page's buttons match.
+export const btnBase =
+  'inline-flex items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-sm font-semibold transition duration-150 disabled:opacity-60 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-crimson/30 focus-visible:ring-offset-1'
+export const btnPrimary = `${btnBase} bg-crimson text-white hover:bg-crimson-600 active:bg-crimson-700 shadow-[0_8px_20px_-10px_rgba(239,62,56,0.6)]`
+export const btnSecondary = `${btnBase} bg-navy text-white hover:bg-navy-700 active:bg-navy-800 shadow-[0_8px_20px_-10px_rgba(38,33,99,0.6)]`
+export const btnGhost = `${btnBase} bg-white text-slate-600 ring-1 ring-slate-200 hover:bg-slate-50 hover:text-slate-900`
+
+export function PrimaryBtn({ children, className = '', ...props }) {
+  return (
+    <button className={`${btnPrimary} ${className}`} {...props}>
+      {children}
+    </button>
+  )
+}
+
+export function SecondaryBtn({ children, className = '', ...props }) {
+  return (
+    <button className={`${btnSecondary} ${className}`} {...props}>
+      {children}
+    </button>
+  )
+}
+
+export function GhostBtn({ children, className = '', ...props }) {
+  return (
+    <button className={`${btnGhost} ${className}`} {...props}>
+      {children}
+    </button>
+  )
+}
+
+export function Badge({ children, tone = 'slate', className = '' }) {
+  const tones = {
+    slate: 'bg-slate-100 text-slate-600 ring-slate-200/70',
+    crimson: 'bg-crimson-50 text-crimson-700 ring-crimson-200/70',
+    navy: 'bg-navy-50 text-navy ring-navy-200/70',
+    emerald: 'bg-emerald-50 text-emerald-700 ring-emerald-200/70',
+    amber: 'bg-amber-50 text-amber-700 ring-amber-200/70',
+    sky: 'bg-sky-50 text-sky-700 ring-sky-200/70',
+  }
+  return (
+    <span className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-semibold uppercase tracking-wide ring-1 ring-inset ${tones[tone] || tones.slate} ${className}`}>
+      {children}
+    </span>
+  )
+}
+
+export function Spinner({ className = 'h-5 w-5', label = 'Loading…' }) {
+  return (
+    <span role="status" aria-label={label} className="inline-flex items-center justify-center">
+      <svg className={`animate-spin ${className}`} viewBox="0 0 24 24" fill="none" aria-hidden="true">
+        <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
+        <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 0 1 8-8v4a4 4 0 0 0-4 4H4z" />
+      </svg>
+      <span className="sr-only">{label}</span>
+    </span>
+  )
+}
+
+export function Skeleton({ className = '' }) {
+  return <div className={`animate-pulse rounded-lg bg-slate-100 ${className}`} aria-hidden="true" />
+}
+
+export function Modal({ open, onClose, title, children, footer, size = 'md' }) {
+  if (!open) return null
+  const widths = { sm: 'max-w-md', md: 'max-w-lg', lg: 'max-w-2xl', xl: 'max-w-4xl' }
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+      <div className="absolute inset-0 bg-slate-900/50 backdrop-blur-sm" onClick={onClose} aria-hidden="true" />
+      <div className={`relative w-full ${widths[size] || widths.md} rounded-2xl bg-white shadow-lift ring-1 ring-slate-200/80`} role="dialog" aria-modal="true">
+        {title && (
+          <div className="flex items-center justify-between border-b border-slate-100 px-6 py-4">
+            <h3 className="text-lg font-bold text-slate-900">{title}</h3>
+            <button onClick={onClose} className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700" aria-label="Close">
+              <svg className="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+                <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
+              </svg>
+            </button>
+          </div>
+        )}
+        <div className="max-h-[70vh] overflow-y-auto px-6 py-5">{children}</div>
+        {footer && <div className="flex justify-end gap-2 border-t border-slate-100 px-6 py-4">{footer}</div>}
+      </div>
+    </div>
+  )
+}
 
 export function Card({ className = '', children }) {
   return (
@@ -84,6 +171,20 @@ export function StatusBadge({ value }) {
     expired: 'bg-slate-100 text-slate-500 ring-slate-200/60',
     open: 'bg-emerald-100 text-emerald-700 ring-emerald-200/60',
     closed: 'bg-slate-100 text-slate-600 ring-slate-200/60',
+    // Catering event workflow (see CateringEvent::STATUSES).
+    quotation: 'bg-amber-100 text-amber-700 ring-amber-200/60',
+    inquiry: 'bg-sky-100 text-sky-700 ring-sky-200/60',
+    booked: 'bg-indigo-100 text-indigo-700 ring-indigo-200/60',
+    confirmed: 'bg-emerald-100 text-emerald-700 ring-emerald-200/60',
+    in_preparation: 'bg-orange-100 text-orange-700 ring-orange-200/60',
+    completed: 'bg-emerald-600 text-white ring-emerald-600',
+    cancelled: 'bg-crimson-100 text-crimson-700 ring-crimson-200/60',
+    // Catering enquiry lifecycle (see CateringEnquiry::STATUSES).
+    new: 'bg-sky-100 text-sky-700 ring-sky-200/60',
+    contacted: 'bg-indigo-100 text-indigo-700 ring-indigo-200/60',
+    follow_up: 'bg-amber-100 text-amber-700 ring-amber-200/60',
+    quotation_sent: 'bg-orange-100 text-orange-700 ring-orange-200/60',
+    lost: 'bg-slate-100 text-slate-600 ring-slate-200/60',
   }
   // Localized label; falls back to the raw value when no key exists yet.
   const key = `status.${value}`
@@ -99,32 +200,14 @@ export function StatusBadge({ value }) {
   )
 }
 
-export function PrimaryBtn({ children, className = '', ...props }) {
-  return (
-    <button
-      className={`rounded-xl bg-navy px-4 py-2.5 text-sm font-semibold text-white hover:bg-navy-700 disabled:opacity-60 transition ${className}`}
-      {...props}
-    >
-      {children}
-    </button>
-  )
-}
-
-export function GhostBtn({ children, className = '', ...props }) {
-  return (
-    <button
-      className={`rounded-xl bg-white px-4 py-2.5 text-sm font-medium text-slate-600 ring-1 ring-slate-200 hover:bg-slate-50 transition ${className}`}
-      {...props}
-    >
-      {children}
-    </button>
-  )
-}
-
 export const payLabel = {
   card: 'Card',
   cash: 'Cash',
   mobile: 'Mobile',
+  mobile_wallet: 'Mobile Wallet',
+  easypaisa: 'Easypaisa',
+  jazzcash: 'JazzCash',
+  bank_transfer: 'Bank Transfer',
   credit: 'Credit',
   partial: 'Partial',
   room: 'Room',

@@ -18,7 +18,7 @@
 
   /* Refined admin-console palette (POS is unaffected — it uses the base navy
      / crimson names above). */
-  --color-surface: #f4f6fb;   /* soft indigo-tinted page background */
+  --color-surface: #f7f8fc;   /* soft page background (light, premium) */
   --color-surface-2: #eef1f8; /* recessed panels / table headers */
   --color-ink: #0f1a2e;       /* near-black text */
   --color-ink-soft: #5b6678;  /* secondary text */
@@ -51,20 +51,37 @@
     font-family: 'Inter', ui-sans-serif, system-ui, -apple-system, sans-serif;
   }
   body {
-    background-color: #f4f5f7;
+    background-color: #f7f8fc;
     color: #1e2430;
     -webkit-font-smoothing: antialiased;
   }
   /* Urdu mode: readable Nastaliq typography (tall script — more line height). */
   html[dir='rtl'] {
-    font-family: 'Noto Nastaliq Urdu', 'Inter', ui-sans-serif, system-ui, sans-serif;
-  }
+    font-family: 'Noto Nastaliq Urdu', 'Inter', ui-sans-serif, system-ui, sans-serif;  }
   html[dir='rtl'] body {
     line-height: 1.9;
   }
   html[dir='rtl'] h1, html[dir='rtl'] h2, html[dir='rtl'] h3,
   html[dir='rtl'] .font-extrabold, html[dir='rtl'] .font-bold {
     line-height: 1.7;
+  }
+
+  /* Visible keyboard focus everywhere (never removed, only styled). */
+  :focus-visible {
+    outline: 2px solid var(--color-crimson);
+    outline-offset: 2px;
+    border-radius: 6px;
+  }
+
+  /* Respect users who prefer reduced motion: drop the 150ms transitions that
+     the design system adds on hover/focus, and stop decorative animations. */
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+      scroll-behavior: auto !important;
+    }
   }
 }
 
@@ -123,6 +140,33 @@
 .admin-table tbody tr:last-child > td {
   border-bottom: 0;
 }
+
+/* Module vertical pages' data tables (via ModuleTable): soft gradient header
+   band, zebra rows, hover highlight and hairline row rules so dense tables stay
+   scannable without each page file restating the styling. */
+.module-table thead {
+  background: linear-gradient(180deg, #f4f6fb 0%, #eef1f8 100%);
+  border-bottom: 1px solid #e4e9f2;
+}
+.module-table thead th {
+  border-bottom: 0;
+}
+.module-table tbody tr {
+  transition: background-color 0.12s;
+}
+.module-table tbody tr:nth-child(even) > td {
+  background-color: #fafbfd;
+}
+.module-table tbody tr:hover > td {
+  background-color: #f1f5fc;
+}
+.module-table tbody tr > td {
+  border-top: 1px solid #f0f3f9;
+}
+.module-table tbody tr:last-child > td {
+  border-bottom: 0;
+}
+
 
 /* Recessed "kbd / hint" chip used for shortcuts and secondary labels. */
 .hint-chip {
@@ -187,5 +231,17 @@
   [data-print-mode='kot'] #receipt-print * {
     visibility: hidden;
     display: none;
+  }
+}
+
+/* Respect users who prefer reduced motion: collapse animations/transitions. */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
   }
 }

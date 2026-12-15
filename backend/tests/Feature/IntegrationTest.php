@@ -147,9 +147,12 @@ class IntegrationTest extends TestCase
             $this->assertContains($product['id'], $ids, "{$type}: own product missing from catalog");
 
             // 4. A POS sale succeeds and snapshots the display currency + rate.
+            // Respect the product's configured minimum order (wholesale) so the
+            // happy-path sale is valid — min-order REJECTION is covered separately
+            // by WholesaleModuleTest.
             Sanctum::actingAs($this->cashier());
             $order = $this->postJson('/api/v1/orders', [
-                'items' => [['product_id' => $product['id'], 'quantity' => 1]],
+                'items' => [['product_id' => $product['id'], 'quantity' => max(1, (int) ($product['min_order_qty'] ?? 1))]],
                 'payment_method' => 'cash',
             ])->assertStatus(201)->json('data');
             $this->assertNotNull($order['display_total'], "{$type}: order display_total missing");

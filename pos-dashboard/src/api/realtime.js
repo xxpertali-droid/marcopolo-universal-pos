@@ -15,6 +15,25 @@ import { getToken } from './client.js'
 
 const WS_URL = import.meta.env.VITE_REALTIME_WS_URL || 'ws://127.0.0.1:6001'
 
+// Module-level notification bus. The fan-out server broadcasts every
+// notifications.changed pulse to the install's shared channel; the realtime
+// client emits it here so useNotifications can react without owning a socket
+// (the client itself lives in BusinessContext). The pulse carries only a
+// user_id — never notification content — so nothing sensitive is exposed.
+const notificationListeners = new Set()
+
+/** Subscribe to realtime notification pulses. Returns an unsubscribe fn. */
+export function onNotification(cb) {
+  notificationListeners.add(cb)
+  return () => notificationListeners.delete(cb)
+}
+
+function emitNotification(data) {
+  for (const cb of notificationListeners) {
+    try { cb(data) } catch { /* a listener must not break the socket */ }
+  }
+}
+
 /**
  * @param {object} opts
  * @param {(snapshot: object) => void} opts.onConfig  called with each pushed config snapshot
@@ -84,6 +103,10 @@ export function createRealtimeClient({ onConfig, onStatus }) {
       }
       if (msg.event === 'business.config.changed' && msg.data) {
         onConfig?.(msg.data)
+      } else if (msg.event === 'notifications.changed') {
+        // Content-free pulse (only the recipient's user id). Each client checks
+        // whether it is the recipient and re-fetches its own unread count.
+        emitNotification(msg.data || {})
       } else if (msg.type === 'error' && msg.message === 'unauthorized') {
         // Token rejected by the backend — do not keep retrying an invalid session.
         setStatus('offline')

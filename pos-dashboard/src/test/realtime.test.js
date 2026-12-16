@@ -2,7 +2,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 
 vi.mock('../api/client.js', () => ({ getToken: () => 'tok-123' }))
 
-import { createRealtimeClient } from '../api/realtime.js'
+import { createRealtimeClient, onNotification } from '../api/realtime.js'
 
 // A controllable fake WebSocket (property-style handlers, like the real API).
 class FakeWebSocket {
@@ -70,6 +70,37 @@ describe('createRealtimeClient', () => {
     ws.receive({ type: 'subscribed', channel: 'config.abc' })
     ws.receive({ type: 'pong' })
     expect(onConfig).not.toHaveBeenCalled()
+  })
+
+  it('emits a notifications.changed pulse to the notification bus (content-free)', () => {
+    const onConfig = vi.fn()
+    const cb = vi.fn()
+    const off = onNotification(cb)
+    try {
+      client = createRealtimeClient({ onConfig })
+      const ws = FakeWebSocket.instances[0]
+      ws.open()
+      ws.receive({ event: 'notifications.changed', channel: 'config.abc', data: { user_id: 7 } })
+      expect(cb).toHaveBeenCalledWith({ user_id: 7 })
+      // The config handler is NOT invoked for a notification pulse.
+      expect(onConfig).not.toHaveBeenCalled()
+    } finally {
+      off()
+    }
+  })
+
+  it('does not emit a config snapshot to notification listeners', () => {
+    const cb = vi.fn()
+    const off = onNotification(cb)
+    try {
+      client = createRealtimeClient({ onConfig: vi.fn() })
+      const ws = FakeWebSocket.instances[0]
+      ws.open()
+      ws.receive({ event: 'business.config.changed', data: { business_type: 'retail' } })
+      expect(cb).not.toHaveBeenCalled()
+    } finally {
+      off()
+    }
   })
 
   it('reconnects after a drop and reports online/offline', () => {

@@ -349,7 +349,9 @@ class BusinessTypeDemoSeeder extends Seeder
 
         // Remove demo-marked users; real admin/super-owner logins are kept.
         DB::table('users')->where('email', 'LIKE', '%'.self::DEMO_EMAIL)->delete();
-        DB::table('settings')->where('key', 'demo_seeded')->delete();
+        // Route through the model so the settings cache / in-request memo are
+        // invalidated (a raw DB delete would leave them stale).
+        \App\Models\Setting::forget('demo_seeded');
     }
 
     // ---------------------------------------------------------------------

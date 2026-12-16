@@ -20,7 +20,7 @@ class ReportTest extends TestCase
     private function user(string $role, string $name): User
     {
         return User::create([
-            'name' => $name, 'email' => $role.'-'.$name.'@test.local', 'phone' => '+1000'.rand(100000, 999999),
+            'name' => $name, 'email' => $role.'-'.$name.'@test.local', 'phone' => '+1'.substr(md5(uniqid('', true)), 0, 16),
             'password' => Hash::make('password123'), 'role' => $role, 'status' => 'active',
         ]);
     }

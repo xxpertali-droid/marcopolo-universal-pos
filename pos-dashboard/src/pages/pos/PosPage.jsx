@@ -95,7 +95,7 @@ export default function PosPage() {
         api.get('/customers', { params: { per_page: 100 } }),
         api.get('/settings'),
       ])
-      setProducts((p.data.data || []).filter((x) => matchesBusinessType(x, businessType)))
+      setProducts((p.data.data || []).filter((x) => matchesBusinessType(x, businessType) && x.is_active !== false))
       setCategories(['All', ...c.data.data.map((x) => x.name)])
       setCustomers(cust.data.data.items)
       setTaxRate(Number(s.data.data.tax_rate) || DEFAULT_TAX_RATE)
@@ -111,14 +111,14 @@ export default function PosPage() {
         applyCurrencyConfig(s.data.data.currency_config || s.data.data.currency)
       }
       setError('')
-      // Cache the catalog (business-scoped) so the POS still works offline.
-      await saveProducts((p.data.data || []).filter((x) => matchesBusinessType(x, businessType)))
+      // Cache the catalog (business-scoped, active only) so the POS still works offline.
+      await saveProducts((p.data.data || []).filter((x) => matchesBusinessType(x, businessType) && x.is_active !== false))
     } catch (e) {
       // Offline fallback: serve the cached product catalog.
       try {
         const cached = await getProducts()
         if (cached.length) {
-          setProducts(cached.filter((x) => matchesBusinessType(x, businessType)))
+          setProducts(cached.filter((x) => matchesBusinessType(x, businessType) && x.is_active !== false))
           setCategories(['All', ...Array.from(new Set(cached.map((x) => x.category?.name).filter(Boolean)))])
           setTaxRate(Number(localStorage.getItem('marcopolo_tax') || DEFAULT_TAX_RATE))
           setError('You are offline — showing cached catalog. Sales will sync when you reconnect.')
@@ -466,6 +466,17 @@ export default function PosPage() {
     setToast('Order resumed')
   }
 
+  // A backend 422 with an `items` validation error means at least one cart line
+  // references a product the backend no longer accepts — deactivated, deleted or
+  // belonging to another business (e.g. deactivated by an admin after this page
+  // loaded its catalog). The catalog here is a snapshot taken at page load, so
+  // the stale line must be dropped from the cart or the cashier is stuck in a
+  // retry loop against the same un-sellable item. Refresh the catalog so
+  // `products` re-filters `is_active`, which makes `cartItems` (built from
+  // `products`) drop the unavailable line on the next render.
+  const isUnavailableProductError = (e) =>
+    e?.response?.status === 422 && !!e.response?.data?.errors?.items
+
   const completeOrder = async (method, paidAmount, payments) => {
     // A split tender hands us normalized `payments[]` (method_code + amount +
     // optional change) instead of a single method; the backend derives the
@@ -588,7 +599,16 @@ export default function PosPage() {
       setMobileCartOpen(false)
       await load()
     } catch (e) {
-      setToast(e.response?.data?.message || 'Could not complete the order')
+      if (isUnavailableProductError(e)) {
+        // Refresh the catalog so the grid AND the cart agree with the DB. Any
+        // line that is now inactive is dropped from `cartItems` automatically
+        // (cartItems joins cart ids to `products`), so the cashier can check out
+        // the remaining valid lines instead of retrying the same stale item.
+        await load()
+        setToast(e.response?.data?.errors?.items?.[0] || 'A selected product is no longer available. The product list was refreshed.')
+      } else {
+        setToast(e.response?.data?.message || 'Could not complete the order')
+      }
       setCheckoutOpen(false)
     }
   }

@@ -31,7 +31,7 @@ class LoyaltyRedemptionTest extends TestCase
     private function user(string $role = 'cashier'): User
     {
         return User::create([
-            'name' => ucfirst($role), 'email' => $role.'-loy@test.local', 'phone' => '+1000'.rand(100000, 999999),
+            'name' => ucfirst($role), 'email' => $role.'-loy@test.local', 'phone' => '+1'.substr(md5(uniqid('', true)), 0, 16),
             'password' => Hash::make('password'), 'role' => $role, 'status' => 'active',
         ]);
     }
@@ -49,7 +49,7 @@ class LoyaltyRedemptionTest extends TestCase
     private function customer(int $points = 0): Customer
     {
         return Customer::create([
-            'name' => 'Loyal Customer', 'phone' => '+1000'.rand(100000, 999999),
+            'name' => 'Loyal Customer', 'phone' => '+1'.substr(md5(uniqid('', true)), 0, 16),
             'balance' => 0, 'loyalty_points' => $points,
         ]);
     }

@@ -33,6 +33,7 @@ use App\Http\Controllers\Api\V1\WholesaleController;
 use App\Http\Controllers\Api\V1\GarmentsController;
 use App\Http\Controllers\Api\V1\ElectronicsController;
 use App\Http\Controllers\Api\V1\DemoDataController;
+use App\Http\Controllers\Api\V1\AdminSystemResetController;
 use App\Http\Controllers\Api\V1\BackupController;
 use App\Http\Controllers\Api\V1\AuditLogController;
 
@@ -515,6 +516,11 @@ Route::prefix('v1')->group(function () {
             // Demo data (super_owner only): seed a full Pakistani dataset / safely reset it.
             Route::post('/demo/seed', [DemoDataController::class, 'seed'])->middleware('role:super_owner');
             Route::post('/demo/reset', [DemoDataController::class, 'reset'])->middleware('role:super_owner');
+
+            // System reset (super_owner only): exact preview counts + destructive
+            // reset with a server-side RESET token check.
+            Route::get('/admin/system-reset/preview', [AdminSystemResetController::class, 'preview'])->middleware('role:super_owner');
+            Route::post('/admin/system-reset', [AdminSystemResetController::class, 'reset'])->middleware('role:super_owner');
 
             // Backup & Restore (admin only): real mysqldump + files ZIP, safety
             // backup before restore, integrity verification, upload, scheduled +

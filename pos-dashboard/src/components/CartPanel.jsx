@@ -53,13 +53,13 @@ export default function CartPanel({
 
   return (
     <section className="bg-white rounded-2xl shadow-[0_1px_2px_rgba(16,14,46,0.05),0_12px_32px_-18px_rgba(16,14,46,0.20)] ring-1 ring-slate-200/60 flex flex-col max-h-[80vh] overflow-hidden">
-      <div className="p-5 border-b border-slate-100 flex items-center justify-between">
+      <div className="p-5 border-b border-slate-100 flex items-center justify-between shrink-0">
         <h2 className="text-lg font-bold tracking-tight text-slate-900">{t('pos.currentOrder')}</h2>
         <span className="text-xs text-slate-500">{count} {t('common.orders')}</span>
       </div>
 
       {/* Customer selection */}
-      <div className="px-5 pt-4">
+      <div className="px-5 pt-4 shrink-0">
         <label className="block text-[11px] font-semibold uppercase tracking-wide text-slate-400 mb-1">
           {t('nav.customers')}
         </label>
@@ -81,7 +81,7 @@ export default function CartPanel({
       {/* Held orders — capped & scrollable so a long list never overlaps the
           cart items below (the section clips overflow with overflow-hidden). */}
       {heldOrders.length > 0 && (
-        <div className="px-5 pt-3 shrink-0">
+        <div className="px-5 pt-3 shrink-0 overflow-hidden">
           <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-400 mb-1.5">{t('nav.heldOrders')}</p>
           <div className="space-y-1.5 max-h-[28vh] overflow-y-auto pr-1">
             {heldOrders.map((h) => (
@@ -152,7 +152,7 @@ export default function CartPanel({
         )}
       </div>
 
-      <div className="p-5 border-t border-slate-100 space-y-2">
+      <div className="p-5 border-t border-slate-100 space-y-2 shrink-0">
         {items.length > 0 && (
           <div className="flex items-center justify-between gap-3">
             <label className="text-sm text-slate-500 whitespace-nowrap">{t('pos.discount')}</label>

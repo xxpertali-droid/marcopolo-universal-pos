@@ -22,6 +22,14 @@ export const api = axios.create({
 api.interceptors.request.use((config) => {
   const token = getToken()
   if (token) config.headers.Authorization = `Bearer ${token}`
+  // Tell the backend which locale to return validation / framework messages in.
+  // The locale is the same one LocaleContext persists, so a localized API error
+  // matches the language the user is currently seeing. Read from storage so the
+  // interceptor stays stateless (no React dependency); falls back to 'en'.
+  try {
+    const locale = localStorage.getItem('marcopolo:locale') || 'en'
+    config.headers['X-Locale'] = locale
+  } catch { /* storage unavailable */ }
   return config
 })
 

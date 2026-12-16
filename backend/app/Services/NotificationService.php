@@ -95,7 +95,7 @@ class NotificationService
             $data['dedupe_key'] = $dedupeKey;
         }
 
-        return UserNotification::create([
+        $notification = UserNotification::create([
             'user_id' => $userId,
             'type' => $type,
             'title' => $title,
@@ -104,6 +104,14 @@ class NotificationService
             'branch_id' => $branchId,
             'priority' => $priority,
         ]);
+
+        // Event-driven fast path: nudge the recipient's UI over the realtime
+        // socket so the bell updates without a browser refresh (the frontend
+        // keeps polling as its reliable fallback). Queued — never blocks the
+        // request that created the notification.
+        \App\Jobs\PublishNotificationPulse::dispatch($userId);
+
+        return $notification;
     }
 
     /**

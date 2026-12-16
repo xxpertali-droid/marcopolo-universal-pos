@@ -1,9 +1,8 @@
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import { NavLink, useLocation } from 'react-router-dom'
 import { Icon } from '../../icons.jsx'
 import { useLocale } from '../../i18n/LocaleContext.jsx'
 import { visibleNav } from './nav.js'
-import api from '../../api/client.js'
 import { useBusiness } from '../../context/BusinessContext.jsx'
 
 function Group({ group, collapsed, activePath }) {
@@ -83,22 +82,12 @@ function Group({ group, collapsed, activePath }) {
 
 export default function Sidebar({ collapsed, onToggle, mobileOpen, onMobileClose }) {
   const { pathname } = useLocation()
-  const { superOwner } = useBusiness()
-  // Business identity + active vertical modules, used for the brand name and
-  // for gating vertical nav items (restaurant tables/KDS, bakery, ...).
-  const [businessName, setBusinessName] = useState('MarcoPolo')
-  const [activeModules, setActiveModules] = useState({})
-
-  useEffect(() => {
-    api.get('/settings')
-      .then((r) => {
-        const d = r.data?.data
-        if (!d) return
-        if (d.business_name) setBusinessName(d.business_name)
-        setActiveModules(d.active_modules || {})
-      })
-      .catch(() => { /* keep the default brand + base nav on failure */ })
-  }, [])
+  // Business identity + active vertical modules, read from the single source of
+  // truth (BusinessContext). The context updates in realtime when an admin
+  // changes config, so the brand name and gated vertical nav items (restaurant
+  // tables/KDS, bakery, ...) reflect the change instantly — no local fetch, no
+  // duplicate /settings request.
+  const { superOwner, businessName, activeModules } = useBusiness()
 
   const nav = visibleNav(activeModules, superOwner)
 

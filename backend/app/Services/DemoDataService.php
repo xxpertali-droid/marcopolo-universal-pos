@@ -39,7 +39,10 @@ class DemoDataService
             $counts['suppliers'] = DB::table('suppliers')->where('email', 'LIKE', '%@demo.marcopolo.test')->delete();
             $counts['users'] = DB::table('users')->where('email', 'LIKE', '%@demo.marcopolo.test')->delete();
 
-            DB::table('settings')->where('key', 'demo_seeded')->delete();
+            // Reset the demo-seeded flag through the model so the settings cache
+            // and the in-request memo are invalidated (a raw DB delete would
+            // leave them stale).
+            Setting::forget('demo_seeded');
         });
 
         return $counts;

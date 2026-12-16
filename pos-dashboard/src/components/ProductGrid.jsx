@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { formatMoney, useCurrency } from '../utils/currency.js'
+import { useLocale } from '../i18n/LocaleContext.jsx'
 
 const fmt = formatMoney
 
@@ -25,6 +26,7 @@ const expiryDaysLeft = (p) => {
  */
 function CardImage({ p }) {
   const [error, setError] = useState(false)
+  const { t } = useLocale()
   const showImg = p?.image_url && !error
 
   return (
@@ -43,7 +45,7 @@ function CardImage({ p }) {
             {p.emoji || '📦'}
           </span>
           <span className="text-[9px] font-semibold uppercase tracking-wider text-slate-400">
-            No image
+            {t('productGrid.noImage')}
           </span>
         </div>
       )}
@@ -53,6 +55,7 @@ function CardImage({ p }) {
 
 export default function ProductGrid({ products, categories, cart, onAdd, category, setCategory, touch = false }) {
   useCurrency()
+  const { t } = useLocale()
   return (
     <section className="rounded-2xl bg-white p-5 shadow-[0_1px_2px_rgba(16,14,46,0.05),0_12px_32px_-18px_rgba(16,14,46,0.20)] ring-1 ring-slate-200/60">
       <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
@@ -80,7 +83,7 @@ export default function ProductGrid({ products, categories, cart, onAdd, categor
       </div>
 
       {products.length === 0 ? (
-        <p className="text-center text-sm text-slate-400 py-12">No products match your search.</p>
+        <p className="text-center text-sm text-slate-400 py-12">{t('productGrid.empty')}</p>
       ) : (
         <div className={`grid gap-3 ${touch ? 'grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 2xl:grid-cols-5' : 'grid-cols-2 sm:grid-cols-3 xl:grid-cols-4'}`}>
           {products.map((p) => {
@@ -147,7 +150,7 @@ export default function ProductGrid({ products, categories, cart, onAdd, categor
 
                   <div className="mt-1 text-[10px] font-medium truncate">
                     {out ? (
-                      <span className="text-red-500">Out of stock</span>
+                      <span className="text-red-500">{t('productGrid.outOfStock')}</span>
                     ) : low ? (
                       <span className="text-amber-600">Low stock · {avail}</span>
                     ) : (

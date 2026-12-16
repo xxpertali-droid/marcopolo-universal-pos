@@ -23,6 +23,13 @@ return Application::configure(basePath: dirname(__DIR__))
             // `flag:<key>` → 403 unless the business option is enabled in Settings.
             'flag' => \App\Http\Middleware\FlagMiddleware::class,
         ]);
+
+        // Resolve the request locale from the signed-in user's preference (or the
+        // client's X-Locale header) so validation & other framework messages are
+        // returned in the user's chosen language (en / roman-ur / ur).
+        $middleware->api(append: [
+            \App\Http\Middleware\SetLocale::class,
+        ]);
     })
     ->withExceptions(function (Exceptions $exceptions): void {
         // Always render API requests (even without an Accept header) as JSON,

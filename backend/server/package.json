@@ -1,0 +1,13 @@
+{
+  "name": "marcopolo-realtime-server",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "description": "WebSocket fan-out server for realtime business-config updates (MarcoPolo Universal POS).",
+  "scripts": {
+    "start": "node realtime-server.mjs"
+  },
+  "dependencies": {
+    "ws": "^8.23.3"
+  }
+}

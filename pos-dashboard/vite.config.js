@@ -4,6 +4,18 @@ import tailwindcss from '@tailwindcss/vite'
 
 export default defineConfig({
   plugins: [react(), tailwindcss()],
+  // Dev proxy: the frontend uses VITE_API_URL=/api/v1 (relative), so API calls
+  // must be forwarded to the Laravel backend on 8000. Without this, /api/*
+  // requests hit the Vite dev server and 404, and login shows a misleading
+  // "Invalid credentials" (the frontend's own i18n fallback string).
+  server: {
+    proxy: {
+      '/api': {
+        target: 'http://127.0.0.1:8000',
+        changeOrigin: true,
+      },
+    },
+  },
   test: {
     environment: 'jsdom',
     globals: true,

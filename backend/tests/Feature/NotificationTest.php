@@ -2,13 +2,17 @@
 
 namespace Tests\Feature;
 
+use App\Models\Backup;
 use App\Models\Category;
 use App\Models\Product;
 use App\Models\User;
 use App\Models\UserNotification;
+use App\Services\BackupService;
+use App\Jobs\PublishNotificationPulse;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Queue;
 use Laravel\Sanctum\Sanctum;
 use Tests\TestCase;
 
@@ -284,5 +288,52 @@ class NotificationTest extends TestCase
         ]);
 
         $this->assertSame(0, UserNotification::where('user_id', $admin->id)->where('type', 'expiry')->count());
+    }
+
+    public function test_notification_creation_dispatches_a_realtime_pulse(): void
+    {
+        Queue::fake();
+
+        $admin = $this->user('admin');
+        $this->sale($this->user('cashier'), $this->product());
+
+        // The recipient gets a content-free realtime pulse (queued, so the sale
+        // request never blocks on a synchronous fan-out HTTP call).
+        Queue::assertPushed(PublishNotificationPulse::class, fn ($job) => $job->userId === $admin->id);
+    }
+
+    public function test_scheduled_backup_failure_creates_a_system_alert(): void
+    {
+        $admin = $this->user('admin');
+
+        $service = \Mockery::mock(BackupService::class)->makePartial();
+        $service->shouldReceive('scheduleEnabled')->with('daily')->andReturn(true);
+        $service->shouldReceive('create')->andThrow(new \RuntimeException('mysqldump failed'));
+
+        $this->assertNull($service->runScheduledIfDue('daily'));
+
+        $n = UserNotification::where('user_id', $admin->id)->where('type', 'system')->first();
+        $this->assertNotNull($n);
+        $this->assertStringContainsString('failed', $n->title);
+    }
+
+    public function test_scheduled_backup_success_creates_a_system_alert(): void
+    {
+        $admin = $this->user('admin');
+        $backup = Backup::create([
+            'filename' => 'sched-success-'.uniqid().'.zip', 'type' => 'daily',
+            'scope' => 'full', 'size_bytes' => 100, 'status' => 'completed',
+        ]);
+
+        $service = \Mockery::mock(BackupService::class)->makePartial();
+        $service->shouldReceive('scheduleEnabled')->with('daily')->andReturn(true);
+        $service->shouldReceive('create')->andReturn($backup);
+
+        $this->assertSame($backup->id, $service->runScheduledIfDue('daily')->id);
+
+        $n = UserNotification::where('user_id', $admin->id)->where('type', 'system')->first();
+        $this->assertNotNull($n);
+        $this->assertStringContainsString('Backup completed', $n->title);
+        $this->assertSame($backup->id, $n->data['backup_id']);
     }
 }

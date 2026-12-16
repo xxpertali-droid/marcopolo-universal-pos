@@ -531,7 +531,21 @@ class BackupService
         $scope = Setting::value('backup_scope', 'full');
 
         try {
-            return $this->create($kind, $scope, null, 'Scheduled '.$kind.' backup');
+            $backup = $this->create($kind, $scope, null, 'Scheduled '.$kind.' backup');
+
+            // System alert so admins know the unattended backup succeeded
+            // (the 'system' notification preference gates this per user).
+            NotificationService::notifyAdmins(
+                'system',
+                'Backup completed',
+                ucfirst($kind).' backup succeeded · '.$backup->filename,
+                ['backup_id' => $backup->id, 'target_url' => '/admin/backup-restore'],
+                'normal',
+                null,
+                'backup-'.$kind.'-'.$backup->id,
+            );
+
+            return $backup;
         } catch (RuntimeException $e) {
             Backup::create([
                 'filename' => 'backup-'.$kind.'-failed-'.now()->format('Ymd_His').'-'.substr(uniqid(), -4).'.zip',
@@ -541,6 +555,17 @@ class BackupService
                 'status' => 'failed',
                 'error' => $e->getMessage(),
             ]);
+
+            // Alert admins that the unattended backup failed (system status).
+            NotificationService::notifyAdmins(
+                'system',
+                'Backup failed',
+                ucfirst($kind).' backup failed: '.$e->getMessage(),
+                ['target_url' => '/admin/backup-restore'],
+                'high',
+                null,
+                'backup-fail-'.$kind.'-'.now()->format('YmdHis'),
+            );
 
             return null;
         }

@@ -1,5 +1,6 @@
 import { formatMoney, useCurrency } from '../utils/currency.js'
 import { formatTime } from '../utils/date.js'
+import { useLocale } from '../i18n/LocaleContext.jsx'
 
 const fmt = formatMoney
 

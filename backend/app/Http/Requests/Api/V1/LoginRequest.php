@@ -30,9 +30,11 @@ class LoginRequest extends FormRequest
 
     public function messages(): array
     {
+        // Resolved through the locale files so the message is returned in the
+        // user's chosen language (en / roman-ur / ur) — see SetLocale middleware.
         return [
-            'login.required' => 'Email or phone is required',
-            'password.required' => 'Password is required',
+            'login.required' => __('validation.custom.login.required'),
+            'password.required' => __('validation.custom.password.required'),
         ];
     }
 }

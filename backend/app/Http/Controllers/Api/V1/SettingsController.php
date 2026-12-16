@@ -65,33 +65,10 @@ class SettingsController extends Controller
      */
     public function index()
     {
-        $taxRate = Setting::taxRate();
-        $currency = CurrencyService::config();
-
         return response()->json([
             'success' => true,
             'message' => 'Settings retrieved successfully',
-            'data' => array_merge([
-                'tax_rate' => $taxRate,
-                'tax_rate_percent' => round($taxRate * 100, 2),
-                'currency' => $currency['code'],
-                'currency_config' => $currency,
-                'business_name' => Setting::value('business_name', 'Brew & Co.'),
-                'business_address' => Setting::value('business_address', ''),
-                'business_phone' => Setting::value('business_phone', ''),
-                'business_email' => Setting::value('business_email', ''),
-                'receipt_width' => Setting::value('receipt_width', '80'),
-                'receipt_footer' => Setting::value('receipt_footer', 'Thank you for your purchase!'),
-                'print_receipt' => Setting::value('print_receipt', '1') === '1',
-                'locale' => Setting::value('locale', 'en'),
-                'business_type' => BusinessType::resolve(Setting::value('business_type')),
-                'business_types' => BusinessType::all(),
-                'active_modules' => BusinessType::activeModules(),
-                'module_overrides' => BusinessType::moduleOverrides(BusinessType::resolve(Setting::value('business_type'))),
-                'default_units' => BusinessType::defaultUnits(),
-                'product_attributes' => BusinessType::productAttributes(),
-                'business_flags' => $this->businessFlags(BusinessType::resolve(Setting::value('business_type'))),
-            ], CurrencyService::rateMeta()),
+            'data' => \App\Services\BusinessConfigService::snapshot(),
         ]);
     }
 

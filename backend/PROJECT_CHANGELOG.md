@@ -3,6 +3,34 @@
 > Significant modifications, newest first. Backend = `C:\Projects\backend`,
 > Frontend = `C:\Projects\pos-dashboard`.
 
+## 2026-12-17 — Notification system: full audit + restore (event-driven realtime + backup alerts)
+
+**Audit.** The in-app notification system (bell, unread badge, dropdown, history,
+preferences, mark-read/all, role + branch scoping, dedupe, i18n in en/roman-ur/ur)
+was already implemented and wired since the initial commit; nothing was removed on
+this branch. The full inventory and event-coverage matrix are in
+`NOTIFICATION_SYSTEM_AUDIT.md` (repo root).
+
+- **Event-driven realtime:** a content-free `notifications.changed` pulse (carries
+  only `user_id`) is now pushed on the existing per-install WebSocket channel via a
+  new queued job `App\Jobs\PublishNotificationPulse` (`RealtimeService::publishNotification`),
+  dispatched from `NotificationService::notify()` only when a real row is created.
+  The frontend (`realtime.js` module bus + `useNotifications`) refreshes its own
+  indexed unread count on the pulse for its own user, debounced. Queued so the POS
+  hot path never blocks on a synchronous fan-out HTTP call; the 30s polling remains
+  the reliable fallback when the socket or queue worker is down.
+- **Backup / system-status alerts (fills the dormant `system` preference):**
+  `BackupService::runScheduledIfDue()` now notifies active admins with a `system`
+  notification on scheduled-backup success ("Backup completed") and failure
+  ("Backup failed"), both pointing at `/admin/backup-restore`. No-op when no admins.
+- **Tests:** `NotificationTest` +3 (18 total — pulse dispatched on notify; scheduled
+  backup success/failure creates a `system` alert); `realtime.test.js` +2 (8 total —
+  pulse reaches the bus; config snapshots never leak to the notification bus).
+- **Verified:** `NotificationTest` 18/18; backup scheduled test (real mysqldump)
+  passes; frontend Vitest 194/194 (29 files); `npm run build` succeeds; all
+  notification i18n keys present in en / roman-ur / ur. No DB reset, no record
+  deletion, no preference change.
+
 ## 2026-12-15 — Security fix: cashier group now excludes self-registered customers (C1) + refund no longer leaks exception text (H1)
 
 **Security.** A security-review pass found a CRITICAL authorization bypass: the

@@ -13,6 +13,24 @@ const TYPE_LABELS = {
   purchase: 'Purchases', register: 'Cash Register', low_stock: 'Low Stock', expiry: 'Expiry', user: 'Users', system: 'System',
 }
 
+// Map a concrete notification type to its preference-category key. The backend
+// stores preferences per CATEGORY (NotificationService::TYPES), e.g. the single
+// types `sale` and `refund` both live under the `sales` category — so a type's
+// checkbox must read/write `prefs[category]`, not `prefs[type]`. Without this,
+// only categories whose key happens to equal a type name (register, low_stock,
+// expiry) ever appear checked, and toggling the rest silently no-ops because the
+// backend drops the unknown key.
+const TYPE_TO_PREF = {
+  sale: 'sales', refund: 'sales',
+  purchase: 'purchases',
+  payment: 'payments',
+  expense: 'expenses',
+  register: 'register',
+  low_stock: 'low_stock',
+  expiry: 'expiry',
+  user: 'users',
+}
+
 export default function NotificationsPage() {
   const { t } = useLocale()
   const navigate = useNavigate()
@@ -46,7 +64,7 @@ export default function NotificationsPage() {
     setClientPrefs(readClientPrefs())
   }, [])
 
-  const toggleType = async (key) => { await setPreference(key, !prefs[key]) }
+  const toggleType = async (key) => { const prefKey = TYPE_TO_PREF[key]; await setPreference(prefKey, !prefs[prefKey]) }
   const toggleClient = (key) => setClientPrefs(writeClientPrefs({ [key]: !clientPrefs[key] }))
   const enableBrowser = async () => { const p = await requestBrowserPermission(); setPerm(p); if (p === 'granted') toggleClient('browser') }
 
@@ -90,7 +108,7 @@ export default function NotificationsPage() {
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
           {Object.entries(TYPE_LABELS).filter(([k]) => k !== 'system').map(([k, label]) => (
             <label key={k} className="flex items-center gap-2 text-sm text-slate-600">
-              <input type="checkbox" checked={!!prefs[k]} onChange={() => toggleType(k)} className="h-4 w-4 rounded" />
+              <input type="checkbox" checked={!!prefs[TYPE_TO_PREF[k]]} onChange={() => toggleType(k)} className="h-4 w-4 rounded" />
               {label}
             </label>
           ))}

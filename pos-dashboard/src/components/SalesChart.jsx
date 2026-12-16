@@ -5,11 +5,13 @@ const H = 220
 const P = 24
 
 import { formatMoney, useCurrency } from '../utils/currency.js'
+import { useLocale } from '../i18n/LocaleContext.jsx'
 
 const fmt = formatMoney
 
 export default function SalesChart({ data }) {
   useCurrency()
+  const { t } = useLocale()
   const [hover, setHover] = useState(null)
   const hasData = Array.isArray(data) && data.length > 0 && data.some((d) => Number(d.value) > 0)
 
@@ -18,12 +20,12 @@ export default function SalesChart({ data }) {
       <section className="bg-white rounded-2xl p-5 shadow-card ring-1 ring-slate-200/70">
         <div className="flex items-center justify-between mb-4">
           <div>
-            <h2 className="font-semibold">Sales — Last 7 Days</h2>
-            <p className="text-xs text-slate-500">Revenue per day</p>
+            <h2 className="font-semibold">{t('salesChart.title')}</h2>
+            <p className="text-xs text-slate-500">{t('salesChart.revenuePerDay')}</p>
           </div>
         </div>
         <div className="h-[180px] grid place-items-center text-sm text-slate-400">
-          No sales yet this week.
+          {t('salesChart.empty')}
         </div>
       </section>
     )
@@ -54,8 +56,8 @@ export default function SalesChart({ data }) {
     <section className="bg-white rounded-2xl p-5 shadow-card ring-1 ring-slate-200/70">
       <div className="flex items-center justify-between mb-4">
         <div>
-          <h2 className="font-semibold">Sales — Last 7 Days</h2>
-          <p className="text-xs text-slate-500">Revenue per day</p>
+          <h2 className="font-semibold">{t('salesChart.title')}</h2>
+          <p className="text-xs text-slate-500">{t('salesChart.revenuePerDay')}</p>
         </div>
       </div>
 

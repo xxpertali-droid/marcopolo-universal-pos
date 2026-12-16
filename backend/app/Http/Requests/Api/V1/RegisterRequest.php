@@ -32,12 +32,14 @@ class RegisterRequest extends FormRequest
 
     public function messages(): array
     {
+        // Resolved through the locale files so the message is returned in the
+        // user's chosen language (en / roman-ur / ur) — see SetLocale middleware.
         return [
-            'email.unique' => 'This email is already registered',
-            'phone.unique' => 'This phone number is already registered',
-            'password.min' => 'Password must be at least 8 characters',
-            'password.regex' => 'Password must contain at least one letter and one number',
-            'password.confirmed' => 'Password confirmation does not match',
+            'email.unique' => __('validation.custom.email.unique'),
+            'phone.unique' => __('validation.custom.phone.unique'),
+            'password.min' => __('validation.custom.password.min'),
+            'password.regex' => __('validation.custom.password.regex'),
+            'password.confirmed' => __('validation.custom.password.confirmed'),
         ];
     }
 }

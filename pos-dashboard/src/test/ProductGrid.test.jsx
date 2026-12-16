@@ -1,7 +1,10 @@
 import { describe, it, expect, beforeEach } from 'vitest'
 import { render, screen, fireEvent, act } from '@testing-library/react'
+import { LocaleProvider } from '../i18n/LocaleContext.jsx'
 import { applyCurrencyConfig } from '../utils/currency.js'
 import ProductGrid from '../components/ProductGrid.jsx'
+
+const wrap = (ui) => render(<LocaleProvider>{ui}</LocaleProvider>)
 
 const product = {
   id: 1,
@@ -23,7 +26,7 @@ beforeEach(() => {
 
 describe('ProductGrid currency reactivity (reported POS bug)', () => {
   it('renders the base price in PKR', () => {
-    render(
+    wrap(
       <ProductGrid
         products={[product]} categories={['All', 'Coffee']} cart={{}}
         onAdd={noop} category="All" setCategory={noop}
@@ -33,7 +36,7 @@ describe('ProductGrid currency reactivity (reported POS bug)', () => {
   })
 
   it('re-renders the price when the display currency changes to USD (no refresh)', () => {
-    render(
+    wrap(
       <ProductGrid
         products={[product]} categories={['All', 'Coffee']} cart={{}}
         onAdd={noop} category="All" setCategory={noop}
@@ -51,7 +54,7 @@ describe('ProductGrid currency reactivity (reported POS bug)', () => {
   })
 
   it('switches back and forth accurately (PKR -> USD -> GBP)', () => {
-    render(
+    wrap(
       <ProductGrid
         products={[product]} categories={['All', 'Coffee']} cart={{}}
         onAdd={noop} category="All" setCategory={noop}
@@ -66,7 +69,7 @@ describe('ProductGrid currency reactivity (reported POS bug)', () => {
   })
 
   it('shows low-stock and quantity badges independently of currency', () => {
-    render(
+    wrap(
       <ProductGrid
         products={[product]} categories={['All', 'Coffee']} cart={{ 1: 2 }}
         onAdd={noop} category="All" setCategory={noop}
@@ -80,7 +83,7 @@ describe('ProductGrid currency reactivity (reported POS bug)', () => {
 describe('ProductGrid product images', () => {
   it('renders a real uploaded image with object-fit cover when image_url exists', () => {
     const withImg = { ...product, image_url: 'http://localhost:8000/storage/products/latte.jpg' }
-    render(
+    wrap(
       <ProductGrid products={[withImg]} categories={['All']} cart={{}} onAdd={noop} category="All" setCategory={noop} />
     )
     const img = screen.getByRole('img', { name: 'Latte' })
@@ -92,7 +95,7 @@ describe('ProductGrid product images', () => {
 
   it('shows a clean placeholder (no <img>) when the product has no image', () => {
     const noImg = { ...product, image_url: null }
-    render(
+    wrap(
       <ProductGrid products={[noImg]} categories={['All']} cart={{}} onAdd={noop} category="All" setCategory={noop} />
     )
     expect(screen.queryByRole('img')).not.toBeInTheDocument()
@@ -103,7 +106,7 @@ describe('ProductGrid product images', () => {
 
   it('falls back to the placeholder when an image fails to load', () => {
     const withImg = { ...product, image_url: 'http://localhost:8000/storage/products/gone.jpg' }
-    render(
+    wrap(
       <ProductGrid products={[withImg]} categories={['All']} cart={{}} onAdd={noop} category="All" setCategory={noop} />
     )
     const img = screen.getByRole('img', { name: 'Latte' })
@@ -128,7 +131,7 @@ describe('ProductGrid non-inventory services', () => {
   }
 
   it('a non-inventory service is tappable despite zero stock', () => {
-    render(
+    wrap(
       <ProductGrid products={[service]} categories={['All']} cart={{}} onAdd={noop} category="All" setCategory={noop} />
     )
     const card = screen.getByRole('button', { name: /Birthday Package/ })
@@ -137,7 +140,7 @@ describe('ProductGrid non-inventory services', () => {
 
   it('a physical product with zero stock stays disabled (regression)', () => {
     const out = { ...product, available_stock: 0, stock_quantity: 0, tracks_stock: true }
-    render(
+    wrap(
       <ProductGrid products={[out]} categories={['All']} cart={{}} onAdd={noop} category="All" setCategory={noop} />
     )
     const card = screen.getByRole('button', { name: /Latte/ })

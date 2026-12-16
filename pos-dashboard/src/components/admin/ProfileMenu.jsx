@@ -59,13 +59,13 @@ export default function ProfileMenu() {
 
           <div className="py-2 space-y-0.5">
             <button onClick={() => { setModal('profile'); setOpen(false) }} className="flex w-full items-center gap-2 rounded-lg px-2 py-2 text-sm text-slate-600 hover:bg-slate-50">
-              <Icon name="edit" className="h-4 w-4" /> Edit Profile
+              <Icon name="edit" className="h-4 w-4" /> {t('profile.edit')}
             </button>
             <button onClick={() => { setModal('password'); setOpen(false) }} className="flex w-full items-center gap-2 rounded-lg px-2 py-2 text-sm text-slate-600 hover:bg-slate-50">
-              <Icon name="key" className="h-4 w-4" /> Change Password
+              <Icon name="key" className="h-4 w-4" /> {t('profile.changePassword')}
             </button>
             <div className="flex items-center justify-between gap-2 rounded-lg px-2 py-2 text-sm text-slate-600">
-              <span className="flex items-center gap-2"><Icon name="language" className="h-4 w-4" /> Language</span>
+              <span className="flex items-center gap-2"><Icon name="language" className="h-4 w-4" /> {t('profile.language')}</span>
               <select value={locale} onChange={(e) => setLocale(e.target.value)} className="rounded-md bg-slate-100 px-1.5 py-1 text-xs outline-none">
                 {SUPPORTED_LOCALES.map((l) => <option key={l} value={l}>{LOCALE_LABELS[l]}</option>)}
               </select>
@@ -85,6 +85,7 @@ export default function ProfileMenu() {
 }
 
 function EditProfileModal({ onClose, user, setUser, refreshUser }) {
+  const { t } = useLocale()
   const [form, setForm] = useState({ name: user?.name || '', email: user?.email || '', phone: user?.phone || '' })
   const [file, setFile] = useState(null)
   const [busy, setBusy] = useState(false)
@@ -112,37 +113,37 @@ function EditProfileModal({ onClose, user, setUser, refreshUser }) {
         setUser(av.data.data.user)
       }
       await refreshUser()
-      setDone('Profile updated.')
+      setDone(t('profile.saved'))
       setFile(null)
     } catch (err) {
-      setError(err.response?.data?.errors ? Object.values(err.response.data.errors).flat().join(' · ') : err.response?.data?.message || 'Could not update profile.')
+      setError(err.response?.data?.errors ? Object.values(err.response.data.errors).flat().join(' · ') : err.response?.data?.message || t('profile.updateFailed'))
     } finally { setBusy(false) }
   }
 
   return (
-    <ModalShell title="Edit Profile" onClose={onClose}>
+    <ModalShell title={t('profile.edit')} onClose={onClose}>
       <form onSubmit={submit} className="space-y-4">
         <div className="flex items-center gap-4">
           <div className="h-16 w-16 shrink-0 overflow-hidden rounded-full bg-slate-100 ring-1 ring-slate-200 flex items-center justify-center text-xl">
             {preview ? <img src={preview} alt="" className="h-full w-full object-cover" /> : <span>👤</span>}
           </div>
           <div className="flex-1">
-            <label className={labelCls}>Profile photo</label>
+            <label className={labelCls}>{t('profile.photo')}</label>
             <input type="file" accept="image/*" onChange={(e) => setFile(e.target.files?.[0] || null)} className={inp} />
-            <p className="mt-1 text-xs text-slate-400">JPG / PNG / WEBP · max 2 MB</p>
+            <p className="mt-1 text-xs text-slate-400">{t('profile.photoHint')}</p>
           </div>
         </div>
 
         <div>
-          <label className={labelCls}>Name</label>
+          <label className={labelCls}>{t('profile.name')}</label>
           <input required value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} className={inp} />
         </div>
         <div>
-          <label className={labelCls}>Email</label>
+          <label className={labelCls}>{t('profile.email')}</label>
           <input required type="email" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} className={inp} />
         </div>
         <div>
-          <label className={labelCls}>Phone</label>
+          <label className={labelCls}>{t('profile.phone')}</label>
           <input value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} className={inp} placeholder="+92 …" />
         </div>
 
@@ -150,8 +151,8 @@ function EditProfileModal({ onClose, user, setUser, refreshUser }) {
         {done && <div className="rounded-xl bg-emerald-50 px-3 py-2 text-sm text-emerald-700">{done}</div>}
 
         <div className="flex justify-end gap-2">
-          <button type="button" onClick={onClose} className="rounded-xl bg-slate-100 px-4 py-2.5 text-sm font-medium text-slate-700 hover:bg-slate-200">Cancel</button>
-          <PrimaryBtn type="submit" disabled={busy}>{busy ? 'Saving…' : 'Save changes'}</PrimaryBtn>
+          <button type="button" onClick={onClose} className="rounded-xl bg-slate-100 px-4 py-2.5 text-sm font-medium text-slate-700 hover:bg-slate-200">{t('profile.cancel')}</button>
+          <PrimaryBtn type="submit" disabled={busy}>{busy ? t('profile.saving') : t('profile.saveChanges')}</PrimaryBtn>
         </div>
       </form>
     </ModalShell>
@@ -159,6 +160,7 @@ function EditProfileModal({ onClose, user, setUser, refreshUser }) {
 }
 
 function ChangePasswordModal({ onClose }) {
+  const { t } = useLocale()
   const [form, setForm] = useState({ current_password: '', password: '', password_confirmation: '' })
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -166,29 +168,29 @@ function ChangePasswordModal({ onClose }) {
 
   const submit = async (e) => {
     e.preventDefault(); setBusy(true); setError(''); setDone('')
-    if (form.password.length < 8) { setError('New password must be at least 8 characters.'); setBusy(false); return }
+    if (form.password.length < 8) { setError(t('profile.passwordMin')); setBusy(false); return }
     try {
       await api.put('/auth/password', form)
       setForm({ current_password: '', password: '', password_confirmation: '' })
-      setDone('Password changed successfully.')
+      setDone(t('profile.passwordChanged'))
     } catch (err) {
-      setError(err.response?.data?.errors ? Object.values(err.response.data.errors).flat().join(' · ') : err.response?.data?.message || 'Could not change password.')
+      setError(err.response?.data?.errors ? Object.values(err.response.data.errors).flat().join(' · ') : err.response?.data?.message || t('profile.passwordFailed'))
     } finally { setBusy(false) }
   }
 
   return (
-    <ModalShell title="Change Password" onClose={onClose}>
+    <ModalShell title={t('profile.changePassword')} onClose={onClose}>
       <form onSubmit={submit} className="space-y-4">
         <div>
-          <label className={labelCls}>Current password</label>
+          <label className={labelCls}>{t('profile.currentPassword')}</label>
           <input type="password" required value={form.current_password} onChange={(e) => setForm({ ...form, current_password: e.target.value })} className={inp} autoComplete="current-password" />
         </div>
         <div>
-          <label className={labelCls}>New password</label>
-          <input type="password" required minLength={8} value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} className={inp} autoComplete="new-password" placeholder="Min 8 characters" />
+          <label className={labelCls}>{t('profile.newPassword')}</label>
+          <input type="password" required minLength={8} value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} className={inp} autoComplete="new-password" placeholder={t('profile.passwordHint')} />
         </div>
         <div>
-          <label className={labelCls}>Confirm new password</label>
+          <label className={labelCls}>{t('profile.confirmPassword')}</label>
           <input type="password" required value={form.password_confirmation} onChange={(e) => setForm({ ...form, password_confirmation: e.target.value })} className={inp} autoComplete="new-password" />
         </div>
 
@@ -196,8 +198,8 @@ function ChangePasswordModal({ onClose }) {
         {done && <div className="rounded-xl bg-emerald-50 px-3 py-2 text-sm text-emerald-700">{done}</div>}
 
         <div className="flex justify-end gap-2">
-          <button type="button" onClick={onClose} className="rounded-xl bg-slate-100 px-4 py-2.5 text-sm font-medium text-slate-700 hover:bg-slate-200">Cancel</button>
-          <PrimaryBtn type="submit" disabled={busy}>{busy ? 'Updating…' : 'Update password'}</PrimaryBtn>
+          <button type="button" onClick={onClose} className="rounded-xl bg-slate-100 px-4 py-2.5 text-sm font-medium text-slate-700 hover:bg-slate-200">{t('profile.cancel')}</button>
+          <PrimaryBtn type="submit" disabled={busy}>{busy ? t('profile.updating') : t('profile.updatePassword')}</PrimaryBtn>
         </div>
       </form>
     </ModalShell>

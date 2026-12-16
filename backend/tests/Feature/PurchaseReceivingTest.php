@@ -50,8 +50,8 @@ class PurchaseReceivingTest extends TestCase
     private function product(int $stock = 0): Product
     {
         return Product::create([
-            'category_id' => Category::create(['name' => 'Cat', 'slug' => 'cat-'.rand(1000, 9999)])->id,
-            'name' => 'Item', 'sku' => 'ITM-'.rand(1000, 9999),
+            'category_id' => Category::create(['name' => 'Cat', 'slug' => 'cat-'.substr(md5(uniqid('', true)), 0, 16)])->id,
+            'name' => 'Item', 'sku' => 'ITM-'.substr(md5(uniqid('', true)), 0, 16),
             'selling_price' => 10, 'purchase_price' => 2, 'stock_quantity' => $stock,
             'low_stock_threshold' => 1, 'is_active' => true,
         ]);

@@ -48,10 +48,10 @@ class RetailModuleTest extends TestCase
 
     private function product(float $price = 100, int $stock = 50): Product
     {
-        $cat = Category::create(['name' => 'RetailCat-'.rand(100, 999), 'slug' => 'rc-'.rand(100, 999), 'business_type' => 'retail']);
+        $cat = Category::create(['name' => 'RetailCat-'.substr(md5(uniqid('', true)), 0, 16), 'slug' => 'rc-'.substr(md5(uniqid('', true)), 0, 16), 'business_type' => 'retail']);
         return Product::create([
             'category_id' => $cat->id, 'business_type' => 'retail',
-            'name' => 'Item-'.rand(1000, 9999), 'sku' => 'RIT-'.rand(1000, 9999),
+            'name' => 'Item-'.substr(md5(uniqid('', true)), 0, 16), 'sku' => 'RIT-'.substr(md5(uniqid('', true)), 0, 16),
             'selling_price' => $price, 'purchase_price' => $price * 0.6, 'stock_quantity' => $stock,
         ]);
     }

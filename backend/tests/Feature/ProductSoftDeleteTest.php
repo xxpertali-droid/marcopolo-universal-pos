@@ -39,7 +39,7 @@ class ProductSoftDeleteTest extends TestCase
     private function category(): Category
     {
         return Category::create([
-            'name' => 'Cat', 'slug' => 'cat-'.rand(1000, 9999), 'business_type' => 'retail',
+            'name' => 'Cat', 'slug' => 'cat-'.substr(md5(uniqid('', true)), 0, 16), 'business_type' => 'retail',
         ]);
     }
 

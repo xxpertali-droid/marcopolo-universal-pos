@@ -39,11 +39,11 @@ class StockIntegrityTest extends TestCase
 
     private function product(float $price = 10.00, int $stock = 50): Product
     {
-        $cat = Category::create(['name' => 'Cat', 'slug' => 'cat-'.rand(1000, 9999)]);
+        $cat = Category::create(['name' => 'Cat', 'slug' => 'cat-'.substr(md5(uniqid('', true)), 0, 16)]);
         return Product::create([
             'category_id' => $cat->id,
             'name' => 'Bagel & Cream Cheese',
-            'sku' => 'BRK-'.rand(1000, 9999),
+            'sku' => 'BRK-'.substr(md5(uniqid('', true)), 0, 16),
             'selling_price' => $price,
             'purchase_price' => 3,
             'stock_quantity' => $stock,

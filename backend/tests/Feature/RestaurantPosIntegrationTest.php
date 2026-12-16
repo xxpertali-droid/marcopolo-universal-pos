@@ -57,10 +57,10 @@ class RestaurantPosIntegrationTest extends TestCase
 
     private function menuItem(): Product
     {
-        $cat = Category::create(['name' => 'Main-'.rand(100, 999), 'slug' => 'main-'.rand(100, 999), 'business_type' => 'restaurant']);
+        $cat = Category::create(['name' => 'Main-'.substr(md5(uniqid('', true)), 0, 16), 'slug' => 'main-'.substr(md5(uniqid('', true)), 0, 16), 'business_type' => 'restaurant']);
         return Product::create([
             'category_id' => $cat->id, 'business_type' => 'restaurant',
-            'name' => 'Dish-'.rand(1000, 9999), 'sku' => 'DSH-'.rand(1000, 9999),
+            'name' => 'Dish-'.substr(md5(uniqid('', true)), 0, 16), 'sku' => 'DSH-'.substr(md5(uniqid('', true)), 0, 16),
             'selling_price' => 500, 'purchase_price' => 300, 'stock_quantity' => 50,
         ]);
     }

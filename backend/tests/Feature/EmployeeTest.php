@@ -60,14 +60,14 @@ class EmployeeTest extends TestCase
     public function test_commission_report_computes_from_paid_sales(): void
     {
         $cashier = $this->user('cashier', ['commission_rate' => 2.0]);
-        $cat = Category::create(['name' => 'Cat', 'slug' => 'cat-'.rand(1000, 9999)]);
+        $cat = Category::create(['name' => 'Cat', 'slug' => 'cat-'.substr(md5(uniqid('', true)), 0, 16)]);
         $product = Product::create([
-            'category_id' => $cat->id, 'name' => 'Item', 'sku' => 'ITM-'.rand(1000, 9999),
+            'category_id' => $cat->id, 'name' => 'Item', 'sku' => 'ITM-'.substr(md5(uniqid('', true)), 0, 16),
             'selling_price' => 10, 'purchase_price' => 3, 'stock_quantity' => 50,
             'low_stock_threshold' => 1, 'is_active' => true,
         ]);
         $order = PosOrder::create([
-            'order_number' => 'POS-'.rand(1000, 9999), 'user_id' => $cashier->id,
+            'order_number' => 'POS-'.substr(md5(uniqid('', true)), 0, 16), 'user_id' => $cashier->id,
             'subtotal' => 1000, 'tax' => 0, 'total' => 1000, 'paid_amount' => 1000,
             'payment_method' => 'card', 'status' => 'paid',
         ]);

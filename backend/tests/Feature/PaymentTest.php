@@ -34,7 +34,7 @@ class PaymentTest extends TestCase
     private function order(float $total, string $status = 'paid'): PosOrder
     {
         return PosOrder::create([
-            'order_number' => 'POS-'.rand(1000, 9999), 'user_id' => $this->user('cashier')->id,
+            'order_number' => 'POS-'.substr(md5(uniqid('', true)), 0, 16), 'user_id' => $this->user('cashier')->id,
             'subtotal' => $total, 'tax' => 0, 'total' => $total, 'paid_amount' => $total,
             'payment_method' => 'card', 'status' => $status,
         ]);

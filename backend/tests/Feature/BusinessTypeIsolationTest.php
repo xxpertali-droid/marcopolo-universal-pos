@@ -49,7 +49,7 @@ class BusinessTypeIsolationTest extends TestCase
 
     private function category(string $name, string $type): Category
     {
-        return Category::create(['name' => $name, 'slug' => strtolower($name).'-'.rand(1000, 9999), 'business_type' => $type]);
+        return Category::create(['name' => $name, 'slug' => strtolower($name).'-'.substr(md5(uniqid('', true)), 0, 16), 'business_type' => $type]);
     }
 
     private static int $seq = 1000;
@@ -62,7 +62,7 @@ class BusinessTypeIsolationTest extends TestCase
         return Product::create([
             'category_id' => $cat->id,
             'name' => $name,
-            'sku' => $sku ?: 'SKU-'.strtoupper(substr($type, 0, 3)).rand(1000, 9999),
+            'sku' => $sku ?: 'SKU-'.strtoupper(substr($type, 0, 3)).substr(md5(uniqid()), 0, 16),
             'barcode' => '400000000000'.$seq,
             'selling_price' => 100, 'purchase_price' => 50,
             'stock_quantity' => 10, 'low_stock_threshold' => 1, 'is_active' => true,

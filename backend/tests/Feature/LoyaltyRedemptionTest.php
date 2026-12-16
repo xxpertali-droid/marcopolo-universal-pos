@@ -39,8 +39,8 @@ class LoyaltyRedemptionTest extends TestCase
     private function product(int $price = 100, int $stock = 20): Product
     {
         return Product::create([
-            'category_id' => Category::create(['name' => 'Cat', 'slug' => 'cat-'.rand(1000, 9999)])->id,
-            'name' => 'Item', 'sku' => 'LOY-'.rand(1000, 9999),
+            'category_id' => Category::create(['name' => 'Cat', 'slug' => 'cat-'.substr(md5(uniqid('', true)), 0, 16)])->id,
+            'name' => 'Item', 'sku' => 'LOY-'.substr(md5(uniqid('', true)), 0, 16),
             'selling_price' => $price, 'purchase_price' => 50, 'stock_quantity' => $stock,
             'low_stock_threshold' => 1, 'is_active' => true,
         ]);

@@ -28,8 +28,8 @@ class BatchSerialTest extends TestCase
     private function product(int $stock = 100): Product
     {
         return Product::create([
-            'category_id' => Category::create(['name' => 'Cat-'.rand(1000, 9999), 'slug' => 'c-'.rand(1000, 9999)])->id,
-            'name' => 'Medicine', 'sku' => 'MED-'.rand(1000, 9999),
+            'category_id' => Category::create(['name' => 'Cat-'.substr(md5(uniqid('', true)), 0, 16), 'slug' => 'c-'.substr(md5(uniqid('', true)), 0, 16)])->id,
+            'name' => 'Medicine', 'sku' => 'MED-'.substr(md5(uniqid('', true)), 0, 16),
             'selling_price' => 50, 'purchase_price' => 30,
             'stock_quantity' => $stock, 'low_stock_threshold' => 1, 'is_active' => true,
         ]);

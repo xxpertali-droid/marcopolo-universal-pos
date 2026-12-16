@@ -39,9 +39,9 @@ class CashRegisterSessionTest extends TestCase
 
     private function product(float $price = 10.00, int $stock = 50): Product
     {
-        $cat = Category::create(['name' => 'Cat', 'slug' => 'cat-'.rand(1000, 9999)]);
+        $cat = Category::create(['name' => 'Cat', 'slug' => 'cat-'.substr(md5(uniqid('', true)), 0, 16)]);
         return Product::create([
-            'category_id' => $cat->id, 'name' => 'Item', 'sku' => 'ITM-'.rand(1000, 9999),
+            'category_id' => $cat->id, 'name' => 'Item', 'sku' => 'ITM-'.substr(md5(uniqid('', true)), 0, 16),
             'selling_price' => $price, 'purchase_price' => 3, 'stock_quantity' => $stock,
             'low_stock_threshold' => 1, 'is_active' => true,
         ]);
@@ -87,7 +87,7 @@ class CashRegisterSessionTest extends TestCase
 
         // Record a bank-transfer tender against a second order (settled in full).
         $second = \App\Models\PosOrder::create([
-            'order_number' => 'POS-'.rand(1000, 9999), 'user_id' => $cashier->id, 'branch_id' => $this->branch()->id,
+            'order_number' => 'POS-'.substr(md5(uniqid('', true)), 0, 16), 'user_id' => $cashier->id, 'branch_id' => $this->branch()->id,
             'cash_register_id' => $rid, 'subtotal' => 10, 'tax' => 0, 'total' => 10, 'paid_amount' => 10,
             'payment_method' => 'bank_transfer', 'status' => 'paid',
         ]);

@@ -27,9 +27,9 @@ class ProductImageTest extends TestCase
 
     private function product(): Product
     {
-        $cat = Category::create(['name' => 'Cat', 'slug' => 'img-cat-'.rand(1000, 9999)]);
+        $cat = Category::create(['name' => 'Cat', 'slug' => 'img-cat-'.substr(md5(uniqid('', true)), 0, 16)]);
         return Product::create([
-            'category_id' => $cat->id, 'name' => 'Img Item', 'sku' => 'IMG-'.rand(1000, 9999),
+            'category_id' => $cat->id, 'name' => 'Img Item', 'sku' => 'IMG-'.substr(md5(uniqid('', true)), 0, 16),
             'selling_price' => 5, 'purchase_price' => 2, 'stock_quantity' => 10,
             'low_stock_threshold' => 2, 'is_active' => true,
         ]);

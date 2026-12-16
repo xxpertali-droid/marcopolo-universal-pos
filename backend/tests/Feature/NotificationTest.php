@@ -34,9 +34,9 @@ class NotificationTest extends TestCase
 
     private function product(int $stock = 50, int $threshold = 1): Product
     {
-        $cat = Category::create(['name' => 'Cat', 'slug' => 'cat-'.rand(1000, 9999)]);
+        $cat = Category::create(['name' => 'Cat', 'slug' => 'cat-'.substr(md5(uniqid('', true)), 0, 16)]);
         return Product::create([
-            'category_id' => $cat->id, 'name' => 'Item', 'sku' => 'ITM-'.rand(1000, 9999),
+            'category_id' => $cat->id, 'name' => 'Item', 'sku' => 'ITM-'.substr(md5(uniqid('', true)), 0, 16),
             'selling_price' => 10, 'purchase_price' => 3, 'stock_quantity' => $stock,
             'low_stock_threshold' => $threshold, 'is_active' => true,
         ]);
@@ -194,9 +194,9 @@ class NotificationTest extends TestCase
     public function test_expiring_product_creates_admin_notification(): void
     {
         $admin = $this->user('admin');
-        $cat = Category::create(['name' => 'Cat', 'slug' => 'cat-'.rand(1000, 9999)]);
+        $cat = Category::create(['name' => 'Cat', 'slug' => 'cat-'.substr(md5(uniqid('', true)), 0, 16)]);
         Product::create([
-            'category_id' => $cat->id, 'name' => 'Milk', 'sku' => 'MILK-'.rand(1000, 9999),
+            'category_id' => $cat->id, 'name' => 'Milk', 'sku' => 'MILK-'.substr(md5(uniqid('', true)), 0, 16),
             'selling_price' => 5, 'purchase_price' => 2, 'stock_quantity' => 10,
             'low_stock_threshold' => 2, 'is_active' => true,
             'expiry_date' => now()->addDays(7)->toDateString(),
@@ -210,9 +210,9 @@ class NotificationTest extends TestCase
     public function test_expiry_alert_is_deduped_until_read(): void
     {
         $admin = $this->user('admin');
-        $cat = Category::create(['name' => 'Cat', 'slug' => 'cat-'.rand(1000, 9999)]);
+        $cat = Category::create(['name' => 'Cat', 'slug' => 'cat-'.substr(md5(uniqid('', true)), 0, 16)]);
         $product = Product::create([
-            'category_id' => $cat->id, 'name' => 'Yogurt', 'sku' => 'YOG-'.rand(1000, 9999),
+            'category_id' => $cat->id, 'name' => 'Yogurt', 'sku' => 'YOG-'.substr(md5(uniqid('', true)), 0, 16),
             'selling_price' => 4, 'purchase_price' => 1, 'stock_quantity' => 5,
             'low_stock_threshold' => 1, 'is_active' => true,
             'expiry_date' => now()->addDays(10)->toDateString(),
@@ -235,16 +235,16 @@ class NotificationTest extends TestCase
     public function test_no_expiry_alert_when_date_is_far_or_stock_empty(): void
     {
         $admin = $this->user('admin');
-        $cat = Category::create(['name' => 'Cat', 'slug' => 'cat-'.rand(1000, 9999)]);
+        $cat = Category::create(['name' => 'Cat', 'slug' => 'cat-'.substr(md5(uniqid('', true)), 0, 16)]);
         Product::create([
-            'category_id' => $cat->id, 'name' => 'Future', 'sku' => 'FUT-'.rand(1000, 9999),
+            'category_id' => $cat->id, 'name' => 'Future', 'sku' => 'FUT-'.substr(md5(uniqid('', true)), 0, 16),
             'selling_price' => 5, 'purchase_price' => 2, 'stock_quantity' => 10,
             'low_stock_threshold' => 2, 'is_active' => true,
             'expiry_date' => now()->addDays(90)->toDateString(), // well outside the 30-day window
         ]);
         // Expiring soon but zero stock -> nothing actionable -> no alert.
         Product::create([
-            'category_id' => $cat->id, 'name' => 'Empty', 'sku' => 'EMP-'.rand(1000, 9999),
+            'category_id' => $cat->id, 'name' => 'Empty', 'sku' => 'EMP-'.substr(md5(uniqid('', true)), 0, 16),
             'selling_price' => 5, 'purchase_price' => 2, 'stock_quantity' => 0,
             'low_stock_threshold' => 2, 'is_active' => true,
             'expiry_date' => now()->addDays(5)->toDateString(),
@@ -256,9 +256,9 @@ class NotificationTest extends TestCase
     public function test_expired_stock_still_alerts(): void
     {
         $admin = $this->user('admin');
-        $cat = Category::create(['name' => 'Cat', 'slug' => 'cat-'.rand(1000, 9999)]);
+        $cat = Category::create(['name' => 'Cat', 'slug' => 'cat-'.substr(md5(uniqid('', true)), 0, 16)]);
         Product::create([
-            'category_id' => $cat->id, 'name' => 'Old Stock', 'sku' => 'OLD-'.rand(1000, 9999),
+            'category_id' => $cat->id, 'name' => 'Old Stock', 'sku' => 'OLD-'.substr(md5(uniqid('', true)), 0, 16),
             'selling_price' => 5, 'purchase_price' => 2, 'stock_quantity' => 8,
             'low_stock_threshold' => 2, 'is_active' => true,
             'expiry_date' => now()->subDays(3)->toDateString(), // already expired
@@ -275,9 +275,9 @@ class NotificationTest extends TestCase
         Sanctum::actingAs($admin);
         $this->putJson('/api/v1/notifications/preferences', ['expiry' => false])->assertStatus(200);
 
-        $cat = Category::create(['name' => 'Cat', 'slug' => 'cat-'.rand(1000, 9999)]);
+        $cat = Category::create(['name' => 'Cat', 'slug' => 'cat-'.substr(md5(uniqid('', true)), 0, 16)]);
         Product::create([
-            'category_id' => $cat->id, 'name' => 'Cheese', 'sku' => 'CHS-'.rand(1000, 9999),
+            'category_id' => $cat->id, 'name' => 'Cheese', 'sku' => 'CHS-'.substr(md5(uniqid('', true)), 0, 16),
             'selling_price' => 9, 'purchase_price' => 4, 'stock_quantity' => 6,
             'low_stock_threshold' => 1, 'is_active' => true,
             'expiry_date' => now()->addDays(4)->toDateString(),

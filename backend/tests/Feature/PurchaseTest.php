@@ -27,7 +27,7 @@ class PurchaseTest extends TestCase
     {
         $cat = Category::create(['name' => 'Cat', 'slug' => 'cat']);
         return Product::create([
-            'category_id' => $cat->id, 'name' => 'Item', 'sku' => 'ITM-'.rand(1000, 9999),
+            'category_id' => $cat->id, 'name' => 'Item', 'sku' => 'ITM-'.substr(md5(uniqid('', true)), 0, 16),
             'selling_price' => 10, 'purchase_price' => 2, 'stock_quantity' => $stock, 'low_stock_threshold' => 1, 'is_active' => true,
         ]);
     }
@@ -89,7 +89,7 @@ class PurchaseTest extends TestCase
         $p1 = $this->product(stock: 5);
         $p2 = Product::create([
             'category_id' => Category::create(['name' => 'Cat2', 'slug' => 'cat2'])->id,
-            'name' => 'Item2', 'sku' => 'ITM-'.rand(1000, 9999),
+            'name' => 'Item2', 'sku' => 'ITM-'.substr(md5(uniqid('', true)), 0, 16),
             'selling_price' => 9, 'purchase_price' => 3.50, 'stock_quantity' => 3, 'low_stock_threshold' => 1, 'is_active' => true,
         ]);
 

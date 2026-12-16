@@ -70,6 +70,7 @@ use App\Http\Controllers\Api\V1\QuotationController;
 use App\Http\Controllers\Api\V1\RegisterController;
 use App\Http\Controllers\Api\V1\ReportController;
 use App\Http\Controllers\Api\V1\SettingsController;
+use App\Http\Controllers\Api\V1\RealtimeController;
 use App\Http\Controllers\Api\V1\StatsController;
 use App\Http\Controllers\Api\V1\StockAdjustmentController;
 use App\Http\Controllers\Api\V1\StockCountController;
@@ -104,6 +105,11 @@ Route::prefix('v1')->group(function () {
         Route::put('/auth/profile', [AuthController::class, 'updateProfile']);
         Route::put('/auth/password', [AuthController::class, 'changePassword']);
         Route::post('/auth/avatar', [AuthController::class, 'uploadAvatar']);
+
+        // Authorizes a realtime (WebSocket) subscription for this install's
+        // private config channel. Called by the fan-out server with the
+        // client's bearer token; tenant-scoped (see RealtimeController).
+        Route::post('/realtime/authorize', [RealtimeController::class, 'authorize']);
     });
 
     // Business routes (cashier + admin). Gated with role:cashier so a self-registered

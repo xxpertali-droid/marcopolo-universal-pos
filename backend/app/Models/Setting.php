@@ -21,23 +21,85 @@ class Setting extends Model
     public const DEFAULT_TAX_RATE = 0.0875;
 
     /**
-     * Read a setting value by key, returning $default when missing.
+     * In-request memo of ALL settings. The settings table is tiny (tens of rows)
+     * and is read constantly (tax rate, currency, business type, flags, active
+     * scope …), so one request reads many keys. Memoizing the whole set means
+     * those reads hit memory after the first load instead of issuing one cache /
+     * DB round-trip per key — a large reduction in "repeated identical reads".
+     *
+     * Reset on every write (set() and the model's saved hook) so a value read
+     * after any write is always the fresh one.
      */
-    public static function value(string $key, $default = null)
+    private static ?array $memo = null;
+
+    protected static function booted(): void
     {
-        return Cache::remember("setting.{$key}", 3600, function () use ($key, $default) {
-            $setting = static::where('key', $key)->first();
-            return $setting ? $setting->value : $default;
+        // Any Setting write (set(), create(), factory, seeder) must invalidate
+        // the in-request memo so the very next read reflects the new value.
+        static::saved(function () {
+            self::$memo = null;
+        });
+
+        // A row deleted through the model (e.g. Setting::forget) also resets it.
+        static::deleted(function () {
+            self::$memo = null;
         });
     }
 
     /**
+     * Delete a setting by key, busting the cache and the in-request memo. The
+     * only route for removing a setting row, so a direct DB delete (which would
+     * bypass model events and leave a stale memo) is never used for settings.
+     */
+    public static function forget(string $key): void
+    {
+        Cache::forget('settings.all');
+        self::$memo = null;
+        static::where('key', $key)->delete();
+    }
+
+    /**
+     * Read a setting value by key, returning $default when missing.
+     */
+    public static function value(string $key, $default = null)
+    {
+        $all = static::allMemoized();
+
+        return $all[$key] ?? $default;
+    }
+
+    /**
      * Write (or overwrite) a setting and bust its cache.
+     *
+     * The cache is forgotten BEFORE the write so a listener triggered by the
+     * model's `saved` event (e.g. the realtime config broadcast) reads the NEW
+     * value, never a stale cached one. Forgetting first is also safe for plain
+     * readers: the write follows immediately. The in-request memo is reset too,
+     * so a value read after the write is always the fresh one.
      */
     public static function set(string $key, $value): void
     {
+        Cache::forget('settings.all');
+        self::$memo = null;
         static::updateOrCreate(['key' => $key], ['value' => $value]);
-        Cache::forget("setting.{$key}");
+    }
+
+    /**
+     * Load every setting once per cache window and serve subsequent reads from
+     * the in-request memo. A single cache entry (instead of one per key) means
+     * N reads cost one cache lookup + one DB load, not N of each.
+     *
+     * @return array<string, string>
+     */
+    private static function allMemoized(): array
+    {
+        if (self::$memo !== null) {
+            return self::$memo;
+        }
+
+        return self::$memo = Cache::remember('settings.all', 3600, function () {
+            return static::query()->pluck('value', 'key')->all();
+        });
     }
 
     /**

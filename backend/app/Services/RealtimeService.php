@@ -35,6 +35,16 @@ class RealtimeService
             return;
         }
 
+        // Never open a socket under the test suite unless the test explicitly
+        // opted in. The config default is baked before PHPUnit flips APP_ENV to
+        // testing (the console bootstrap), so a config-file-time check cannot
+        // see the test environment — this runtime gate can. Without it, the
+        // fan-out POST is recorded by Http::fake() in unrelated tests and breaks
+        // assertions like CurrencyTest's Http::assertNothingSent().
+        if (app()->runningUnitTests() && ! config('realtime.allow_in_tests')) {
+            return;
+        }
+
         try {
             $response = Http::asJson()
                 ->timeout(2)

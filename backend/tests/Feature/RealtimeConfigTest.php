@@ -22,7 +22,10 @@ class RealtimeConfigTest extends TestCase
     protected function setUp(): void
     {
         parent::setUp();
-        config(['realtime.enabled' => true]);
+        // Opt in to the real publish path. RealtimeService::push() returns
+        // early under the test suite unless allow_in_tests is set, so only this
+        // class exercises the actual HTTP fan-out call (see config/realtime.php).
+        config(['realtime.enabled' => true, 'realtime.allow_in_tests' => true]);
     }
 
     private static int $phoneSeq = 0;

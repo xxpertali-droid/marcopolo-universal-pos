@@ -19,7 +19,14 @@ return [
     |
     */
 
-    'enabled' => (bool) env('REALTIME_ENABLED', ! app()->runningUnitTests()),
+    'enabled' => (bool) env('REALTIME_ENABLED', true),
+
+    // When true, realtime publishing is permitted even while running the test
+    // suite. RealtimeConfigTest sets this in setUp so it can exercise the real
+    // publish/authorize path; every other test runs with it false, so the
+    // fan-out HTTP call never fires under phpunit and never pollutes
+    // Http::fake() assertions (e.g. CurrencyTest's assertNothingSent).
+    'allow_in_tests' => (bool) env('REALTIME_ALLOW_IN_TESTS', false),
 
     // HTTP endpoint of the WebSocket fan-out server (publish + authorize).
     'ws_http_url' => env('REALTIME_WS_HTTP_URL', 'http://127.0.0.1:6001'),

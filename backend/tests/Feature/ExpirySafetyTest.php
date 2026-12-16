@@ -37,8 +37,8 @@ class ExpirySafetyTest extends TestCase
     private function product(array $attrs = []): Product
     {
         return Product::create(array_merge([
-            'category_id' => Category::create(['name' => 'Cat-'.rand(1000, 9999), 'slug' => 'c-'.rand(1000, 9999)])->id,
-            'name' => 'Perishable', 'sku' => 'EXP-'.rand(1000, 9999),
+            'category_id' => Category::create(['name' => 'Cat-'.substr(md5(uniqid('', true)), 0, 16), 'slug' => 'c-'.substr(md5(uniqid('', true)), 0, 16)])->id,
+            'name' => 'Perishable', 'sku' => 'EXP-'.substr(md5(uniqid('', true)), 0, 16),
             'selling_price' => 50, 'purchase_price' => 30,
             'stock_quantity' => 100, 'low_stock_threshold' => 1, 'is_active' => true,
         ], $attrs));

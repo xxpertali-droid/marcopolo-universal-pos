@@ -82,8 +82,8 @@ class MedicalModuleTest extends TestCase
         $this->setMedical();
         Sanctum::actingAs($this->user('admin'));
         $product = Product::create([
-            'category_id' => Category::create(['name' => 'Med', 'slug' => 'med-'.rand(1000, 9999)])->id,
-            'name' => 'Panadol', 'sku' => 'PAN-'.rand(1000, 9999), 'selling_price' => 50, 'purchase_price' => 30,
+            'category_id' => Category::create(['name' => 'Med', 'slug' => 'med-'.substr(md5(uniqid('', true)), 0, 16)])->id,
+            'name' => 'Panadol', 'sku' => 'PAN-'.substr(md5(uniqid('', true)), 0, 16), 'selling_price' => 50, 'purchase_price' => 30,
             'stock_quantity' => 10, 'business_type' => 'medical',
         ]);
         $doc = Doctor::create(['name' => 'Dr. Ali', 'specialization' => 'ENT', 'business_type' => 'medical']);
@@ -102,8 +102,8 @@ class MedicalModuleTest extends TestCase
         $this->setMedical();
         Sanctum::actingAs($this->user('admin'));
         $product = Product::create([
-            'category_id' => Category::create(['name' => 'Med', 'slug' => 'med-'.rand(1000, 9999)])->id,
-            'name' => 'Panadol', 'sku' => 'PAN-'.rand(1000, 9999), 'selling_price' => 50, 'purchase_price' => 30,
+            'category_id' => Category::create(['name' => 'Med', 'slug' => 'med-'.substr(md5(uniqid('', true)), 0, 16)])->id,
+            'name' => 'Panadol', 'sku' => 'PAN-'.substr(md5(uniqid('', true)), 0, 16), 'selling_price' => 50, 'purchase_price' => 30,
             'stock_quantity' => 10, 'business_type' => 'medical', 'expiry_date' => now()->subDay()->toDateString(),
         ]);
 

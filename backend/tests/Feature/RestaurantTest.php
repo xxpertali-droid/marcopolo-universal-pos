@@ -34,8 +34,8 @@ class RestaurantTest extends TestCase
     private function makeOrder(User $cashier): PosOrder
     {
         $product = Product::create([
-            'category_id' => Category::create(['name' => 'Food', 'slug' => 'food-'.rand(1000, 9999)])->id,
-            'name' => 'Biryani', 'sku' => 'BRY-'.rand(1000, 9999),
+            'category_id' => Category::create(['name' => 'Food', 'slug' => 'food-'.substr(md5(uniqid('', true)), 0, 16)])->id,
+            'name' => 'Biryani', 'sku' => 'BRY-'.substr(md5(uniqid('', true)), 0, 16),
             'selling_price' => 100, 'purchase_price' => 50, 'stock_quantity' => 50,
             'low_stock_threshold' => 1, 'is_active' => true,
         ]);

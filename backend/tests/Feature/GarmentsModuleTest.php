@@ -48,7 +48,7 @@ class GarmentsModuleTest extends TestCase
             'category_id' => $category->id,
             'name' => 'T-Shirt',
             'sku' => 'TSH-'.uniqid(),
-            'barcode' => '890'.rand(1000000, 9999999),
+            'barcode' => '890'.substr(md5(uniqid('', true)), 0, 16),
             'purchase_price' => 300,
             'selling_price' => 600,
             'stock_quantity' => 0,

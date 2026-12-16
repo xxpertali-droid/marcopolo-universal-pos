@@ -27,14 +27,14 @@ class ProductImportExportTest extends TestCase
 
     private function category(string $name): Category
     {
-        return Category::create(['name' => $name, 'slug' => strtolower($name).'-'.rand(1000, 9999)]);
+        return Category::create(['name' => $name, 'slug' => strtolower($name).'-'.substr(md5(uniqid('', true)), 0, 16)]);
     }
 
     private function product(string $name, float $price = 10.00, ?string $sku = null): Product
     {
         return Product::create([
             'category_id' => $this->category('Cat')->id,
-            'name' => $name, 'sku' => $sku ?: 'SKU-'.rand(1000, 9999),
+            'name' => $name, 'sku' => $sku ?: 'SKU-'.substr(md5(uniqid('', true)), 0, 16),
             'selling_price' => $price, 'purchase_price' => 3,
             'stock_quantity' => 50, 'low_stock_threshold' => 1, 'is_active' => true,
         ]);

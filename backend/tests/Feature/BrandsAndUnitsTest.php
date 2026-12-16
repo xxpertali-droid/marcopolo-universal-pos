@@ -27,7 +27,7 @@ class BrandsAndUnitsTest extends TestCase
 
     private function category(): Category
     {
-        return Category::create(['name' => 'Cat-'.rand(1000, 9999), 'slug' => 'cat-'.rand(1000, 9999)]);
+        return Category::create(['name' => 'Cat-'.substr(md5(uniqid('', true)), 0, 16), 'slug' => 'cat-'.substr(md5(uniqid('', true)), 0, 16)]);
     }
 
     public function test_admin_can_create_and_list_brands_and_units(): void
@@ -76,7 +76,7 @@ class BrandsAndUnitsTest extends TestCase
         $unit = Unit::create(['name' => 'Piece', 'symbol' => 'pcs']);
         Product::create([
             'category_id' => $this->category()->id, 'brand_id' => $brand->id, 'unit_id' => $unit->id,
-            'name' => 'Widget', 'sku' => 'SKU-W-'.rand(1000, 9999), 'selling_price' => 10, 'purchase_price' => 5,
+            'name' => 'Widget', 'sku' => 'SKU-W-'.substr(md5(uniqid('', true)), 0, 16), 'selling_price' => 10, 'purchase_price' => 5,
             'stock_quantity' => 1, 'low_stock_threshold' => 1, 'is_active' => true,
         ]);
 

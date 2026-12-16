@@ -45,10 +45,10 @@ class ElectronicsModuleTest extends TestCase
 
     private function product(): Product
     {
-        $cat = Category::create(['name' => 'EL-'.rand(100, 999), 'slug' => 'el-'.rand(100, 999), 'business_type' => 'electronics']);
+        $cat = Category::create(['name' => 'EL-'.substr(md5(uniqid('', true)), 0, 16), 'slug' => 'el-'.substr(md5(uniqid('', true)), 0, 16), 'business_type' => 'electronics']);
         return Product::create([
             'category_id' => $cat->id, 'business_type' => 'electronics',
-            'name' => 'Phone-'.rand(1000, 9999), 'sku' => 'PH-'.rand(1000, 9999),
+            'name' => 'Phone-'.substr(md5(uniqid('', true)), 0, 16), 'sku' => 'PH-'.substr(md5(uniqid('', true)), 0, 16),
             'selling_price' => 60000, 'purchase_price' => 50000,
             'stock_quantity' => 10,
         ]);

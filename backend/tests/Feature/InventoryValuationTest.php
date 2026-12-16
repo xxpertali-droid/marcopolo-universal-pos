@@ -26,9 +26,9 @@ class InventoryValuationTest extends TestCase
 
     private function product(float $cost, string $businessType = null): Product
     {
-        $cat = Category::create(['name' => 'Cat', 'slug' => 'cat-'.rand(1000, 9999), 'business_type' => $businessType]);
+        $cat = Category::create(['name' => 'Cat', 'slug' => 'cat-'.substr(md5(uniqid('', true)), 0, 16), 'business_type' => $businessType]);
         return Product::create([
-            'category_id' => $cat->id, 'name' => 'Item', 'sku' => 'ITM-'.rand(1000, 9999),
+            'category_id' => $cat->id, 'name' => 'Item', 'sku' => 'ITM-'.substr(md5(uniqid('', true)), 0, 16),
             'selling_price' => 10, 'purchase_price' => $cost, 'stock_quantity' => 0,
             'low_stock_threshold' => 1, 'is_active' => true, 'business_type' => $businessType,
         ]);

@@ -31,8 +31,8 @@ class TaxComparisonReportTest extends TestCase
     private function product(string $name, float $cost, float $price): Product
     {
         return Product::create([
-            'category_id' => Category::create(['name' => $name.'-cat', 'slug' => strtolower($name).'-'.rand(1000, 9999)])->id,
-            'name' => $name, 'sku' => strtoupper(substr($name, 0, 3)).'-'.rand(1000, 9999),
+            'category_id' => Category::create(['name' => $name.'-cat', 'slug' => strtolower($name).'-'.substr(md5(uniqid('', true)), 0, 16)])->id,
+            'name' => $name, 'sku' => strtoupper(substr($name, 0, 3)).'-'.substr(md5(uniqid('', true)), 0, 16),
             'selling_price' => $price, 'purchase_price' => $cost, 'stock_quantity' => 100,
             'low_stock_threshold' => 1, 'is_active' => true,
         ]);
@@ -41,7 +41,7 @@ class TaxComparisonReportTest extends TestCase
     private function paidOrder(User $cashier, Product $product, ?int $branchId = null): PosOrder
     {
         $order = PosOrder::create([
-            'order_number' => 'POS-'.rand(10000, 99999),
+            'order_number' => 'POS-'.substr(md5(uniqid('', true)), 0, 16),
             'user_id' => $cashier->id,
             'branch_id' => $branchId,
             'subtotal' => 100, 'tax' => 8.75, 'discount_amount' => 0, 'total' => 108.75,

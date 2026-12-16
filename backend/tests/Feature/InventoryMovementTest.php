@@ -56,7 +56,7 @@ class InventoryMovementTest extends TestCase
     private function product(string $sku = 'MV-1', ?string $businessType = null): Product
     {
         return Product::create([
-            'category_id' => Category::create(['name' => 'Cat', 'slug' => 'cat-'.rand(1000, 9999)])->id,
+            'category_id' => Category::create(['name' => 'Cat', 'slug' => 'cat-'.substr(md5(uniqid('', true)), 0, 16)])->id,
             'name' => 'Item '.$sku, 'sku' => $sku,
             'selling_price' => 100, 'purchase_price' => 50, 'stock_quantity' => 100,
             'low_stock_threshold' => 1, 'is_active' => true, 'business_type' => $businessType,
@@ -71,7 +71,7 @@ class InventoryMovementTest extends TestCase
     private function sale(User $user, Product $product, int $qty): void
     {
         $order = PosOrder::create([
-            'order_number' => 'POS-MV'.rand(1000, 9999), 'user_id' => $user->id,
+            'order_number' => 'POS-MV'.substr(md5(uniqid('', true)), 0, 16), 'user_id' => $user->id,
             'subtotal' => $qty * 100, 'tax' => 0, 'total' => $qty * 100,
             'paid_amount' => $qty * 100, 'credit_amount' => 0, 'payment_method' => 'cash',
             'currency' => 'PKR', 'status' => 'paid',

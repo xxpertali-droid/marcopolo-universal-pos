@@ -31,9 +31,9 @@ class InventoryTest extends TestCase
 
     private function product(int $stock = 50): Product
     {
-        $cat = Category::create(['name' => 'Cat', 'slug' => 'cat-'.rand(1000, 9999)]);
+        $cat = Category::create(['name' => 'Cat', 'slug' => 'cat-'.substr(md5(uniqid('', true)), 0, 16)]);
         return Product::create([
-            'category_id' => $cat->id, 'name' => 'Item', 'sku' => 'ITM-'.rand(1000, 9999),
+            'category_id' => $cat->id, 'name' => 'Item', 'sku' => 'ITM-'.substr(md5(uniqid('', true)), 0, 16),
             'selling_price' => 10, 'purchase_price' => 3, 'stock_quantity' => $stock,
             'low_stock_threshold' => 5, 'is_active' => true,
         ]);

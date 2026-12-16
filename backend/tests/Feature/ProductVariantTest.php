@@ -27,8 +27,8 @@ class ProductVariantTest extends TestCase
     private function product(float $price = 100.00, int $stock = 50): Product
     {
         return Product::create([
-            'category_id' => Category::create(['name' => 'Cat-'.rand(1000, 9999), 'slug' => 'c-'.rand(1000, 9999)])->id,
-            'name' => 'T-Shirt', 'sku' => 'TSH-'.rand(1000, 9999),
+            'category_id' => Category::create(['name' => 'Cat-'.substr(md5(uniqid('', true)), 0, 16), 'slug' => 'c-'.substr(md5(uniqid('', true)), 0, 16)])->id,
+            'name' => 'T-Shirt', 'sku' => 'TSH-'.substr(md5(uniqid('', true)), 0, 16),
             'selling_price' => $price, 'purchase_price' => 40,
             'stock_quantity' => $stock, 'low_stock_threshold' => 1, 'is_active' => true,
         ]);

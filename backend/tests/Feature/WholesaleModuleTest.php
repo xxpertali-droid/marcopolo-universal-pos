@@ -47,10 +47,10 @@ class WholesaleModuleTest extends TestCase
 
     private function product(float $retail = 100, float $wholesale = 80): Product
     {
-        $cat = Category::create(['name' => 'WS-'.rand(100, 999), 'slug' => 'ws-'.rand(100, 999), 'business_type' => 'wholesale']);
+        $cat = Category::create(['name' => 'WS-'.substr(md5(uniqid('', true)), 0, 16), 'slug' => 'ws-'.substr(md5(uniqid('', true)), 0, 16), 'business_type' => 'wholesale']);
         return Product::create([
             'category_id' => $cat->id, 'business_type' => 'wholesale',
-            'name' => 'Bulk-'.rand(1000, 9999), 'sku' => 'BLK-'.rand(1000, 9999),
+            'name' => 'Bulk-'.substr(md5(uniqid('', true)), 0, 16), 'sku' => 'BLK-'.substr(md5(uniqid('', true)), 0, 16),
             'selling_price' => $retail, 'wholesale_price' => $wholesale, 'purchase_price' => $wholesale * 0.7,
             'stock_quantity' => 100,
         ]);

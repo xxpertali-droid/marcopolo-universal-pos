@@ -76,7 +76,7 @@ class GroceryModuleTest extends TestCase
             'category_id' => $cat->id,
             'unit_id' => $kg->id,
             'business_type' => 'grocery',
-            'name' => 'Rice', 'sku' => 'RICE-'.rand(1000, 9999),
+            'name' => 'Rice', 'sku' => 'RICE-'.substr(md5(uniqid('', true)), 0, 16),
             'selling_price' => 200, 'purchase_price' => 150,
             'stock_quantity' => 10, 'is_weighable' => true, 'is_loose' => true,
         ]);
@@ -104,7 +104,7 @@ class GroceryModuleTest extends TestCase
             'category_id' => $cat->id,
             'unit_id' => $pc->id,
             'business_type' => 'grocery',
-            'name' => 'Eggs', 'sku' => 'EGG-'.rand(1000, 9999),
+            'name' => 'Eggs', 'sku' => 'EGG-'.substr(md5(uniqid('', true)), 0, 16),
             'selling_price' => 20, 'purchase_price' => 15,
             'stock_quantity' => 100,
         ]);
@@ -135,7 +135,7 @@ class GroceryModuleTest extends TestCase
         $product = $this->postJson('/api/v1/products', [
             'category_id' => $cat->id,
             'unit_id' => $kg->id,
-            'name' => 'Sugar', 'sku' => 'SUG-'.rand(1000, 9999),
+            'name' => 'Sugar', 'sku' => 'SUG-'.substr(md5(uniqid('', true)), 0, 16),
             'purchase_price' => 100, 'selling_price' => 130,
             'stock_quantity' => 0,
             'is_weighable' => true, 'is_loose' => true, 'weight_value' => 1,
@@ -151,11 +151,11 @@ class GroceryModuleTest extends TestCase
         Sanctum::actingAs($this->admin());
 
         $p1 = $this->postJson('/api/v1/products', [
-            'category_id' => $cat->id, 'name' => 'Oil', 'sku' => 'OIL-'.rand(1000, 9999),
+            'category_id' => $cat->id, 'name' => 'Oil', 'sku' => 'OIL-'.substr(md5(uniqid('', true)), 0, 16),
             'purchase_price' => 100, 'selling_price' => 500, 'stock_quantity' => 5,
         ])->assertStatus(201)->json('data');
         $p2 = $this->postJson('/api/v1/products', [
-            'category_id' => $cat->id, 'name' => 'Flour', 'sku' => 'FLO-'.rand(1000, 9999),
+            'category_id' => $cat->id, 'name' => 'Flour', 'sku' => 'FLO-'.substr(md5(uniqid('', true)), 0, 16),
             'purchase_price' => 100, 'selling_price' => 1000, 'stock_quantity' => 5,
         ])->assertStatus(201)->json('data');
 
@@ -211,13 +211,13 @@ class GroceryModuleTest extends TestCase
         Sanctum::actingAs($this->admin());
 
         $soon = $this->postJson('/api/v1/products', [
-            'category_id' => $cat->id, 'name' => 'Soon', 'sku' => 'SOON-'.rand(1000, 9999),
+            'category_id' => $cat->id, 'name' => 'Soon', 'sku' => 'SOON-'.substr(md5(uniqid('', true)), 0, 16),
             'purchase_price' => 10, 'selling_price' => 20, 'stock_quantity' => 5,
             'expiry_date' => now()->addDays(10)->toDateString(),
         ])->assertStatus(201)->json('data');
 
         $later = $this->postJson('/api/v1/products', [
-            'category_id' => $cat->id, 'name' => 'Later', 'sku' => 'LATER-'.rand(1000, 9999),
+            'category_id' => $cat->id, 'name' => 'Later', 'sku' => 'LATER-'.substr(md5(uniqid('', true)), 0, 16),
             'purchase_price' => 10, 'selling_price' => 20, 'stock_quantity' => 5,
             'expiry_date' => now()->addDays(60)->toDateString(),
         ])->assertStatus(201)->json('data');
@@ -235,7 +235,7 @@ class GroceryModuleTest extends TestCase
 
         $fast = Product::create([
             'category_id' => $cat->id, 'business_type' => 'grocery',
-            'name' => 'Fast', 'sku' => 'FAST-'.rand(1000, 9999),
+            'name' => 'Fast', 'sku' => 'FAST-'.substr(md5(uniqid('', true)), 0, 16),
             'selling_price' => 10, 'purchase_price' => 5, 'stock_quantity' => 100,
         ]);
 
@@ -272,7 +272,7 @@ class GroceryModuleTest extends TestCase
         $cat = $this->category();
         return Product::create([
             'category_id' => $cat->id, 'business_type' => 'grocery',
-            'name' => 'Stock-'.rand(1000, 9999), 'sku' => 'STK-'.rand(1000, 9999),
+            'name' => 'Stock-'.substr(md5(uniqid('', true)), 0, 16), 'sku' => 'STK-'.substr(md5(uniqid('', true)), 0, 16),
             'selling_price' => 100, 'purchase_price' => 60, 'stock_quantity' => 50,
         ]);
     }

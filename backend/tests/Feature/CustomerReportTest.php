@@ -50,7 +50,7 @@ class CustomerReportTest extends TestCase
     private function product(string $sku): Product
     {
         return Product::create([
-            'category_id' => Category::create(['name' => 'Cat', 'slug' => 'cat-'.rand(1000, 9999)])->id,
+            'category_id' => Category::create(['name' => 'Cat', 'slug' => 'cat-'.substr(md5(uniqid('', true)), 0, 16)])->id,
             'name' => 'Item', 'sku' => $sku,
             'selling_price' => 10, 'purchase_price' => 3, 'stock_quantity' => 50,
             'low_stock_threshold' => 1, 'is_active' => true,

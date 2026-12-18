@@ -24,6 +24,9 @@ class BusinessConfigService
     public static function snapshot(): array
     {
         $taxRate = Setting::taxRate();
+        // Auto-derive the currency from the detected country unless the admin has
+        // explicitly overridden it (idempotent: only writes when they differ).
+        CurrencyService::applyAutoCurrency();
         $currency = CurrencyService::config();
         $activeType = Setting::activeBusinessType();
 
@@ -47,7 +50,7 @@ class BusinessConfigService
             'default_units' => BusinessType::defaultUnits(),
             'product_attributes' => BusinessType::productAttributes(),
             'business_flags' => self::businessFlags($activeType),
-        ], CurrencyService::rateMeta());
+        ], CurrencyService::rateMeta(), CurrencyService::countryMeta());
     }
 
     /**

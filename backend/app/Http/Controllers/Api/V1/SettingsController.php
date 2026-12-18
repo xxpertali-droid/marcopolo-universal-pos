@@ -17,7 +17,7 @@ class SettingsController extends Controller
      */
     public const WRITABLE_KEYS = [
         'business_name', 'business_address', 'business_phone', 'business_email', 'currency',
-        'base_currency', 'tax_rate', 'invoice_prefix', 'receipt_width', 'print_receipt',
+        'base_currency', 'country', 'tax_rate', 'invoice_prefix', 'receipt_width', 'print_receipt',
         'receipt_footer', 'locale', 'business_type',
         // Per-install currency display overrides (symbol / precision / separators / position).
         'currency_symbol', 'currency_precision', 'currency_thousands_sep',
@@ -85,6 +85,7 @@ class SettingsController extends Controller
             'business_email' => '',
             'currency' => 'PKR',
             'base_currency' => CurrencyService::DEFAULT_BASE,
+            'country' => 'PK',
             'tax_rate' => (string) Setting::DEFAULT_TAX_RATE,
             'invoice_prefix' => 'POS-',
             'receipt_width' => '80',
@@ -108,7 +109,9 @@ class SettingsController extends Controller
                 'default_units' => BusinessType::defaultUnits(),
                 'product_attributes' => BusinessType::productAttributes(),
                 'business_flags' => $this->businessFlags(BusinessType::resolve($settings->get('business_type', BusinessType::DEFAULT))),
-            ], CurrencyService::rateMeta()),
+            ], CurrencyService::rateMeta(), CurrencyService::countryMeta(), [
+                'countries' => \App\Support\CountryCurrency::COUNTRIES,
+            ]),
         ]);
     }
 
@@ -124,6 +127,12 @@ class SettingsController extends Controller
             'business_email' => 'nullable|email|max:255',
             'currency' => ['nullable', 'string', Rule::in(array_keys(CurrencyService::SUPPORTED))],
             'base_currency' => ['nullable', 'string', Rule::in(array_keys(CurrencyService::SUPPORTED))],
+            'country' => ['nullable', 'string', 'max:2', function ($attribute, $value, $fail) {
+                $value = strtoupper(trim((string) $value));
+                if ($value !== '' && ! \App\Support\CountryCurrency::supports($value)) {
+                    $fail('The selected country is not recognized.');
+                }
+            }],
             'exchange_rates' => 'nullable|array',
             'exchange_rates.*' => 'numeric|gt:0',
             // Per-install currency display overrides.
@@ -186,9 +195,13 @@ class SettingsController extends Controller
             ], 403);
         }
 
-        // Exchange rates are validated + persisted atomically (source: manual).
-        if (array_key_exists('exchange_rates', $data)) {
-            CurrencyService::setRates($data['exchange_rates'], 'manual');
+        // An explicit currency choice that DIFFERS from the stored one is a
+        // deliberate override: mark it so country auto-detection never silently
+        // replaces it later. (Sending the same currency again is not a change and
+        // must not retroactively turn auto-detection off.)
+        if (array_key_exists('currency', $data) && $data['currency'] !== null
+            && strtoupper((string) $data['currency']) !== strtoupper((string) Setting::value('currency', 'PKR'))) {
+            CurrencyService::setCurrencyManuallySet(true);
         }
 
         foreach ($data as $key => $value) {
@@ -210,6 +223,24 @@ class SettingsController extends Controller
             }
         }
 
+        // Exchange rates are validated + persisted atomically (source: manual).
+        // This MUST run after the generic loop so base_currency is already
+        // persisted when setRates() reads CurrencyService::baseCurrency() to
+        // key the exchange_rates table rows. Otherwise a single request that
+        // changes the base AND sends rates writes the table rows against the
+        // OLD base, leaving the JSON blob and the decimal table inconsistent.
+        if (array_key_exists('exchange_rates', $data)) {
+            CurrencyService::setRates($data['exchange_rates'], 'manual');
+        }
+
+        // Changing the country re-derives the currency from the (now persisted)
+        // detected country UNLESS the admin has explicitly chosen a currency
+        // (see CurrencyService::applyAutoCurrency — a manual choice is never
+        // silently replaced by an incorrect detected currency).
+        if (array_key_exists('country', $data) && $data['country'] !== null) {
+            CurrencyService::applyAutoCurrency();
+        }
+
         app(AuditService::class)->log('settings.updated', $request->user()->id, array_keys($data), 'Business settings updated');
 
         return response()->json([
@@ -222,6 +253,8 @@ class SettingsController extends Controller
     /**
      * Admin: refresh exchange rates from the configured provider. Always keeps
      * the last valid saved rate on failure (never silently uses a wrong rate).
+     * Returns the refresh status so the Currency UI can render coverage and
+     * the next scheduled refresh immediately after a manual run.
      */
     public function refreshRates()
     {
@@ -234,6 +267,11 @@ class SettingsController extends Controller
                 'rates' => $result['rates'],
                 'source' => $result['source'],
                 'updated_at' => $result['updated_at'],
+                'status' => CurrencyService::refreshStatus(),
+                'provider' => $result['provider'] ?? null,
+                'currencies_fetched' => $result['currencies_fetched'] ?? null,
+                'currencies_saved' => $result['currencies_saved'] ?? null,
+                'currencies_missing' => $result['currencies_missing'] ?? [],
             ],
         ], $result['success'] ? 200 : 200);
     }

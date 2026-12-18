@@ -131,7 +131,10 @@ describe('SettingsPage load (live payload reproduction)', () => {
     expect(payload.business_address).toBe('Karachi Pakistan')
     expect(payload.business_phone).toBe('03152275905')
     expect(payload.business_email).toBe('abc@gmail.com')
-    expect(payload.currency).toBe('PKR')
+    // The display currency is only sent when the admin explicitly changes it —
+    // a plain save (no currency touched) leaves it to the backend, which
+    // auto-derives it from the detected country (never a manual override).
+    expect(payload.currency).toBeUndefined()
     expect(payload.base_currency).toBe('PKR')
     expect(payload.invoice_prefix).toBe('POS-')
     expect(payload.receipt_width).toBe('58')

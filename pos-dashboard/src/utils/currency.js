@@ -27,13 +27,6 @@ export const CURRENCIES = {
   EUR: { code: 'EUR', symbol: '€', precision: 2, locale: 'de-DE', position: 'before', thousands: '.', decimal: ',' },
   AED: { code: 'AED', symbol: 'AED ', precision: 2, locale: 'en-AE', position: 'before', thousands: ',', decimal: '.' },
   SAR: { code: 'SAR', symbol: 'SR ', precision: 2, locale: 'en-SA', position: 'before', thousands: ',', decimal: '.' },
-  INR: { code: 'INR', symbol: '₹', precision: 2, locale: 'en-IN', position: 'before', thousands: ',', decimal: '.' },
-  CNY: { code: 'CNY', symbol: '¥', precision: 2, locale: 'zh-CN', position: 'before', thousands: ',', decimal: '.' },
-  JPY: { code: 'JPY', symbol: '¥', precision: 0, locale: 'ja-JP', position: 'before', thousands: ',', decimal: '.' },
-  AUD: { code: 'AUD', symbol: 'A$', precision: 2, locale: 'en-AU', position: 'before', thousands: ',', decimal: '.' },
-  CAD: { code: 'CAD', symbol: 'C$', precision: 2, locale: 'en-CA', position: 'before', thousands: ',', decimal: '.' },
-  TRY: { code: 'TRY', symbol: '₺', precision: 2, locale: 'tr-TR', position: 'before', thousands: '.', decimal: ',' },
-  BDT: { code: 'BDT', symbol: '৳', precision: 2, locale: 'bn-BD', position: 'before', thousands: ',', decimal: '.' },
 }
 
 const STORAGE_KEY = 'marcopolo_currency'
@@ -94,6 +87,11 @@ export function applyCurrencyConfig(cfg) {
       ratesUpdatedAt: cfg.exchange_rates_updated_at ?? null,
     }
     if (cfg.symbol == null) next.symbol = meta.symbol || DEFAULTS.symbol
+    // Precision is a display invariant: all six supported currencies use
+    // exactly 2 decimal places. A backend/legacy payload that carries any
+    // other precision is corrected to the currency's intrinsic default (2),
+    // so no override can ever render 0, 3, or 4 decimal places.
+    next.precision = meta.precision ?? DEFAULTS.precision
   }
   config = next
   try { localStorage.setItem(STORAGE_KEY, JSON.stringify(config)) } catch { /* quota */ }

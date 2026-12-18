@@ -10,6 +10,13 @@ import { useLocale } from '../../i18n/LocaleContext.jsx'
 
 const TABS = [['business', 'settings.tabBusiness'], ['currency', 'settings.tabCurrency'], ['printer', 'settings.tabPrinter'], ['general', 'settings.tabGeneral']]
 const CURRENCY_OPTIONS = Object.values(CURRENCIES).map((c) => ({ code: c.code, label: `${c.code} (${c.symbol.trim()})` }))
+// Human-readable currency names for the exchange-rate table (spec §5). The
+// backend SUPPORTED list carries code/symbol/precision only; names are display
+// metadata here so the table can show "US Dollar", "British Pound", etc.
+const CURRENCY_NAMES = {
+  PKR: 'Pakistani Rupee', USD: 'US Dollar', GBP: 'British Pound', EUR: 'Euro',
+  AED: 'UAE Dirham', SAR: 'Saudi Riyal',
+}
 
 export default function SettingsPage() {
   const { t } = useLocale()
@@ -19,6 +26,14 @@ export default function SettingsPage() {
   const [refreshing, setRefreshing] = useState(false)
   const [msg, setMsg] = useState('')
   const [err, setErr] = useState('')
+  // Whether the admin has explicitly changed the display currency in this form.
+  // A country change auto-derives the currency but is NOT a manual override, so
+  // the backend only marks the currency as manually set when it was truly touched.
+  const [currencyTouched, setCurrencyTouched] = useState(false)
+  // Searchable / filterable exchange-rate table (spec §5): search text + the
+  // active availability filter (all | available | missing).
+  const [rateSearch, setRateSearch] = useState('')
+  const [rateFilter, setRateFilter] = useState('all')
 
   useEffect(() => {
     api.get('/settings/all').then((r) => {
@@ -65,26 +80,37 @@ export default function SettingsPage() {
         if (form.exchange_rates[c] !== '' && Number(form.exchange_rates[c]) > 0) rates[c] = Number(form.exchange_rates[c])
       }
       const cfg = form.currency_config || {}
-      await api.put('/settings', {
+      const payload = {
         business_name: form.business_name, business_address: form.business_address,
         business_phone: form.business_phone, business_email: form.business_email,
-        currency: form.currency, base_currency: form.base_currency, exchange_rates: rates,
+        base_currency: form.base_currency, exchange_rates: rates,
+        country: form.country,
         invoice_prefix: form.invoice_prefix,
         receipt_width: form.receipt_width, print_receipt: form.print_receipt === '1' || form.print_receipt === true,
         receipt_footer: form.receipt_footer, tax_rate_percent: form.tax_rate_percent,
         // Per-install display overrides (fall back to the currency's defaults).
         currency_symbol: form.currency_symbol ?? cfg.symbol,
-        currency_precision: Number(form.currency_precision ?? cfg.precision ?? 2),
+        // Precision is a display invariant for all six supported currencies
+        // (exactly 2 decimal places) — never overridable to another value.
+        currency_precision: 2,
         currency_thousands_sep: form.currency_thousands_sep ?? cfg.thousands ?? ',',
         currency_decimal_sep: form.currency_decimal_sep ?? cfg.decimal ?? '.',
         currency_position: form.currency_position ?? cfg.position ?? 'before',
         // Automatic exchange-rate refresh (provider).
         exchange_rates_auto_update: form.exchange_rates_auto_update === true || form.exchange_rates_auto_update === '1',
         exchange_rates_interval_hours: Number(form.exchange_rates_interval_hours || 24),
-      })
+      }
+      // Only send the currency when the admin explicitly chose it. Otherwise the
+      // backend auto-derives it from the (possibly changed) country, so a country
+      // change is never recorded as a manual currency override.
+      if (currencyTouched) payload.currency = form.currency
+      await api.put('/settings', payload)
       setMsg(t('settings.msgSaved'))
       setForm((f) => ({ ...f, exchange_rates: rates }))
-      applyCurrencyConfig({ ...form, base_currency: form.base_currency, exchange_rates: rates })
+      // Apply the NEWLY chosen currency (form.currency), never the stale
+      // currency_config.code that ...form would otherwise spread first — an
+      // admin who switches PKR→USD would otherwise keep seeing PKR until reload.
+      applyCurrencyConfig({ ...form, code: form.currency, base_currency: form.base_currency, exchange_rates: rates })
     } catch (e2) { setErr(e2.response?.data?.message || t('settings.errSave')) } finally { setBusy(false) }
   }
 
@@ -93,7 +119,7 @@ export default function SettingsPage() {
     try {
       const r = await api.post('/settings/refresh-rates')
       const d = r.data.data || {}
-      if (d.rates) setForm((f) => ({ ...f, exchange_rates: d.rates, exchange_rates_source: d.source, exchange_rates_updated_at: d.updated_at }))
+      if (d.rates) setForm((f) => ({ ...f, exchange_rates: d.rates, exchange_rates_source: d.source, exchange_rates_updated_at: d.updated_at, exchange_rates_status: d.status || f.exchange_rates_status }))
       setMsg(r.data.message || (r.data.success ? t('settings.msgRatesRefreshed') : t('settings.errRates')))
       applyCurrencyConfig({ ...(form || {}), exchange_rates: d.rates || (form?.exchange_rates || {}) })
     } catch (e2) {
@@ -119,7 +145,30 @@ export default function SettingsPage() {
   }
 
   const base = form.base_currency || 'PKR'
-  const rateInputs = Object.values(CURRENCIES).filter((c) => c.code !== base)
+  // Spec §5: a searchable exchange-rate table. Every supported currency is a
+  // row; a row with a saved rate is "available", without one it is "missing"
+  // (never invented — a missing rate simply shows no value and the Status
+  // column reflects it). Manual rate editing is retained per-row (an admin may
+  // still set a rate explicitly), but the 60+ blanket inputs are gone.
+  const rateStatus = form.exchange_rates_status || {}
+  const missingRates = new Set(rateStatus.unsupported_currencies || [])
+  const rows = Object.values(CURRENCIES)
+    .map((c) => ({
+      ...c,
+      name: CURRENCY_NAMES[c.code] || c.code,
+      hasRate: c.code === base || Number(form.exchange_rates?.[c.code]) > 0,
+      rate: c.code === base ? 1 : Number(form.exchange_rates?.[c.code]) || null,
+    }))
+    .filter((c) => {
+      if (rateFilter === 'available') return c.hasRate
+      if (rateFilter === 'missing') return !c.hasRate
+      return true
+    })
+    .filter((c) => {
+      if (!rateSearch.trim()) return true
+      const q = rateSearch.trim().toLowerCase()
+      return c.code.toLowerCase().includes(q) || c.name?.toLowerCase().includes(q) || c.symbol.toLowerCase().includes(q)
+    })
 
   return (
     <div className="space-y-6">
@@ -145,10 +194,43 @@ export default function SettingsPage() {
               <div><label className={labelCls}>{t('settings.phone')}</label><input {...field('business_phone')} className={inputCls} /></div>
               <div><label className={labelCls}>{t('settings.email')}</label><input {...field('business_email')} className={inputCls} /></div>
             </div>
+            <div>
+              <label className={labelCls}>{t('settings.country')}</label>
+              <select
+                value={form?.country ?? ''}
+                onChange={(e) => {
+                  const code = e.target.value
+                  setForm((f) => {
+                    // Auto-derive the display currency from the selected country
+                    // UNLESS the admin has explicitly chosen a currency (mirrors
+                    // CurrencyService::applyAutoCurrency on the backend — a manual
+                    // choice is never silently replaced). A country whose official
+                    // currency is NOT supported (e.g. IN → INR) never sets an
+                    // unsupported currency: the current currency is kept.
+                    const countryCur = f.countries?.[code]?.[1]
+                    const cur = f.currency_manually_set
+                      ? f.currency
+                      : (CURRENCIES[countryCur] ? countryCur : f.currency)
+                    return { ...f, country: code, currency: cur }
+                  })
+                  setCurrencyTouched(false)
+                }}
+                className={inputCls}
+              >
+                {(form?.countries ? Object.entries(form.countries) : []).map(([code, [name, cur]]) => (
+                  <option key={code} value={code}>{name} ({code})</option>
+                ))}
+              </select>
+              <p className="text-xs text-slate-400 mt-1">
+                {form?.country_configured
+                  ? t('settings.countryDetected')
+                  : t('settings.countryNote')}
+              </p>
+            </div>
             <div className="grid grid-cols-2 gap-4">
               <div>
                 <label className={labelCls}>{t('settings.displayCurrency')}</label>
-                <select value={form?.currency ?? 'PKR'} onChange={(e) => setForm((f) => ({ ...f, currency: e.target.value }))} className={inputCls}>
+                <select value={form?.currency ?? 'PKR'} onChange={(e) => { setCurrencyTouched(true); setForm((f) => ({ ...f, currency: e.target.value })) }} className={inputCls}>
                   {CURRENCY_OPTIONS.map((c) => <option key={c.code} value={c.code}>{c.label}</option>)}
                 </select>
                 <p className="text-xs text-slate-400 mt-1">{t('settings.currencyNote')}</p>
@@ -167,36 +249,118 @@ export default function SettingsPage() {
               </select>
               <p className="text-xs text-slate-400 mt-1">{t('settings.baseCurrencyNote')}</p>
             </div>
-            <div className="grid grid-cols-2 gap-4">
-              {rateInputs.map((c) => (
-                <div key={c.code}>
-                  <label className={labelCls}>{t('settings.rateLabel', { target: c.code, base })}</label>
-                  <input
-                    type="number" step="0.0001" min="0"
-                    value={form.exchange_rates?.[c.code] ?? ''}
-                    onChange={(e) => setRate(c.code, e.target.value)}
-                    className={inputCls}
-                    placeholder={t('settings.ratePlaceholder')}
-                  />
-                </div>
-              ))}
+
+            {/* Refresh status strip (spec §5): last update, provider, next
+                scheduled refresh, failed/unsupported counts. */}
+            <div className="rounded-xl border border-slate-200 p-4 space-y-2 text-sm">
+              <div className="flex flex-wrap items-center gap-x-6 gap-y-1">
+                <span className="text-slate-500">
+                  {t('settings.lastSuccessful')}:{' '}
+                  <span className="font-medium text-slate-700">
+                    {form.exchange_rates_updated_at ? formatDateTime(form.exchange_rates_updated_at) : t('settings.never')}
+                  </span>
+                </span>
+                <span className="text-slate-500">
+                  {t('settings.dataProvider')}:{' '}
+                  <span className="font-medium text-slate-700">{form.exchange_rates_source || t('settings.none')}</span>
+                </span>
+                {rateStatus.next_scheduled && (
+                  <span className="text-slate-500">
+                    {t('settings.nextScheduled')}:{' '}
+                    <span className="font-medium text-slate-700">{formatDateTime(rateStatus.next_scheduled)}</span>
+                  </span>
+                )}
+              </div>
+              <div className="flex flex-wrap items-center gap-x-6 gap-y-1 text-xs text-slate-400">
+                <span>{t('settings.failedRefreshes', { count: rateStatus.failed_refreshes ?? 0 })}</span>
+                <span>{t('settings.unsupportedCount', { count: rateStatus.unsupported_count ?? 0 })}</span>
+                <span>{t('settings.availableCount', { count: rows.filter((r) => r.hasRate).length, total: Object.keys(CURRENCIES).length })}</span>
+              </div>
             </div>
-            <div className="flex flex-wrap items-center gap-3 pt-1">
+
+            {/* Search + filter (spec §5) */}
+            <div className="flex flex-wrap items-center gap-3">
+              <input
+                type="search"
+                value={rateSearch}
+                onChange={(e) => setRateSearch(e.target.value)}
+                placeholder={t('settings.searchCurrency')}
+                className={inputCls + ' !w-56'}
+              />
+              <select value={rateFilter} onChange={(e) => setRateFilter(e.target.value)} className={inputCls + ' !w-40'}>
+                <option value="all">{t('settings.filterAll')}</option>
+                <option value="available">{t('settings.filterAvailable')}</option>
+                <option value="missing">{t('settings.filterMissing')}</option>
+              </select>
               <button
                 type="button"
                 onClick={refreshRates}
                 disabled={refreshing}
-                className="rounded-xl bg-white px-4 py-2.5 text-sm font-medium text-slate-600 ring-1 ring-slate-200 hover:bg-slate-50 transition disabled:opacity-60"
+                className="rounded-xl bg-navy px-4 py-2.5 text-sm font-medium text-white hover:bg-navy/90 transition disabled:opacity-60"
               >
                 {refreshing ? t('settings.refreshing') : t('settings.refreshRates')}
               </button>
-              {form.exchange_rates_source && (
-                <span className="text-xs text-slate-400">
-                  {t('settings.source', { source: form.exchange_rates_source })}
-                  {form.exchange_rates_updated_at ? ` ${t('settings.updated', { time: formatDateTime(form.exchange_rates_updated_at) })}` : ''}
-                </span>
-              )}
             </div>
+
+            {/* Exchange-rate table: Currency | Code | Symbol | Exchange Rate | Provider | Last Updated | Status */}
+            <div className="overflow-x-auto rounded-xl border border-slate-200">
+              <table className="w-full text-sm">
+                <thead>
+                  <tr className="bg-slate-50 text-left text-xs uppercase tracking-wide text-slate-500">
+                    <th className="px-3 py-2 font-medium">{t('settings.thCurrency')}</th>
+                    <th className="px-3 py-2 font-medium">{t('settings.thCode')}</th>
+                    <th className="px-3 py-2 font-medium">{t('settings.thSymbol')}</th>
+                    <th className="px-3 py-2 font-medium">{t('settings.thRate')}</th>
+                    <th className="px-3 py-2 font-medium">{t('settings.thProvider')}</th>
+                    <th className="px-3 py-2 font-medium">{t('settings.thUpdated')}</th>
+                    <th className="px-3 py-2 font-medium">{t('settings.thStatus')}</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {rows.map((c) => (
+                    <tr key={c.code} className="hover:bg-slate-50/60">
+                      <td className="px-3 py-2 text-slate-700">{c.name || c.code}</td>
+                      <td className="px-3 py-2 font-medium text-slate-800">{c.code}</td>
+                      <td className="px-3 py-2 text-slate-500">{c.symbol.trim()}</td>
+                      <td className="px-3 py-2">
+                        {c.code === base ? (
+                          <span className="text-slate-400">1 {c.code} = 1 {base}</span>
+                        ) : (
+                          <input
+                            // Provider-derived rates are rounded to 8 decimals
+                            // (CurrencyService::setRates), so a fixed step like
+                            // 0.0001 rejects valid values (e.g. 0.00334) with the
+                            // browser's native "nearest valid value" error and
+                            // blocks saving. step="any" lets the backend's own
+                            // numeric|gt:0 validation be the gate instead.
+                            type="number" step="any" min="0"
+                            value={form.exchange_rates?.[c.code] ?? ''}
+                            onChange={(e) => setRate(c.code, e.target.value)}
+                            className={inputCls + ' !py-1 !w-32'}
+                            placeholder={t('settings.ratePlaceholder')}
+                          />
+                        )}
+                      </td>
+                      <td className="px-3 py-2 text-slate-500">{c.code === base ? '—' : (form.exchange_rates_source || t('settings.none'))}</td>
+                      <td className="px-3 py-2 text-slate-500">
+                        {c.code === base
+                          ? '—'
+                          : (form.exchange_rates_updated_at ? formatDateTime(form.exchange_rates_updated_at) : t('settings.never'))}
+                      </td>
+                      <td className="px-3 py-2">
+                        {c.hasRate
+                          ? <span className="inline-flex items-center gap-1 text-emerald-600 text-xs font-medium">{t('settings.available')}</span>
+                          : <span className="inline-flex items-center gap-1 text-amber-600 text-xs font-medium">{t('settings.missing')}</span>}
+                      </td>
+                    </tr>
+                  ))}
+                  {rows.length === 0 && (
+                    <tr><td colSpan={7} className="px-3 py-6 text-center text-sm text-slate-400">{t('settings.noMatches')}</td></tr>
+                  )}
+                </tbody>
+              </table>
+            </div>
+
             <p className="text-xs text-slate-400">{t('settings.rateNote')}</p>
 
             {/* Automatic provider refresh */}
@@ -233,7 +397,7 @@ export default function SettingsPage() {
               <p className="text-sm font-semibold text-slate-700">{t('settings.displayOverrides')}</p>
               <div className="grid grid-cols-2 gap-4">
                 <div><label className={labelCls}>{t('settings.symbol')}</label><input {...field('currency_symbol')} value={form.currency_symbol ?? form.currency_config?.symbol ?? ''} onChange={(e) => setForm((f) => ({ ...f, currency_symbol: e.target.value }))} className={inputCls} placeholder={form.currency_config?.symbol} /></div>
-                <div><label className={labelCls}>{t('settings.decimalPrecision')}</label><input type="number" min="0" max="4" value={Number(form.currency_precision ?? form.currency_config?.precision ?? 2)} onChange={(e) => setForm((f) => ({ ...f, currency_precision: e.target.value }))} className={inputCls} /></div>
+                <div><label className={labelCls}>{t('settings.decimalPrecision')}</label><input type="number" min="0" max="4" value={2} disabled className={inputCls + ' opacity-60'} /></div>
                 <div><label className={labelCls}>{t('settings.thousandsSep')}</label><input {...field('currency_thousands_sep')} value={form.currency_thousands_sep ?? form.currency_config?.thousands ?? ','} onChange={(e) => setForm((f) => ({ ...f, currency_thousands_sep: e.target.value }))} className={inputCls} maxLength={4} /></div>
                 <div><label className={labelCls}>{t('settings.decimalSep')}</label><input {...field('currency_decimal_sep')} value={form.currency_decimal_sep ?? form.currency_config?.decimal ?? '.'} onChange={(e) => setForm((f) => ({ ...f, currency_decimal_sep: e.target.value }))} className={inputCls} maxLength={4} /></div>
                 <div>

@@ -991,6 +991,10 @@ export const en = {
   'supplierReports.owed': 'OWED',
   'supplierReports.clear': 'CLEAR',
   'supplierReports.empty': 'No suppliers yet.',
+  'supplierReports.noMatch': 'No suppliers match your filters.',
+  'supplierReports.businessType': 'Business Type',
+  'supplierReports.showing': 'Showing {from}–{to} of {total}',
+  'supplierReports.pageOf': 'Page {cur} of {last}',
   'supplierReports.loadError': 'Failed to load supplier data',
   // Expense reports
   'expenseReports.subtitle': 'Business expenses over a period',
@@ -2855,6 +2859,10 @@ export const romanUr = {
   'supplierReports.owed': 'BAQI',
   'supplierReports.clear': 'SAF',
   'supplierReports.empty': 'Abhi koi faram kunnindah nahi.',
+  'supplierReports.noMatch': 'Aapki filter se koi faram kunnindah nahi mila.',
+  'supplierReports.businessType': 'Karobar ki qism',
+  'supplierReports.showing': '{from}–{to} dikhaye ja rahe hain, kul {total}',
+  'supplierReports.pageOf': 'Safha {cur} az {last}',
   'supplierReports.loadError': 'Faram Kunnindah ka data load nahi ho saka',
   // Expense reports
   'expenseReports.subtitle': 'Karobar ke akhrajaat kisi muddat par',
@@ -4675,6 +4683,10 @@ export const ur = {
   'supplierReports.owed': 'باقی',
   'supplierReports.clear': 'صاف',
   'supplierReports.empty': 'ابھی کوئی فراہم کنندہ نہیں۔',
+  'supplierReports.noMatch': 'آپ کے فلٹر سے کوئی فراہم کنندہ نہیں ملا۔',
+  'supplierReports.businessType': 'کاروبار کی قسم',
+  'supplierReports.showing': '{from}–{to} دکھائے جا رہے ہیں، کل {total}',
+  'supplierReports.pageOf': 'صفحہ {cur} از {last}',
   'supplierReports.loadError': 'فراہم کنندہ کا ڈیٹا لوڈ نہیں ہو سکا',
   // Expense reports
   'expenseReports.subtitle': 'کاروباری اخراجات کسی مدت پر',

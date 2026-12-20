@@ -120,6 +120,7 @@ class BusinessTypeDemoSeeder extends Seeder
         $this->seedStockAdjustments();
         $this->seedHeldAndQuotations();
         $this->seedLedgers();
+        $this->seedDevices();
 
         if ($this->isRestaurant) {
             $this->seedRestaurant();
@@ -141,12 +142,81 @@ class BusinessTypeDemoSeeder extends Seeder
         $this->seedStockAdjustments();
         $this->seedHeldAndQuotations();
         $this->seedLedgers();
+        $this->seedDevices();
 
         if ($this->isRestaurant) {
             $this->seedRestaurant();
         } else {
             $this->seedVertical($this->type);
         }
+    }
+
+    // ---------------------------------------------------------------------
+    //  Universal Device Hub demo fleet
+    // ---------------------------------------------------------------------
+
+    private function seedDevices(): void
+    {
+        $branch = Branch::where('is_active', true)->first();
+        $branchId = $branch?->id;
+        $staff = User::whereIn('role', ['staff', 'cashier', 'admin'])->first();
+
+        $fleet = [
+            ['Front Counter Scanner', 'usb_scanner', 'DEMO-USB-SCN-001', 'DS2208', 'Zebra', 'SN-ZBR-001', 'online'],
+            ['Back Counter Scanner', 'bluetooth_scanner', 'DEMO-BT-SCN-002', 'CS3070', 'Symbol', 'SN-SYM-002', 'offline'],
+            ['Receipt Printer', 'usb_receipt', 'DEMO-RCP-PRN-001', 'TSP143', 'Star Micronics', 'SN-STR-001', 'online'],
+            ['Kitchen Printer', 'kitchen_printer', 'DEMO-KIT-PRN-001', 'TM-T82', 'Epson', 'SN-EPS-001', 'online'],
+            ['Label Printer', 'label_printer', 'DEMO-LBL-PRN-001', 'ZD420', 'Zebra', 'SN-ZBR-002', 'online'],
+            ['Payment Terminal', 'android_smart_pos', 'DEMO-PAX-A920-001', 'A920', 'PAX', 'SN-PAX-001', 'online'],
+            ['Cash Drawer', 'cash_drawer', 'DEMO-DRW-001', 'T320', 'APG', 'SN-APG-001', 'offline'],
+            ['Weighing Scale', 'weighing_scale', 'DEMO-SCALE-001', 'CL5000', 'CAS', 'SN-CAS-001', 'offline'],
+            ['Main POS Terminal', 'pos_terminal', 'DEMO-POS-TRM-001', 'OptiPlex 3090', 'Dell', 'SN-DELL-001', 'online'],
+            ['Kitchen Display', 'kitchen_display', 'DEMO-KDS-001', 'KD-22', 'Custom', 'SN-KDS-001', 'online'],
+            ['Handheld Terminal', 'handheld_terminal', 'DEMO-HHT-001', 'MC2200', 'Zebra', 'SN-ZBR-003', 'error'],
+            ['Customer Display', 'customer_display', 'DEMO-CUST-DSP-001', 'VFD-220', 'Custom', 'SN-VFD-001', 'offline'],
+            ['Waiter Tablet', 'android_tablet', 'DEMO-TAB-001', 'Galaxy Tab A8', 'Samsung', 'SN-SAM-001', 'online'],
+            ['NFC Reader', 'nfc_reader', 'DEMO-NFC-001', 'ACR1252', 'ACS', 'SN-ACS-001', 'online'],
+        ];
+
+        foreach ($fleet as [$name, $type, $identifier, $model, $manufacturer, $serial, $status]) {
+            $category = \App\Models\Device::categoryForType($type);
+            if ($category === null) {
+                continue;
+            }
+
+            $device = \App\Models\Device::firstOrNew(['identifier' => $identifier]);
+            $device->fill([
+                'business_type' => $this->type,
+                'branch_id' => $branchId,
+                'assigned_user_id' => $type === 'android_tablet' ? $staff?->id : null,
+                'name' => $name,
+                'device_category' => $category,
+                'device_type' => $type,
+                'model' => $model,
+                'manufacturer' => $manufacturer,
+                'serial_number' => $serial,
+                'permissions' => $this->devicePermissions($category),
+                'is_active' => true,
+            ]);
+
+            if ($device->exists) {
+                $device->save();
+                continue;
+            }
+
+            $device->save();
+            $device->markConnection($status, '127.0.0.1');
+        }
+    }
+
+    private function devicePermissions(string $category): array
+    {
+        return match ($category) {
+            'scanner' => ['scan_products' => true],
+            'printer' => ['print_receipt' => true, 'print_label' => true, 'print_kitchen_ticket' => true],
+            'payment_terminal' => ['process_payments' => true],
+            default => [],
+        };
     }
 
     /**
@@ -422,6 +492,7 @@ class BusinessTypeDemoSeeder extends Seeder
             'role' => $role,
             'status' => 'active',
             'branch_id' => $branchId,
+            'business_type' => $this->type,
         ]);
     }
 

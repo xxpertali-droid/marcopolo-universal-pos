@@ -2,6 +2,8 @@
 
 namespace App\Http\Controllers\Concerns;
 
+use App\Models\Customer;
+use App\Models\Prescription;
 use App\Models\Product;
 use App\Models\Setting;
 use Illuminate\Database\Eloquent\Model;
@@ -62,5 +64,82 @@ trait GuardsBusinessType
         if (! $this->belongsToActiveBusiness($model->business_type)) {
             abort(403, 'This record belongs to another business type.');
         }
+    }
+
+    /**
+     * Abort with 403 when a customer is explicitly tagged with another business
+     * type. Untagged customers (a legacy/shared customer book, or a customer with
+     * no order history yet) belong to every business — the safe-migration
+     * behaviour. Called before creating or mutating a customer relationship so a
+     * client under business A can never charge, accrue loyalty to, or refund a
+     * customer owned by business B.
+     */
+    protected function assertCustomerInActiveBusiness(Customer $customer): void
+    {
+        if (! $this->belongsToActiveBusiness($customer->business_type)) {
+            abort(403, 'This customer belongs to another business type.');
+        }
+    }
+
+    /**
+     * Whether a prescription belongs to the active business.
+     *
+     * A prescription's ownership is derived from its explicit business_type
+     * column when that column carries a value (added by the additive migration
+     * and set at creation). A NULL business_type — a legacy row created before
+     * tagging, or a prescription whose medicines have no tag — falls back to
+     * item-derived ownership: a prescription whose items all belong to the
+     * active business is considered owned, and an untagged product in the items
+     * is treated as belonging (safe migration).
+     */
+    protected function prescriptionBelongsToActiveBusiness(Prescription $prescription): bool
+    {
+        // Explicit column carrying a value (preferred): a prescription tagged
+        // with another business type is foreign, regardless of its items.
+        if (\Illuminate\Support\Facades\Schema::hasColumn('prescriptions', 'business_type')
+            && $prescription->business_type !== null) {
+            return $this->belongsToActiveBusiness($prescription->business_type);
+        }
+
+        $items = $prescription->items ?? [];
+        if (empty($items)) {
+            // No items to derive from — treat as untagged (belongs everywhere),
+            // matching the safe-migration behaviour for an unowned record.
+            return true;
+        }
+
+        foreach ($items as $item) {
+            $type = Product::whereKey($item['product_id'] ?? null)->value('business_type');
+            if (! $this->belongsToActiveBusiness($type)) {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    /**
+     * Abort with 403 when a prescription's items reference another business's
+     * products (i.e. the prescription belongs to another business type).
+     */
+    protected function assertPrescriptionInActiveBusiness(Prescription $prescription): void
+    {
+        if (! $this->prescriptionBelongsToActiveBusiness($prescription)) {
+            abort(403, 'This prescription belongs to another business type.');
+        }
+    }
+
+    /**
+     * Whether a doctor (by id) belongs to the active business type.
+     *
+     * A doctor carries an explicit business_type column; a NULL value is the
+     * safe-migration "untagged belongs everywhere" case. Used to reject a
+     * prescription that links another vertical's doctor (L3).
+     */
+    protected function doctorBelongsToActiveBusiness(int $doctorId): bool
+    {
+        $type = \App\Models\Doctor::whereKey($doctorId)->value('business_type');
+
+        return $this->belongsToActiveBusiness($type);
     }
 }

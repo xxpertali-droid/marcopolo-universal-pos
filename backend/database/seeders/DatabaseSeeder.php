@@ -25,6 +25,7 @@ class DatabaseSeeder extends Seeder
             ExpenseCategorySeeder::class,
             PosOrderSeeder::class,
             BusinessUnitSeeder::class,
+            DeviceSeeder::class,
         ]);
     }
 }

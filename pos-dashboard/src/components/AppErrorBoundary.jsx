@@ -65,9 +65,11 @@ export default class AppErrorBoundary extends Component {
 
   componentDidCatch(error, info) {
     // Never crash the app on a fallback error; surface to the console for
-    // diagnostics but keep the boundary alive.
+    // diagnostics but keep the boundary alive. Note: `t` is NOT in scope here
+    // (it is a hook, usable only inside components), so log a plain message —
+    // calling t() here would throw a ReferenceError and white-screen the app.
     try {
-      console.error(t("appError.apperrorboundaryCaught"), error, info?.componentStack || '')
+      console.error('[AppErrorBoundary] caught render error:', error, info?.componentStack || '')
     } catch {
       /* console unavailable — ignore */
     }

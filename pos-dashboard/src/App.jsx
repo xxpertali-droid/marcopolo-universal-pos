@@ -3,11 +3,13 @@ import { useEffect, Suspense, lazy } from 'react'
 import { AuthProvider, useAuth } from './context/AuthContext.jsx'
 import { BusinessProvider, useBusiness } from './context/BusinessContext.jsx'
 import { LocaleProvider, useLocale } from './i18n/LocaleContext.jsx'
+import { FontSizeProvider } from './i18n/FontSizeContext.jsx'
 import { applyCurrencyConfig } from './utils/currency.js'
 import ProtectedRoute from './components/ProtectedRoute.jsx'
 import RequireModule from './components/RequireModule.jsx'
 import HomeRedirect from './components/HomeRedirect.jsx'
 import Login from './components/Login.jsx'
+import AppErrorBoundary from './components/AppErrorBoundary.jsx'
 
 // Admin console shell (kept static — the frame is needed on first paint; the
 // pages it renders are code-split below).
@@ -88,8 +90,14 @@ export default function App() {
     <AuthProvider>
       <BusinessProvider>
       <LocaleProvider>
+        <FontSizeProvider>
         <LocaleSync />
         <CurrencySync />
+        {/* Boundary lives INSIDE every provider so its fallback (which calls
+            useLocale) can read the locale context. Mounting it outside the
+            providers would make useLocale() return null and crash the fallback
+            into a white screen. */}
+        <AppErrorBoundary>
         <BrowserRouter>
         <Suspense fallback={<PageLoader />}>
         <Routes>
@@ -205,6 +213,8 @@ export default function App() {
         </Routes>
         </Suspense>
       </BrowserRouter>
+      </AppErrorBoundary>
+      </FontSizeProvider>
       </LocaleProvider>
       </BusinessProvider>
     </AuthProvider>
@@ -237,9 +247,10 @@ function CurrencySync() {
 // Minimal full-screen loader shown while a code-split route chunk is fetched
 // (first visit only; after that the chunk is cached and this never appears).
 function PageLoader() {
+  const { t } = useLocale()
   return (
     <div className="flex min-h-screen items-center justify-center">
-      <div className="h-8 w-8 animate-spin rounded-full border-4 border-gray-200 border-t-blue-600" aria-label="Loading" />
+      <div className="h-8 w-8 animate-spin rounded-full border-4 border-gray-200 border-t-blue-600" aria-label={t('common.loading')} />
     </div>
   )
 }

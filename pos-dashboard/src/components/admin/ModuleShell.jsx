@@ -31,7 +31,7 @@ export function ModuleHeader({ accent = 'general', icon = 'box', title, subtitle
       <div className={`absolute inset-0 bg-gradient-to-br ${grad}`} />
       {/* Decorative grid + glow */}
       <div
-        className="absolute inset-0 opacity-[0.16]"
+        className="absolute inset-0 opacity-[0.14]"
         style={{
           backgroundImage:
             'linear-gradient(rgba(255,255,255,0.5) 1px, transparent 1px), linear-gradient(90deg, rgba(255,255,255,0.5) 1px, transparent 1px)',
@@ -68,10 +68,10 @@ export function ModuleTabs({ tabs, active, onChange, accent = 'general' }) {
           <button
             key={tab.id}
             onClick={() => onChange(tab.id)}
-            className={`inline-flex items-center gap-2 rounded-xl px-4 py-2.5 text-sm font-semibold transition ${
+            className={`inline-flex items-center gap-2 rounded-xl px-4 py-2.5 text-sm font-semibold transition-all duration-150 ${
               isActive
                 ? `bg-gradient-to-br ${(ACCENTS[accent] || ACCENTS.general)[0]} text-white shadow-[0_10px_24px_-10px_rgba(16,14,46,0.6)]`
-                : 'bg-white text-slate-600 ring-1 ring-slate-200 hover:bg-slate-50 hover:text-slate-900'
+                : 'bg-white text-slate-600 ring-1 ring-slate-200 hover:bg-slate-50 hover:text-slate-900 hover:ring-slate-300'
             }`}
           >
             {tab.icon && <Icon name={tab.icon} className="h-4 w-4" />}
@@ -107,7 +107,7 @@ export function FieldChip({ label, children }) {
 // of strings (or { label, right? }); `children` is the <tbody>.
 export function ModuleTable({ headers, children, empty, maxHeight }) {
   return (
-    <div className="overflow-hidden rounded-2xl bg-white ring-1 ring-slate-200/80 shadow-[0_1px_2px_rgba(16,14,46,0.04),0_16px_40px_-24px_rgba(16,14,46,0.18)]">
+    <div className="overflow-hidden rounded-2xl bg-white ring-1 ring-slate-200/80 shadow-card">
       <div className="overflow-x-auto" style={maxHeight ? { maxHeight } : undefined}>
         <table className="module-table w-full text-sm">
           <thead>

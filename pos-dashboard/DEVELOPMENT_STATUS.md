@@ -1,6 +1,100 @@
 # MarcoPolo POS — Development Status
 
-_Updated: 2026-12-05_
+_Updated: 2026-12-20_
+
+## UI/UX design upgrade (2026-12-20)
+
+Implemented a **design-quality upgrade** across the shared primitives and core
+surfaces, preserving the existing MarcoPolo brand palette (navy/crimson) and all
+functionality/API integrations. Verified: `npx vitest run` → **203 passed (32
+files)**, `npm run build` green.
+
+**Shared design system (`src/components/ui.jsx`, `src/index.css`)**
+- `inputCls`/`labelCls`: taller, softer inputs with hover + focus ring; consistent
+  with the refined button scale.
+- `btnBase`/`btnPrimary`/`btnSecondary`/`btnGhost`: refined shadows, active-scale
+  press, disabled pointer-events.
+- `Badge`, `EmptyState`, `Skeleton`, `Card`, `Modal`, `TableShell`, `PageHeader`:
+  refreshed radii, shadows, and spacing; modal now a flex column with a sticky
+  footer + scrollable body; `EmptyState` uses a gradient icon chip.
+- `--shadow-card`/`--shadow-lift` tokens refined; `admin-table` header gains a soft
+  gradient band; `body` background tuned to `#f6f8fc`.
+
+**App shell**
+- `Sidebar`: brand mark with status dot, refined group headers (tracking,
+  letter-spacing), active nav item now a gradient crimson pill + icon tint +
+  rounded indicator, smooth transitions, collapse button polish.
+- `Topbar`: backdrop-blur, softer borders, hover rings on the branch/language
+  controls, logout hover tint.
+- `AdminLayout`: 300ms layout transition.
+
+**Dashboard**
+- `StatsBar`: replaced emoji tiles with professional **line-icon KPI cards**,
+  accent-gradient icon chips, corner glow, tabular numerals, trend hint.
+- `SalesChart`: bolder line, live badge, refined gridlines, smoother hover dots.
+- `RecentOrders`: hover lift + tabular numerals.
+
+**POS billing**
+- `ProductGrid`: refined card hover lift + ring, category pill polish.
+- `CartPanel`: header count chip, row hover, tabular numerals, footer totals on a
+  soft tint band, checkout active-scale.
+- `PosPage`: header brand status dot, focused search/barcode inputs, refined
+  mobile cart drawer.
+
+**Module/vertical pages** — `ModuleShell`: header opacity, tab hover ring,
+`ModuleTable` uses `shadow-card`.
+
+**Login** — error unmasking (401 vs 403/429/5xx/network), `role="alert"`,
+labeled inputs, spinner + `aria-busy` during submit. New i18n keys
+`auth.signingIn/blocked/tooMany/serverError/networkError` added to en, romanUr, ur
+and `dictionaries.js`.
+
+## Inventory Valuation report — frontend tab (2026-12-20)
+
+`src/pages/admin/InventoryReportsPage.jsx` gained a **Valuation** tab wired to the
+existing `GET /inventory/valuation` endpoint (which was backend-complete but had no
+report UI). Verified: `npx vitest run` → **203 passed (32 files)**, `npm run build`
+green, backend `InventoryValuationTest` → **2 passed**.
+
+- **Valuation tab**: total value (cost) card, per-store breakdown cards, store
+  branch filter, and a line-item table (product / SKU / store / qty / unit cost /
+  value).
+- **i18n**: new keys added to `en` / `roman-ur` / `ur` in `src/i18n/*.js`.
+- **Tests**: `src/test/InventoryReportsPage.test.jsx` (2 tests) covers the tab
+  render (total + store breakdown + line items) and the branch filter / reset.
+- Backend endpoint unchanged — it was already active-business scoped and tested;
+  no `cost_method` column exists in the schema (single purchase-cost method), so a
+  cost-method breakdown is not applicable (noted in the backlog, not fabricated).
+
+---
+
+## Restaurant Reports page — redesigned (frontend, 2026-12-19)
+
+`src/pages/admin/RestaurantReportsPage.jsx` was upgraded from a 2-tab page to a
+full 5-tab reporting surface. Verified: `npx vitest run` → **198 passed (30 files)**,
+`npm run build` green, backend `RestaurantModuleTest` → **26 passed**.
+
+- **Qty bug fixed**: the item-sales table read `qty`/`quantity`, but the backend
+  returns `units_sold` — every row showed **0**. Now reads `units_sold`.
+- **All 5 report tabs**: Item Sales, Food Cost vs Sales, Waiter Performance,
+  Table Turnover, and Delivery Report (delivery tab only when the `delivery`
+  module is active, matching the existing backend route gate).
+- **Item Sales**: search box, sortable columns (item/qty/revenue/food cost/
+  profit/margin), and a totals footer row.
+- **Food Cost vs Sales**: grouped day-by-day bar chart (sales vs food cost)
+  plus a daily detail table with totals.
+- **Waiter Performance**: ranked podium (1st/2nd/3rd badges), orders, sales,
+  avg order value, guests served.
+- **Table Turnover**: capacity, turns, revenue, avg guests, avg occupancy (min).
+- **Delivery Report**: KPI strip (deliveries/delivered/cancelled/charge/rider
+  fee/avg minutes), status breakdown chips, per-rider table.
+- **Exports**: CSV / Excel / PDF per active tab (client-side, reuses
+  `utils/export.js`), with a per-tab column mapping.
+- **Quick range presets**: Last 7 days / Last 30 days / This month / Today.
+- **i18n**: all new labels added to `en` / `roman-ur` / `ur` in
+  `src/i18n/dictionaries.js` (the live dictionary).
+
+---
 
 ## FINAL AUDIT — cross-feature integration + verification (2026-12-05)
 

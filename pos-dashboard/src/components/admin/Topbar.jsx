@@ -7,6 +7,7 @@ import { getBranchContext, setBranchContext } from '../../utils/branch.js'
 import { roleAtLeast } from '../../utils/business.js'
 import ProfileMenu from './ProfileMenu.jsx'
 import NotificationBell from '../notifications/NotificationBell.jsx'
+import FontSizeControl from '../FontSizeControl.jsx'
 import { Icon } from '../../icons.jsx'
 
 const LOCALE_LABELS = { en: 'English', 'roman-ur': 'Roman Urdu', ur: 'اردو' }
@@ -34,12 +35,12 @@ export default function Topbar({ search, setSearch, onMenu }) {
   }
 
   return (
-    <header className="sticky top-0 z-20 h-16 bg-white/95 backdrop-blur border-b border-slate-200 shadow-[0_1px_2px_rgba(16,14,46,0.04)]">
+    <header className="sticky top-0 z-20 h-16 bg-white/90 backdrop-blur-xl border-b border-slate-200/80 shadow-[0_1px_2px_rgba(16,14,46,0.03)]">
       <div className="flex h-full items-center gap-3 px-4 sm:px-6 lg:px-8">
         <button
           onClick={onMenu}
-          className="lg:hidden rounded-lg p-2 text-slate-500 hover:bg-slate-100"
-          aria-label="Open menu"
+          className="lg:hidden rounded-xl p-2 text-slate-500 hover:bg-slate-100 transition-colors"
+          aria-label={t('common.openMenu')}
         >
           <Icon name="menu" className="h-5 w-5" />
         </button>
@@ -51,14 +52,17 @@ export default function Topbar({ search, setSearch, onMenu }) {
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             placeholder={t('common.search')}
-            className="w-full rounded-xl bg-slate-100/80 ps-9 pe-3 py-2 text-sm outline-none transition focus:bg-white focus:ring-3 focus:ring-crimson/12 focus:border-crimson/30 border border-transparent focus:border-crimson/30"
+            className="w-full rounded-xl bg-slate-100/70 ps-9 pe-3 py-2 text-sm outline-none transition placeholder:text-slate-400 focus:bg-white focus:ring-3 focus:ring-crimson/10 focus:border-crimson/30 border border-transparent focus:border-crimson/30"
           />
         </div>
 
         <div className="flex-1" />
 
+        {/* Font-size control — scales the whole admin console (rem-based). */}
+        <FontSizeControl />
+
         {/* Language switcher — persisted, flips RTL for Urdu */}
-        <div className="hidden sm:flex items-center gap-1.5 rounded-xl ring-1 ring-slate-200 bg-white shadow-[0_1px_2px_rgba(16,14,46,0.04)] px-2.5 py-1.5">
+        <div className="hidden sm:flex items-center gap-1.5 rounded-xl ring-1 ring-slate-200/80 bg-white shadow-[0_1px_2px_rgba(16,14,46,0.04)] px-2.5 py-1.5 hover:ring-slate-300 transition-shadow">
           <Icon name="chevronDown" className="h-4 w-4 text-slate-400" />
           <select
             value={locale}
@@ -71,7 +75,7 @@ export default function Topbar({ search, setSearch, onMenu }) {
         </div>
 
         {/* Branch selector — real data. Admins pick a branch context; cashiers see theirs. */}
-        <div className="hidden sm:flex items-center gap-2 rounded-xl ring-1 ring-slate-200 bg-white shadow-[0_1px_2px_rgba(16,14,46,0.04)] px-3 py-1.5">
+        <div className="hidden sm:flex items-center gap-2 rounded-xl ring-1 ring-slate-200/80 bg-white shadow-[0_1px_2px_rgba(16,14,46,0.04)] px-3 py-1.5 hover:ring-slate-300 transition-shadow">
           <Icon name="branch" className="h-4 w-4 text-navy" />
           {roleAtLeast(user?.role, 'admin') ? (
             <select
@@ -101,7 +105,7 @@ export default function Topbar({ search, setSearch, onMenu }) {
 
         <button
           onClick={onLogout}
-          className="flex items-center gap-1.5 rounded-lg px-3 py-2 text-sm text-slate-500 hover:bg-crimson-50 hover:text-crimson-700 transition"
+          className="flex items-center gap-1.5 rounded-xl px-3 py-2 text-sm font-medium text-slate-500 hover:bg-crimson-50 hover:text-crimson-700 transition-colors"
         >
           <Icon name="logout" className="h-4 w-4" />
           <span className="hidden sm:inline">{t('common.logout')}</span>

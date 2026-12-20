@@ -1,16 +1,15 @@
 import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useAuth } from '../../context/AuthContext.jsx'
-import { useLocale, SUPPORTED_LOCALES } from '../../i18n/LocaleContext.jsx'
+import { useLocale, SUPPORTED_LOCALES, LOCALE_LABELS } from '../../i18n/LocaleContext.jsx'
 import api from '../../api/client.js'
 import { getBranchContext, setBranchContext } from '../../utils/branch.js'
 import { roleAtLeast } from '../../utils/business.js'
 import ProfileMenu from './ProfileMenu.jsx'
 import NotificationBell from '../notifications/NotificationBell.jsx'
 import FontSizeControl from '../FontSizeControl.jsx'
+import SelectMenu from '../SelectMenu.jsx'
 import { Icon } from '../../icons.jsx'
-
-const LOCALE_LABELS = { en: 'English', 'roman-ur': 'Roman Urdu', ur: 'اردو' }
 
 export default function Topbar({ search, setSearch, onMenu }) {
   const { user, logout } = useAuth()
@@ -62,37 +61,37 @@ export default function Topbar({ search, setSearch, onMenu }) {
         <FontSizeControl />
 
         {/* Language switcher — persisted, flips RTL for Urdu */}
-        <div className="hidden sm:flex items-center gap-1.5 rounded-xl ring-1 ring-slate-200/80 bg-white shadow-[0_1px_2px_rgba(16,14,46,0.04)] px-2.5 py-1.5 hover:ring-slate-300 transition-shadow">
-          <Icon name="chevronDown" className="h-4 w-4 text-slate-400" />
-          <select
+        <div className="hidden sm:block">
+          <SelectMenu
             value={locale}
-            onChange={(e) => setLocale(e.target.value)}
-            className="bg-transparent text-xs font-semibold text-slate-700 outline-none"
-            aria-label={t('topbar.language')}
-          >
-            {SUPPORTED_LOCALES.map((l) => <option key={l} value={l}>{LOCALE_LABELS[l]}</option>)}
-          </select>
+            onChange={setLocale}
+            label={t('topbar.language')}
+            icon="language"
+            options={SUPPORTED_LOCALES.map((l) => ({ value: l, label: LOCALE_LABELS[l] }))}
+          />
         </div>
 
         {/* Branch selector — real data. Admins pick a branch context; cashiers see theirs. */}
-        <div className="hidden sm:flex items-center gap-2 rounded-xl ring-1 ring-slate-200/80 bg-white shadow-[0_1px_2px_rgba(16,14,46,0.04)] px-3 py-1.5 hover:ring-slate-300 transition-shadow">
-          <Icon name="branch" className="h-4 w-4 text-navy" />
+        <div className="hidden sm:block">
           {roleAtLeast(user?.role, 'admin') ? (
-            <select
+            <SelectMenu
               value={branchCtx ?? ''}
-              onChange={(e) => setBranchContext(e.target.value ? Number(e.target.value) : null)}
-              className="bg-transparent text-sm font-semibold text-slate-800 outline-none"
-              aria-label={t('topbar.selectBranch')}
-            >
-              <option value="">{t('topbar.allBranches')}</option>
-              {branches.map((b) => (
-                <option key={b.id} value={b.id}>{b.name}</option>
-              ))}
-            </select>
+              onChange={(v) => setBranchContext(v ? Number(v) : null)}
+              label={t('topbar.selectBranch')}
+              icon="branch"
+              placeholder={t('topbar.allBranches')}
+              options={[
+                { value: '', label: t('topbar.allBranches') },
+                ...branches.map((b) => ({ value: String(b.id), label: b.name })),
+              ]}
+            />
           ) : (
-            <div className="leading-tight">
-              <p className="text-xs font-semibold text-slate-800">{displayName}</p>
-              <p className="text-[10px] text-slate-400">{displayCode}</p>
+            <div className="flex items-center gap-2 rounded-xl ring-1 ring-slate-200/80 bg-white shadow-[0_1px_2px_rgba(16,14,46,0.04)] px-3 py-2">
+              <Icon name="branch" className="h-4 w-4 text-navy" />
+              <div className="leading-tight">
+                <p className="text-xs font-semibold text-slate-800">{displayName}</p>
+                <p className="text-[10px] text-slate-400">{displayCode}</p>
+              </div>
             </div>
           )}
         </div>

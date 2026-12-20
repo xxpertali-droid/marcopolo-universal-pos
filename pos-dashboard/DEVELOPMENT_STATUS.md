@@ -1,6 +1,54 @@
-# MarcoPolo POS — Development Status
+﻿# MarcoPolo POS — Development Status
 
 _Updated: 2026-12-20_
+
+## Fix: enhancer popover position and keyboard active option (2026-12-20)
+
+Two bugs in the app-wide dropdown enhancer, found from a live screenshot where the
+popover opened at the bottom of the page instead of under the select. Verified:
+`npx vitest run` â†’ **242 passed (37 files)**, `npm run build` green.
+
+- **Popover opened in the wrong place.** The proxy positioned an invisible trigger
+  in a `useEffect`, but `SelectMenu`'s `useLayoutEffect` measured it first â€” so the
+  popover was anchored to the portal host at the end of `<body>`. `SelectMenu` now
+  takes an `anchorEl` prop and measures the real `<select>` directly, so it opens
+  exactly under the control on the first paint (and flips above when short on space).
+- **Keyboard selection landed on the wrong option.** `active` started at `-1` and
+  was only set by `openMenu()`, which the proxy path (`defaultOpen`) never calls.
+  The first ArrowDown then went to option 0 instead of stepping from the selected
+  one. `SelectMenu` now initializes the active index when a menu opens, and focus
+  uses `preventScroll` so the page never jumps to the portal host.
+- Tests: 6 enhancer tests (anchor below, flip above, keyboard open, keyboard
+  select + focus return, change dispatch, Escape close) and 7 `SelectMenu` tests.
+
+## App-wide styled dropdowns (2026-12-20)
+
+Every `<select>` in the app now opens the custom **SelectMenu** popover instead of
+the OS dropdown (native popup chrome can't be styled with CSS). Verified:
+`npx vitest run` â†’ **242 passed (37 files)**, `npm run build` green.
+
+- **`src/components/SelectMenu.jsx`** (new): accessible listbox â€” portal-rendered
+  (never clipped by `overflow` ancestors), flips above when short on space, check
+  mark on the selected row, hover highlight, quick `selectPop` entrance animation,
+  `light`/`dark` tones, optional `groups` (optgroup sections). Full keyboard
+  support: arrows / Home / End / Enter / Space / Escape / Tab / type-ahead, plus
+  `role="listbox"` / `role="option"` / `aria-selected` / `aria-expanded`.
+- **`src/components/installSelectEnhancer.jsx`** (new): one call in `main.jsx`
+  upgrades **all ~112 native selects across 47 files** with no per-file edits.
+  Capture-phase `mousedown`/`keydown` intercept the two gestures that open a
+  native select and `preventDefault()`, then render a `SelectMenu` anchored over
+  the real control; choosing an option sets `select.value` and fires bubbling
+  `input` + `change` (what React's `onChange` reads), so every existing page,
+  modal and table keeps working unchanged. Form `required` validation and
+  `select.value` access are unaffected. The native select is `aria-hidden` only
+  while its popover is open (no duplicate announcement).
+- **Wired directly** (not native selects): Topbar language + branch pickers,
+  `FontSizeControl` (admin + POS dark tone), POS header language picker. Shared
+  `LOCALE_LABELS` moved into `src/i18n/LocaleContext.jsx`.
+- **Tests**: `src/test/SelectMenu.test.jsx` (7) and
+  `src/test/installSelectEnhancer.test.jsx` (6) cover open/select/close, same-value
+  no-op, keyboard selection, Escape, grouped options, disabled, and the native
+  select â†’ proxy â†’ React state round trip.
 
 ## UI/UX design upgrade (2026-12-20)
 

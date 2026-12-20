@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import api from '../../api/client.js'
 import { useAuth } from '../../context/AuthContext.jsx'
-import { useLocale, SUPPORTED_LOCALES } from '../../i18n/LocaleContext.jsx'
+import { useLocale, SUPPORTED_LOCALES, LOCALE_LABELS } from '../../i18n/LocaleContext.jsx'
 import ProductGrid from '../../components/ProductGrid.jsx'
 import CartPanel from '../../components/CartPanel.jsx'
 import ModifierModal from '../../components/ModifierModal.jsx'
@@ -21,8 +21,8 @@ import {
 } from '../../utils/db.js'
 import { Icon } from '../../icons.jsx'
 import { applyCurrencyConfig, useCurrency, convertFromDisplay, effectiveDisplayConfig } from '../../utils/currency.js'
+import SelectMenu from '../../components/SelectMenu.jsx'
 
-const LOCALE_LABELS = { en: 'English', 'roman-ur': 'Roman Urdu', ur: 'اردو' }
 import { useBusiness } from '../../context/BusinessContext.jsx'
 import { matchesBusinessType, businessTypeLabel, roleAtLeast } from '../../utils/business.js'
 import { isModuleActive } from '../../components/admin/nav.js'
@@ -694,15 +694,15 @@ export default function PosPage() {
 
           {/* Language switcher — persisted, flips RTL for Urdu. Present on the
               POS too so language switching works across every module. */}
-          <div className="hidden sm:flex items-center gap-1 rounded-xl bg-white/10 ring-1 ring-white/20 px-2 py-1.5">
-            <select
+          <div className="hidden sm:block">
+            <SelectMenu
               value={locale}
-              onChange={(e) => setLocale(e.target.value)}
-              className="bg-transparent text-xs font-semibold text-slate-200 outline-none"
-              aria-label={t('topbar.language')}
-            >
-              {SUPPORTED_LOCALES.map((l) => <option key={l} value={l} className="text-slate-800">{LOCALE_LABELS[l]}</option>)}
-            </select>
+              onChange={setLocale}
+              label={t('topbar.language')}
+              icon="language"
+              tone="dark"
+              options={SUPPORTED_LOCALES.map((l) => ({ value: l, label: LOCALE_LABELS[l] }))}
+            />
           </div>
 
           <button onClick={toggleFullscreen} className="rounded-lg p-2 text-slate-300 hover:bg-white/10 hover:text-white" title="Fullscreen">

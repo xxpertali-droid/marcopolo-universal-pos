@@ -172,6 +172,18 @@
 }
 
 
+/* SelectMenu popover entrance: quick fade + subtle scale from the trigger. */
+@keyframes selectPop {
+  from {
+    opacity: 0;
+    transform: translateY(-4px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
 /* Recessed "kbd / hint" chip used for shortcuts and secondary labels. */
 .hint-chip {
   display: inline-flex;

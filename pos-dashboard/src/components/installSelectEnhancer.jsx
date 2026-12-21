@@ -176,6 +176,7 @@ function SelectProxy({ select, onClose }) {
       disabled={state.disabled}
       defaultOpen
       autoFocus
+      visuallyHidden
     />
   )
 }
@@ -216,7 +217,46 @@ function readSelect(select) {
     // An empty value often carries a meaningful label ("All branches"); show it
     // rather than a bare dash.
     placeholder: selected && selected.value === '' ? (emptyOption?.label || '—') : undefined,
-    label: select.getAttribute('aria-label') || select.id || undefined,
+    // Accessible name: aria-label first, then aria-labelledby, then a wrapping
+    // <label> element, then the element's own id referenced by a <label for>.
+    // (The proxy trigger is `sr-only` and must still be announced by AT.)
+    label: accessibleName(select),
     disabled: select.disabled,
   }
+}
+
+/** Resolve the accessible name of a native <select> the way a screen reader does. */
+function accessibleName(select) {
+  const own = select.getAttribute('aria-label')
+  if (own) return own
+  const labelledby = select.getAttribute('aria-labelledby')
+  if (labelledby) {
+    const text = labelledby
+      .split(/\s+/)
+      .map((id) => document.getElementById(id)?.textContent || '')
+      .join(' ')
+      .trim()
+    if (text) return text
+  }
+  // Wrapping <label> — the label's text is the select's accessible name even
+  // when it also contains other controls (a nested <select> keeps its own name).
+  const wrappingLabel = select.closest('label')
+  if (wrappingLabel) {
+    const ownText = Array.from(wrappingLabel.childNodes)
+      .filter((n) => n.nodeType === Node.TEXT_NODE)
+      .map((n) => n.textContent)
+      .join(' ')
+      .trim()
+    if (ownText) return ownText
+  }
+  const labelFor = select.id
+    ? document.querySelector(`label[for="${escapeSelector(select.id)}"]`)
+    : null
+  return labelFor?.textContent?.trim() || select.id || undefined
+}
+
+/** Escape a string for use inside a CSS attribute selector. */
+function escapeSelector(id) {
+  if (typeof CSS !== 'undefined' && typeof CSS.escape === 'function') return CSS.escape(id)
+  return id.replace(/["\\]/g, '\\$&')
 }

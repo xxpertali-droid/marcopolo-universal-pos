@@ -53,6 +53,12 @@ export default function SelectMenu({
   anchorEl = null,
   triggerRef: externalRef,
   groups = null,
+  // The native-select proxy renders this trigger at the end of document.body so
+  // it is always visible in the DOM. It must never be on-screen (it would look
+  // like a stray control at the bottom of the page) — hide it visually but keep
+  // it keyboard-focusable so arrow keys/Enter still open the menu from the
+  // select, and so focus can return to the real select without a scroll jump.
+  visuallyHidden = false,
 }) {
   const [open, setOpen] = useState(defaultOpen)
   const [active, setActive] = useState(-1)
@@ -215,16 +221,26 @@ export default function SelectMenu({
         aria-label={label}
         className={`group inline-flex items-center gap-2 rounded-xl px-3 py-2 text-xs font-semibold shadow-[0_1px_2px_rgba(16,14,46,0.04)] ring-1 outline-none transition duration-150 disabled:cursor-not-allowed disabled:opacity-60 ${triggerCls} ${
           open ? (dark ? 'ring-white/40' : 'ring-slate-300') : ''
-        } ${className}`}
+        } ${visuallyHidden ? 'fixed left-0 top-0 h-px w-px overflow-hidden opacity-0 pointer-events-none' : ''} ${className}`}
       >
-        {leading ?? (icon ? <Icon name={icon} className={`h-4 w-4 ${dark ? 'text-slate-200' : 'text-navy'}`} /> : null)}
-        <span className="truncate">{selected ? selected.label : placeholder}</span>
-        <Icon
-          name="chevronDown"
-          className={`ms-auto h-3.5 w-3.5 shrink-0 transition-transform duration-200 ${dark ? 'text-slate-300' : 'text-slate-400'} ${
-            open ? 'rotate-180' : ''
-          }`}
-        />
+        {/* The leading icon, label and chevron are non-interactive children: they
+            must never become the click target. Clicks on any of them bubble to the
+            button, but `pointer-events-none` guarantees the hit target is always the
+            button's own padded box — so the whole trigger surface opens the menu
+            uniformly, never a dead zone where a child (or an overlay) swallows the
+            click. */}
+        <span className="pointer-events-none">
+          {leading ?? (icon ? <Icon name={icon} className={`h-4 w-4 ${dark ? 'text-slate-200' : 'text-navy'}`} /> : null)}
+        </span>
+        <span className="pointer-events-none truncate">{selected ? selected.label : placeholder}</span>
+        <span className="pointer-events-none ms-auto shrink-0">
+          <Icon
+            name="chevronDown"
+            className={`h-3.5 w-3.5 shrink-0 transition-transform duration-200 ${dark ? 'text-slate-300' : 'text-slate-400'} ${
+              open ? 'rotate-180' : ''
+            }`}
+          />
+        </span>
       </button>
 
       {open &&

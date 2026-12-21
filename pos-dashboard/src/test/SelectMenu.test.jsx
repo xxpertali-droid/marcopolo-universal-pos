@@ -28,6 +28,29 @@ describe('SelectMenu', () => {
     expect(screen.getByRole('option', { name: 'Roman Urdu' })).toHaveAttribute('aria-selected', 'true')
   })
 
+  it('opens when clicking the label span or the chevron, not only the button padding', async () => {
+    // Regression: a click on the trigger's inner label/chevron used to be
+    // swallowed in the live browser (only the chevron hit area opened the menu).
+    // The children are now pointer-events-none so the whole padded button box is
+    // the uniform hit target — a click on the label text must open the listbox.
+    const user = userEvent.setup()
+    render(<SelectMenu options={OPTIONS} value="en" onChange={() => {}} label="Language" />)
+
+    const trigger = screen.getByRole('button', { name: 'Language' })
+    const label = trigger.querySelector('.truncate')
+    expect(label).toBeTruthy()
+
+    await user.click(label)
+    expect(trigger).toHaveAttribute('aria-expanded', 'true')
+    expect(screen.getByRole('listbox', { name: 'Language' })).toBeInTheDocument()
+
+    // Close, then click the chevron — must also open.
+    await user.click(screen.getByRole('option', { name: 'English' }))
+    expect(trigger).toHaveAttribute('aria-expanded', 'false')
+    await user.click(trigger.querySelector('.ms-auto'))
+    expect(trigger).toHaveAttribute('aria-expanded', 'true')
+  })
+
   it('calls onChange with the chosen value and closes', async () => {
     const user = userEvent.setup()
     const onChange = vi.fn()

@@ -84,6 +84,37 @@ export function installSelectEnhancer() {
       openFor(select)
       return
     }
+
+    // The Topbar and ProfileMenu wrap the native select in a styled "pill"
+    // (rounded ring + a decorative chevron icon) and make the select itself
+    // transparent so only the pill is visible. A click on the chevron — or on
+    // the pill padding around the select — is therefore NOT on the <select>
+    // element, so the branch above misses it and the browser opens its own
+    // popup instead of the styled listbox.
+    //
+    // Resolve the select that the clicked wrapper OWNS. Walk up a bounded number
+    // of ancestors (the pill is at most a few levels deep) and stop at the first
+    // ancestor that contains exactly ONE select — never climb into a form/section
+    // that holds several, so we can't hijack an unrelated control's click.
+    //
+    // Crucially this must NOT run while the proxy is open: the proxy's listbox is
+    // a portal in <body>, and the still-mounted real select lives in the page, so
+    // the ancestor walk from an option click can resolve the page select and
+    // toggle the menu shut before the option's own click commits the value.
+    if (!current && !(e.target instanceof Element && e.target.closest?.('[data-select-enhancer], [role="listbox"]'))) {
+      let node = e.target instanceof Element ? e.target : null
+      for (let depth = 0; node && depth < 4; depth += 1) {
+        const owned = Array.from(node.querySelectorAll('select')).filter((s) => !s.disabled)
+        if (owned.length === 1) {
+          e.preventDefault()
+          openFor(owned[0])
+          return
+        }
+        if (owned.length > 1) break // a container with many selects — not a pill
+        node = node.parentElement
+      }
+    }
+
     // If the owning component removed the select (profile menu closed, route
     // changed) while its proxy was open, drop the orphaned proxy.
     if (current && !current.isConnected) close()

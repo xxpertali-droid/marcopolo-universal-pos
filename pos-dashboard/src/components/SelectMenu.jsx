@@ -130,11 +130,20 @@ export default function SelectMenu({
     if (!open) return
     const onPointer = (e) => {
       if (menuRef.current?.contains(e.target) || triggerRef.current?.contains(e.target)) return
+      // A mousedown on the element this menu is anchored to must NOT close it.
+      // The app-wide native-select enhancer opens this proxy inside a
+      // CAPTURE-phase mousedown listener on the real <select> (anchorEl). React
+      // flushes the proxy's effects synchronously, so this outside-click handler
+      // is registered BEFORE that same mousedown finishes bubbling back to
+      // document. Without this guard the handler sees the target is the native
+      // <select> — neither the menu nor the trigger — and closes the menu it
+      // just opened (the "click does nothing; ArrowDown reopens it" bug).
+      if (anchorEl && e.target instanceof Node && (anchorEl === e.target || anchorEl.contains(e.target))) return
       setOpen(false)
     }
     document.addEventListener('mousedown', onPointer)
     return () => document.removeEventListener('mousedown', onPointer)
-  }, [open])
+  }, [open, anchorEl])
 
   const openMenu = () => {
     if (disabled) return

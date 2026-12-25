@@ -1,11 +1,16 @@
 import { useCallback, useEffect, useState } from 'react'
 import api from '../../api/client.js'
 import { exportCsv } from '../../utils/export.js'
-import { Card, PageHeader, TableShell, EmptyState, fmt, thCls, tdCls, inputCls, labelCls, PrimaryBtn, GhostBtn, StatusBadge } from '../../components/ui.jsx'
+import { Card, PageHeader, TableShell, EmptyState, fmt, thCls, tdCls, inputCls, labelCls, PrimaryBtn, GhostBtn, StatusBadge, ErrorBanner } from '../../components/ui.jsx'
 import { Icon } from '../../icons.jsx'
 import { useLocale } from '../../i18n/LocaleContext.jsx'
 import { useCurrency } from '../../utils/currency.js'
 import { formatDate, formatDateTime } from '../../utils/date.js'
+import { useSelectableTable } from '../../hooks/useSelectableTable.js'
+import { SelectionCheckbox } from '../../components/SelectionCheckbox.jsx'
+import { BulkSelectionToolbar } from '../../components/BulkSelectionToolbar.jsx'
+import { BulkConfirmModal } from '../../components/BulkConfirmModal.jsx'
+import { bulk } from '../../utils/bulkApi.js'
 
 const dt = (iso) => (iso ? formatDateTime(iso, { month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' }) : '—')
 const d = (iso) => (iso ? formatDate(iso, { month: 'short', day: 'numeric', year: 'numeric' }) : '—')
@@ -33,6 +38,10 @@ export default function PurchaseHistoryPage({ returnsOnly = false }) {
   const [receiveOpen, setReceiveOpen] = useState(false)
   const [receiveQty, setReceiveQty] = useState({})
   const [receiveBusy, setReceiveBusy] = useState(false)
+  const [confirmBulk, setConfirmBulk] = useState(false)
+  const [bulkBusy, setBulkBusy] = useState(false)
+
+  const sel = useSelectableTable({ rows, getId: (p) => p.id })
 
   const remaining = (it) => Math.max(0, Number(it.quantity || 0) - Number(it.received_quantity || 0))
 
@@ -74,6 +83,19 @@ export default function PurchaseHistoryPage({ returnsOnly = false }) {
     } finally { setBusy(false) }
   }
 
+  // Bulk delete only removes drafts / un-received purchases; the backend skips
+  // received/partial/returned rows (stock expectations stay intact), so a
+  // confirm modal is still shown to make the intent explicit.
+  const runBulkDelete = async () => {
+    setBulkBusy(true); setError('')
+    try {
+      await bulk('purchases', sel.selectedIds, 'delete')
+      sel.clear(); setConfirmBulk(false); await load(page)
+    } catch (e) {
+      setError(e.response?.data?.message || t('bulk.error')); setConfirmBulk(false)
+    } finally { setBulkBusy(false) }
+  }
+
   const openReceive = () => {
     const init = {}
     ;(detail?.items || []).forEach((it) => { init[it.id] = remaining(it) })
@@ -109,7 +131,14 @@ export default function PurchaseHistoryPage({ returnsOnly = false }) {
         <GhostBtn onClick={() => window.print()}><Icon name="print" className="h-4 w-4" /> {t('common.print')}</GhostBtn>
       </PageHeader>
 
-      {error && <div className="bg-crimson-50 text-crimson-700 rounded-xl px-4 py-3 text-sm">{error}</div>}
+      {error && <ErrorBanner message={error} />}
+
+      <BulkSelectionToolbar
+        {...sel.toolbarProps}
+        actions={[
+          { key: 'delete', label: t('bulk.delete'), icon: 'trash', tone: 'danger', onClick: () => setConfirmBulk(true) },
+        ]}
+      />
 
       <Card className="p-4 grid grid-cols-2 gap-3 md:grid-cols-4 items-end">
         <div><label className={labelCls}>{t('purchaseHistory.supplier')}</label>
@@ -127,6 +156,7 @@ export default function PurchaseHistoryPage({ returnsOnly = false }) {
         <TableShell>
           <thead>
             <tr className="border-b border-slate-100 bg-slate-50/60">
+              <th className={`${thCls} w-10`}><SelectionCheckbox {...sel.headerProps} label={t('bulk.selectAll')} /></th>
               <th className={thCls}>{t('common.date')}</th>
               <th className={thCls}>{t('purchaseHistory.supplier')}</th>
               <th className={thCls}>{t('purchase.reference')}</th>
@@ -139,7 +169,8 @@ export default function PurchaseHistoryPage({ returnsOnly = false }) {
           </thead>
           <tbody className="divide-y divide-slate-100">
             {rows.map((p) => (
-              <tr key={p.id} className="hover:bg-slate-50">
+              <tr key={p.id} className={`hover:bg-slate-50 ${sel.isSelected(p.id) ? 'bg-navy-50/60' : ''}`}>
+                <td className={tdCls}><SelectionCheckbox checked={sel.isSelected(p.id)} onChange={() => sel.toggle(p.id)} /></td>
                 <td className={`${tdCls} text-slate-500 whitespace-nowrap`}>{dt(p.purchase_date)}</td>
                 <td className={`${tdCls} font-medium text-slate-900`}>{p.supplier?.name || '—'}</td>
                 <td className={`${tdCls} text-slate-500`}>{p.reference || '—'}</td>
@@ -173,9 +204,17 @@ export default function PurchaseHistoryPage({ returnsOnly = false }) {
         </div>
       )}
 
+      <BulkConfirmModal
+        open={confirmBulk}
+        count={sel.selectedCount}
+        message={t('bulk.confirmDelete').replace('{count}', sel.selectedCount)}
+        busy={bulkBusy}
+        onCancel={() => setConfirmBulk(false)}
+        onConfirm={runBulkDelete}
+      />
+
       {/* Detail modal */}
-      {detail && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+      {detail && (        <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
           <div className="absolute inset-0 bg-slate-900/50" onClick={() => setDetail(null)} />
           <div className="relative w-full max-w-2xl max-h-[85vh] overflow-y-auto rounded-2xl bg-white p-6 shadow-2xl">
             <div className="flex items-center justify-between mb-4">

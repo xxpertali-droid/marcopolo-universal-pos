@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import api from '../../api/client.js'
-import { Card, PageHeader, TableShell, EmptyState, fmt, thCls, tdCls, inputCls } from '../../components/ui.jsx'
+import { Card, PageHeader, TableShell, EmptyState, fmt, thCls, tdCls, inputCls, ErrorBanner } from '../../components/ui.jsx'
 import { Icon } from '../../icons.jsx'
 import { useLocale } from '../../i18n/LocaleContext.jsx'
 import { useCurrency } from '../../utils/currency.js'
@@ -118,11 +118,12 @@ export default function SupplierReportsPage() {
     { key: 'statusLabel', label: t('common.status') },
   ]
   const exportName = 'supplier-reports'
+  const pdfTitle = t('nav.supplierReports')
 
   return (
     <div className="space-y-6">
       <PageHeader title={t('nav.supplierReports')} subtitle={t('supplierReports.subtitle')}>
-        <button onClick={exportPdf} className="inline-flex items-center gap-2 rounded-xl bg-white px-4 py-2.5 text-sm font-medium text-slate-600 ring-1 ring-slate-200 hover:bg-slate-50">
+        <button onClick={() => exportPdf({ rows: exportRows, columns: exportCols, filename: exportName, title: pdfTitle })} className="inline-flex items-center gap-2 rounded-xl bg-white px-4 py-2.5 text-sm font-medium text-slate-600 ring-1 ring-slate-200 hover:bg-slate-50">
           <Icon name="print" className="h-4 w-4" /> {t('reports.pdf')}
         </button>
         {sorted.length > 0 && (
@@ -137,7 +138,7 @@ export default function SupplierReportsPage() {
         )}
       </PageHeader>
 
-      {err && <div className="bg-crimson-50 text-crimson-700 rounded-xl px-4 py-3 text-sm">{err}</div>}
+      {err && <ErrorBanner message={err} />}
 
       {/* Filter toolbar */}
       <Card className="p-4 flex flex-wrap items-center gap-3">

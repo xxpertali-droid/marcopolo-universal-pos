@@ -1,10 +1,15 @@
 import { useCallback, useEffect, useState } from 'react'
 import api from '../../api/client.js'
-import { PageHeader, TableShell, EmptyState, Card, fmt, thCls, tdCls, inputCls, labelCls, PrimaryBtn } from '../../components/ui.jsx'
+import { PageHeader, TableShell, EmptyState, Card, fmt, thCls, tdCls, inputCls, labelCls, PrimaryBtn, ErrorBanner } from '../../components/ui.jsx'
 import { Icon } from '../../icons.jsx'
 import { useLocale } from '../../i18n/LocaleContext.jsx'
 import { useCurrency } from '../../utils/currency.js'
 import { formatDate } from '../../utils/date.js'
+import { useSelectableTable } from '../../hooks/useSelectableTable.js'
+import { SelectionCheckbox } from '../../components/SelectionCheckbox.jsx'
+import { BulkSelectionToolbar } from '../../components/BulkSelectionToolbar.jsx'
+import { BulkConfirmModal } from '../../components/BulkConfirmModal.jsx'
+import { bulk } from '../../utils/bulkApi.js'
 
 const CATEGORIES = ['general', 'utilities', 'rent', 'salaries', 'inventory', 'transport', 'marketing', 'maintenance', 'taxes', 'other']
 const emptyForm = { category: 'general', amount: '', expense_date: new Date().toISOString().slice(0, 10), description: '', reference: '' }
@@ -26,6 +31,10 @@ export default function ExpensesPage() {
   const [confirmDelete, setConfirmDelete] = useState(null)
   const [categories, setCategories] = useState([])
   const [newCat, setNewCat] = useState('')
+  const [confirmBulk, setConfirmBulk] = useState(false)
+  const [bulkBusy, setBulkBusy] = useState(false)
+
+  const sel = useSelectableTable({ rows, getId: (r) => r.id })
 
   const load = useCallback(async () => {
     try {
@@ -73,6 +82,18 @@ export default function ExpensesPage() {
     catch (e) { setError(e.response?.data?.message || t('expenses.deleteError')) }
   }
 
+  // Bulk delete reverses each expense's GL postings server-side, so it goes
+  // through the same confirm modal as a single delete.
+  const runBulk = async () => {
+    setBulkBusy(true); setError('')
+    try {
+      await bulk('expenses', sel.selectedIds, 'delete')
+      sel.clear(); setConfirmBulk(false); await load()
+    } catch (e) {
+      setError(e.response?.data?.message || t('bulk.error')); setConfirmBulk(false)
+    } finally { setBulkBusy(false) }
+  }
+
   const total = rows.reduce((s, r) => s + Number(r.amount), 0)
 
   return (
@@ -81,7 +102,14 @@ export default function ExpensesPage() {
         <PrimaryBtn onClick={() => setShowForm((s) => !s)}>{showForm ? t('common.cancel') : `+ ${t('expenses.add')}`}</PrimaryBtn>
       </PageHeader>
 
-      {error && <div className="bg-crimson-50 text-crimson-700 rounded-xl px-4 py-3 text-sm">{error}</div>}
+      {error && <ErrorBanner message={error} />}
+
+      <BulkSelectionToolbar
+        {...sel.toolbarProps}
+        actions={[
+          { key: 'delete', label: t('bulk.delete'), icon: 'trash', tone: 'danger', onClick: () => setConfirmBulk(true) },
+        ]}
+      />
 
       <div className="grid grid-cols-2 gap-4 lg:grid-cols-3">
         <Card className="p-5">
@@ -119,6 +147,7 @@ export default function ExpensesPage() {
       <TableShell>
         <thead>
           <tr className="border-b border-slate-100 bg-slate-50/60">
+            <th className={`${thCls} w-10`}><SelectionCheckbox {...sel.headerProps} label={t('bulk.selectAll')} /></th>
             <th className={thCls}>{t('common.date')}</th>
             <th className={thCls}>{t('expenses.category')}</th>
             <th className={thCls}>{t('expenses.description')}</th>
@@ -130,7 +159,8 @@ export default function ExpensesPage() {
         </thead>
         <tbody className="divide-y divide-slate-100">
           {rows.map((r) => (
-            <tr key={r.id} className="hover:bg-slate-50">
+            <tr key={r.id} className={`hover:bg-slate-50 ${sel.isSelected(r.id) ? 'bg-navy-50/60' : ''}`}>
+              <td className={tdCls}><SelectionCheckbox checked={sel.isSelected(r.id)} onChange={() => sel.toggle(r.id)} /></td>
               <td className={`${tdCls} text-slate-500`}>{dateStr(r.expense_date)}</td>
               <td className={tdCls}>
                 <span className="rounded-full bg-navy-50 px-2 py-0.5 text-[10px] font-semibold uppercase text-navy">{r.category}</span>
@@ -154,6 +184,15 @@ export default function ExpensesPage() {
         </tbody>
       </TableShell>
       {rows.length === 0 && <Card><EmptyState label={t('expenses.empty')} /></Card>}
+
+      <BulkConfirmModal
+        open={confirmBulk}
+        count={sel.selectedCount}
+        message={t('bulk.confirmDelete').replace('{count}', sel.selectedCount)}
+        busy={bulkBusy}
+        onCancel={() => setConfirmBulk(false)}
+        onConfirm={runBulk}
+      />
     </div>
   )
 }

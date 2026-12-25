@@ -1,7 +1,9 @@
 import { describe, it, expect } from 'vitest'
 import { readFileSync, readdirSync, statSync } from 'node:fs'
 import { join } from 'node:path'
-import { en, romanUr, ur } from '../i18n/dictionaries.js'
+import { en } from '../i18n/en.js'
+import { romanUr } from '../i18n/romanUr.js'
+import { ur } from '../i18n/ur.js'
 
 // Every UI string must exist in all three locales. A key missing from romanUr
 // or ur silently falls back to English (a localization gap), so enforce parity.

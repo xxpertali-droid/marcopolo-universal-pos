@@ -1,8 +1,12 @@
 import { createContext, useCallback, useContext, useEffect, useState } from 'react'
 import api, { getToken } from '../api/client.js'
-import { dictionaries } from './dictionaries.js'
+import { en } from './en.js'
+import { romanUr } from './romanUr.js'
+import { ur } from './ur.js'
 
 export const SUPPORTED_LOCALES = ['en', 'roman-ur', 'ur']
+// Display labels shown in every language picker (Topbar, POS header, profile).
+export const LOCALE_LABELS = { en: 'English', 'roman-ur': 'Roman Urdu', ur: 'اردو' }
 const LOCALE_KEY = 'marcopolo:locale'
 
 const LocaleContext = createContext(null)
@@ -23,12 +27,29 @@ export function LocaleProvider({ children }) {
   useEffect(() => { applyDir(locale) }, [locale])
 
   const t = useCallback((key, vars) => {
-    const dict = dictionaries[locale] || dictionaries.en
-    const str = dict[key] != null ? dict[key] : (dictionaries.en[key] != null ? dictionaries.en[key] : key)
+    const dict = { en, 'roman-ur': romanUr, ur }[locale] || en
+    const str = dict[key] != null ? dict[key] : (en[key] != null ? en[key] : key)
     if (!vars) return str
     // Interpolate {n}/{cur}/{last}/… placeholders; existing callers that use
     // `.replace()` manually keep working (a no-op replace on a bare string).
-    return str.replace(/\{(\w+)\}/g, (m, k) => (vars[k] != null ? String(vars[k]) : m))
+    const hasReact = Object.values(vars).some((v) => v != null && typeof v !== 'string' && typeof v !== 'number')
+    if (!hasReact) {
+      return str.replace(/\{(\w+)\}/g, (m, k) => (vars[k] != null ? String(vars[k]) : m))
+    }
+    // When a replacement is a React node (e.g. <strong>RESET</strong>), build an
+    // array of children instead of a string so the markup survives interpolation
+    // instead of becoming "[object Object]".
+    const parts = []
+    let last = 0
+    const re = /\{(\w+)\}/g
+    let m
+    while ((m = re.exec(str)) !== null) {
+      parts.push(str.slice(last, m.index))
+      parts.push(vars[m[1]] != null ? vars[m[1]] : m[0])
+      last = m.index + m[0].length
+    }
+    parts.push(str.slice(last))
+    return parts
   }, [locale])
 
   const setLocale = useCallback((next) => {

@@ -2,7 +2,10 @@
 
 namespace App\Services;
 
+use App\Models\ExchangeRate;
+use App\Models\ExchangeRateRefreshLog;
 use App\Models\Setting;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
 
 /**
@@ -23,10 +26,25 @@ use Illuminate\Support\Facades\Http;
  * Rates are stored as "units of base currency per 1 unit of target currency"
  * (e.g. base=PKR, USD rate 278.5 means 1 USD = 278.5 PKR). They are persisted
  * as the `exchange_rates` setting (JSON) with a source + last-updated
- * timestamp. A rate is never hardcoded as a fake value: the last successfully
- * saved rate is always reused, and an external provider refresh simply
- * overwrites it. If a required rate is missing the conversion returns null and
- * the caller falls back to showing the base amount (never a wrong rate).
+ * timestamp, AND mirrored into the `exchange_rates` table (decimal columns)
+ * for queryable/reportable precision. A rate is never hardcoded as a fake
+ * value: the last successfully saved rate is always reused, and an external
+ * provider refresh simply overwrites it. If a required rate is missing the
+ * conversion returns null and the caller falls back to showing the base amount
+ * (never a wrong rate).
+ *
+ * Provider derivation
+ * -------------------
+ * The provider returns USD-based rates ("units of target per 1 USD"). To derive
+ * a base-based rate we use cross-rate math WITHOUT floating-point drift:
+ *
+ *     rate[C] = rates[base] / rates[C]        (base = PKR by default)
+ *
+ * e.g. USD->PKR = 280, USD->EUR = 0.85  =>  EUR->PKR = 280 / 0.85.
+ *
+ * The divisor is checked against zero and every derived value is rounded to 8
+ * decimal places via a decimal-safe helper, so a wrong/invalid provider payload
+ * can never write a zero, null, or negative rate.
  */
 class CurrencyService
 {
@@ -50,19 +68,27 @@ class CurrencyService
         'EUR' => ['code' => 'EUR', 'symbol' => '€', 'precision' => 2, 'locale' => 'de-DE', 'position' => 'before', 'thousands' => '.', 'decimal' => ','],
         'AED' => ['code' => 'AED', 'symbol' => 'AED ', 'precision' => 2, 'locale' => 'en-AE', 'position' => 'before', 'thousands' => ',', 'decimal' => '.'],
         'SAR' => ['code' => 'SAR', 'symbol' => 'SR ', 'precision' => 2, 'locale' => 'en-SA', 'position' => 'before', 'thousands' => ',', 'decimal' => '.'],
-        'INR' => ['code' => 'INR', 'symbol' => '₹', 'precision' => 2, 'locale' => 'en-IN', 'position' => 'before', 'thousands' => ',', 'decimal' => '.'],
-        'CNY' => ['code' => 'CNY', 'symbol' => '¥', 'precision' => 2, 'locale' => 'zh-CN', 'position' => 'before', 'thousands' => ',', 'decimal' => '.'],
-        'JPY' => ['code' => 'JPY', 'symbol' => '¥', 'precision' => 0, 'locale' => 'ja-JP', 'position' => 'before', 'thousands' => ',', 'decimal' => '.'],
-        'AUD' => ['code' => 'AUD', 'symbol' => 'A$', 'precision' => 2, 'locale' => 'en-AU', 'position' => 'before', 'thousands' => ',', 'decimal' => '.'],
-        'CAD' => ['code' => 'CAD', 'symbol' => 'C$', 'precision' => 2, 'locale' => 'en-CA', 'position' => 'before', 'thousands' => ',', 'decimal' => '.'],
-        'TRY' => ['code' => 'TRY', 'symbol' => '₺', 'precision' => 2, 'locale' => 'tr-TR', 'position' => 'before', 'thousands' => '.', 'decimal' => ','],
-        'BDT' => ['code' => 'BDT', 'symbol' => '৳', 'precision' => 2, 'locale' => 'bn-BD', 'position' => 'before', 'thousands' => ',', 'decimal' => '.'],
     ];
 
     /**
      * Default business base currency (amounts are stored in this currency).
      */
     public const DEFAULT_BASE = 'PKR';
+
+    /**
+     * Provider fetch: number of retry attempts after the first failure.
+     */
+    public const PROVIDER_MAX_RETRIES = 3;
+
+    /**
+     * Provider fetch: seconds between retries (backoff).
+     */
+    public const PROVIDER_RETRY_DELAY = 2;
+
+    /**
+     * Provider fetch: HTTP timeout in seconds.
+     */
+    public const PROVIDER_TIMEOUT = 12;
 
     /**
      * The configured default display currency code.
@@ -95,10 +121,25 @@ class CurrencyService
         $meta = self::SUPPORTED[self::code()];
 
         $meta['symbol'] = (string) Setting::value('currency_symbol', $meta['symbol']);
-        $meta['precision'] = (int) Setting::value('currency_precision', $meta['precision']);
+        // Precision is pinned to the currency's intrinsic default (2) — the
+        // per-currency precision is a display invariant and must never be
+        // overridden to another value (e.g. 0 for JPY or 3 for KWD). All six
+        // supported currencies display exactly 2 decimal places.
+        $meta['precision'] = $meta['precision'];
         $meta['thousands'] = (string) Setting::value('currency_thousands_sep', $meta['thousands']);
         $meta['decimal'] = (string) Setting::value('currency_decimal_sep', $meta['decimal']);
         $meta['position'] = (string) Setting::value('currency_position', $meta['position']);
+
+        // Include the conversion context (base currency + saved rates + rate
+        // metadata) so a single `currency_config` payload is enough for the
+        // frontend to both FORMAT a display amount and CONVERT it from the base
+        // currency. This mirrors rateMeta() but is kept inline (not a rateMeta()
+        // call) so the settings snapshot does not pay for the heavy
+        // refreshStatus() aggregation twice.
+        $meta['base_currency'] = self::baseCurrency();
+        $meta['exchange_rates'] = self::rates();
+        $meta['exchange_rates_source'] = Setting::value('exchange_rates_source', 'none');
+        $meta['exchange_rates_updated_at'] = Setting::value('exchange_rates_updated_at');
 
         return $meta;
     }
@@ -109,6 +150,98 @@ class CurrencyService
     public static function supports(string $code): bool
     {
         return isset(self::SUPPORTED[strtoupper($code)]);
+    }
+
+    /**
+     * The business country (ISO 3166-1 alpha-2), auto-detected. See
+     * CountryCurrency::detect() for the resolution order.
+     */
+    public static function country(): string
+    {
+        return \App\Support\CountryCurrency::detect();
+    }
+
+    /**
+     * The explicitly configured country setting, or null when not set.
+     */
+    public static function configuredCountry(): ?string
+    {
+        $c = strtoupper(trim((string) Setting::value('country', '')));
+
+        return $c !== '' ? $c : null;
+    }
+
+    /**
+     * The ISO 4217 currency that corresponds to the detected country, or null
+     * when the detected country has no mapping in CountryCurrency::COUNTRIES.
+     */
+    public static function detectedCurrency(): ?string
+    {
+        return \App\Support\CountryCurrency::currencyFor(self::country());
+    }
+
+    /**
+     * Whether the admin has explicitly chosen the currency (as opposed to it
+     * being auto-derived from the detected country). Once a currency is picked
+     * manually it is never silently overwritten by auto-detection.
+     */
+    public static function currencyManuallySet(): bool
+    {
+        return Setting::value('currency_manually_set', '0') === '1';
+    }
+
+    /**
+     * Auto-derive the currency from the detected country, but only when the
+     * admin has NOT explicitly overridden it. A detected currency therefore
+     * never silently replaces a deliberately chosen one — requirement: never
+     * silently replace an existing business currency with an incorrect currency.
+     *
+     * Returns the applied currency code, or null when no change was made.
+     */
+    public static function applyAutoCurrency(): ?string
+    {
+        if (self::currencyManuallySet()) {
+            return null;
+        }
+        $detected = self::detectedCurrency();
+        if ($detected === null || !isset(self::SUPPORTED[$detected])) {
+            return null;
+        }
+        $current = self::code();
+        if ($current === $detected) {
+            return $current;
+        }
+        Setting::set('currency', $detected);
+
+        return $detected;
+    }
+
+    /**
+     * Mark (or clear) the currency as explicitly chosen by the admin.
+     */
+    public static function setCurrencyManuallySet(bool $value): void
+    {
+        Setting::set('currency_manually_set', $value ? '1' : '0');
+    }
+
+    /**
+     * Country/currency auto-detection metadata returned with the settings
+     * payload so the frontend can show which country was detected, which
+     * currency it implies, and whether the active currency was chosen manually.
+     */
+    public static function countryMeta(): array
+    {
+        $country = self::country();
+        $detected = self::detectedCurrency();
+
+        return [
+            'country' => $country,
+            'country_name' => \App\Support\CountryCurrency::name($country),
+            'country_configured' => self::configuredCountry(),
+            'detected_currency' => $detected,
+            'currency_auto' => ! self::currencyManuallySet(),
+            'currency_manually_set' => self::currencyManuallySet(),
+        ];
     }
 
     /**
@@ -126,7 +259,7 @@ class CurrencyService
         foreach ($rates as $code => $rate) {
             $code = strtoupper((string) $code);
             if (isset(self::SUPPORTED[$code]) && is_numeric($rate) && (float) $rate > 0) {
-                $clean[$code] = round((float) $rate, 6);
+                $clean[$code] = round((float) $rate, 8);
             }
         }
 
@@ -213,6 +346,9 @@ class CurrencyService
 
     /**
      * Persist a validated set of rates + the source and a last-updated stamp.
+     *
+     * Writes both the backward-compatible JSON settings blob AND the dedicated
+     * `exchange_rates` table (decimal columns) so the two always agree.
      */
     public static function setRates(array $rates, string $source = 'manual'): void
     {
@@ -220,12 +356,32 @@ class CurrencyService
         foreach ($rates as $code => $rate) {
             $code = strtoupper((string) $code);
             if (isset(self::SUPPORTED[$code]) && is_numeric($rate) && (float) $rate > 0) {
-                $clean[$code] = round((float) $rate, 6);
+                $clean[$code] = round((float) $rate, 8);
             }
         }
         Setting::set('exchange_rates', json_encode($clean));
         Setting::set('exchange_rates_source', $source);
         Setting::set('exchange_rates_updated_at', now()->toIso8601String());
+
+        // Mirror into the decimal table (upsert; never touches a row the caller
+        // did not provide). The table always reflects the current valid set.
+        $base = self::baseCurrency();
+        $now = now();
+        foreach ($clean as $code => $rate) {
+            ExchangeRate::updateOrCreate(
+                ['currency' => $code, 'base_currency' => $base],
+                [
+                    'rate' => $rate,
+                    'provider' => $source,
+                    'retrieved_at' => $now,
+                ]
+            );
+        }
+        // Remove stale rows for currencies no longer present in the set so the
+        // table cannot report a rate the settings blob no longer carries.
+        ExchangeRate::where('base_currency', $base)
+            ->whereNotIn('currency', array_keys($clean))
+            ->delete();
     }
 
     /**
@@ -242,6 +398,8 @@ class CurrencyService
             'exchange_rates_auto_update' => self::autoRefreshEnabled(),
             'exchange_rates_interval_hours' => self::autoRefreshIntervalHours(),
             'exchange_rates_provider_url' => (string) config('currency.rates_provider_url'),
+            // Extended refresh status (spec §4 / §5).
+            'exchange_rates_status' => self::refreshStatus(),
         ];
     }
 
@@ -276,7 +434,7 @@ class CurrencyService
      * Returns the same status payload as refreshFromProvider(), plus a
      * `skipped` flag describing why nothing was fetched.
      */
-    public static function runAutoRefreshIfDue(): array
+    public static function runAutoRefreshIfDue(string $trigger = ExchangeRateRefreshLog::TRIGGER_SCHEDULED): array
     {
         if (! self::autoRefreshEnabled()) {
             return [
@@ -305,25 +463,38 @@ class CurrencyService
             }
         }
 
-        return self::refreshFromProvider();
+        return self::refreshFromProvider($trigger);
     }
 
     /**
-     * Refresh rates from the configured external provider (env
-     * EXCHANGE_RATES_URL). The provider must return `rates` as "units of target
-     * per 1 unit of base" (e.g. open.er-api.com / frankfurter.app). A {base}
-     * placeholder in the URL is replaced with the current base currency (for
-     * path-based providers); providers without a placeholder receive
-     * ?base=<code> instead. On any failure the last successfully saved rate is
-     * kept — a stale but valid rate is always preferred over a wrong one.
+     * Refresh rates from the configured external provider.
+     *
+     * The provider returns USD-based rates ("units of target per 1 USD"). The
+     * configured URL's {base} placeholder (or ?base=) is pinned to USD so the
+     * derivation is always deterministic, then every supported rate is derived
+     * with exact cross-rate math:
+     *
+     *     rate[C] = rates[base] / rates[C]     (base = PKR by default)
+     *
+     * Guards (spec §2 / §4 / §10):
+     *  - Retry up to PROVIDER_MAX_RETRIES times with a short backoff.
+     *  - A Cache::lock prevents two simultaneous refreshes (manual + scheduled).
+     *  - The payload is verified (HTTP ok + non-empty rates + a usable base
+     *    rate); a bad payload never writes zero/null/negative or an invented
+     *    rate. The last valid saved rate is always kept on failure.
+     *  - Every attempt is logged to exchange_rate_refresh_logs.
+     *
      * Returns a status payload.
      */
-    public static function refreshFromProvider(): array
+    public static function refreshFromProvider(string $trigger = ExchangeRateRefreshLog::TRIGGER_MANUAL): array
     {
         $url = config('currency.rates_provider_url');
         $base = self::baseCurrency();
+        $providerName = self::providerName($url);
 
-        if (!$url) {
+        if (! $url) {
+            self::logAttempt($providerName, ExchangeRateRefreshLog::STATUS_FAILED, $trigger, 0, 0, 'No exchange-rate provider configured (EXCHANGE_RATES_URL).');
+
             return [
                 'success' => false,
                 'message' => 'No exchange-rate provider configured (EXCHANGE_RATES_URL).',
@@ -333,61 +504,340 @@ class CurrencyService
             ];
         }
 
-        // A provider URL may embed the base currency via a {base} placeholder
-        // (e.g. https://open.er-api.com/v6/latest/{base}). This keeps the URL
-        // correct when the business base currency changes. Providers that take
-        // the base as a query parameter (no placeholder) still receive
-        // ?base=..., appended below.
-        $hasPlaceholder = str_contains($url, '{base}');
-        if ($hasPlaceholder) {
-            $url = str_replace('{base}', $base, $url);
-        }
+        // Prevent duplicate simultaneous API requests (spec §4): a manual
+        // refresh while a scheduled run is in flight (or vice versa) is skipped.
+        $lock = Cache::lock('exchange_rates.refresh', 120);
+        if (! $lock->get()) {
+            self::logAttempt($providerName, ExchangeRateRefreshLog::STATUS_SKIPPED, $trigger, 0, 0, 'Another refresh is already in progress.');
 
-        try {
-            // TLS verification is configurable (EXCHANGE_RATES_VERIFY_SSL) so a
-            // self-hosted install without a CA bundle can still reach the public
-            // provider. A failure always keeps the last valid saved rate.
-            $resp = Http::withOptions(['verify' => (bool) config('currency.rates_verify_ssl', true)])
-                ->timeout(10)
-                ->get($url, $hasPlaceholder ? [] : ['base' => $base]);
-            if (!$resp->ok()) {
-                throw new \RuntimeException('Provider returned HTTP ' . $resp->status());
-            }
-            $data = $resp->json();
-            $incoming = $data['rates'] ?? $data;
-            if (!is_array($incoming) || empty($incoming)) {
-                throw new \RuntimeException('Provider returned no rates.');
-            }
-
-            $rates = [];
-            foreach ($incoming as $code => $rate) {
-                $code = strtoupper((string) $code);
-                if (isset(self::SUPPORTED[$code]) && is_numeric($rate) && (float) $rate > 0) {
-                    // Convert "target per 1 base" -> "base per 1 target".
-                    $rates[$code] = round(1.0 / (float) $rate, 6);
-                }
-            }
-            if (empty($rates)) {
-                throw new \RuntimeException('Provider returned no usable rates.');
-            }
-
-            self::setRates($rates, 'provider');
-
-            return [
-                'success' => true,
-                'message' => 'Rates refreshed from provider.',
-                'source' => 'provider',
-                'updated_at' => Setting::value('exchange_rates_updated_at'),
-                'rates' => self::rates(),
-            ];
-        } catch (\Throwable $e) {
             return [
                 'success' => false,
-                'message' => $e->getMessage(),
+                'skipped' => 'locked',
+                'message' => 'A currency refresh is already in progress; skipping.',
                 'source' => Setting::value('exchange_rates_source', 'none'),
                 'updated_at' => Setting::value('exchange_rates_updated_at'),
                 'rates' => self::rates(),
             ];
         }
+
+        try {
+            return self::fetchAndDerive($url, $base, $providerName, $trigger);
+        } finally {
+            $lock->release();
+        }
+    }
+
+    /**
+     * Build the provider URL pinned to USD so derivation is deterministic.
+     */
+    private static function providerUrl(string $url): string
+    {
+        $hasPlaceholder = str_contains($url, '{base}');
+
+        return $hasPlaceholder
+            ? str_replace('{base}', 'USD', $url)
+            : $url;
+    }
+
+    /**
+     * A human-readable provider name derived from the configured URL.
+     */
+    private static function providerName(?string $url): string
+    {
+        if (! $url) {
+            return 'none';
+        }
+        if (str_contains($url, 'open.er-api.com')) {
+            return 'open.er-api.com';
+        }
+        if (str_contains($url, 'frankfurter.app')) {
+            return 'frankfurter.app';
+        }
+        $host = parse_url($url, PHP_URL_HOST);
+
+        return $host ?: 'provider';
+    }
+
+    /**
+     * Fetch USD-based rates with retry, then derive base-based rates.
+     */
+    private static function fetchAndDerive(string $url, string $base, string $providerName, string $trigger): array
+    {
+        $providerUrl = self::providerUrl($url);
+        $hasPlaceholder = str_contains($url, '{base}');
+        $lastError = '';
+        $payload = null;
+
+        for ($attempt = 0; $attempt <= self::PROVIDER_MAX_RETRIES; $attempt++) {
+            if ($attempt > 0) {
+                usleep(self::PROVIDER_RETRY_DELAY * 1_000_000);
+            }
+            try {
+                $resp = Http::withOptions(['verify' => (bool) config('currency.rates_verify_ssl', true)])
+                    ->timeout(self::PROVIDER_TIMEOUT)
+                    ->get($providerUrl, $hasPlaceholder ? [] : ['base' => 'USD']);
+                if (! $resp->ok()) {
+                    $lastError = 'Provider returned HTTP '.$resp->status();
+                    continue;
+                }
+                $data = $resp->json();
+                $incoming = $data['rates'] ?? $data;
+                if (! is_array($incoming) || empty($incoming)) {
+                    $lastError = 'Provider returned no rates.';
+                    continue;
+                }
+                $payload = $incoming;
+                break;
+            } catch (\Throwable $e) {
+                $lastError = $e->getMessage();
+            }
+        }
+
+        if ($payload === null) {
+            self::logAttempt($providerName, ExchangeRateRefreshLog::STATUS_FAILED, $trigger, 0, 0, $lastError !== '' ? $lastError : 'Unknown provider error.');
+
+            return [
+                'success' => false,
+                'message' => $lastError !== '' ? $lastError : 'Provider request failed.',
+                'source' => Setting::value('exchange_rates_source', 'none'),
+                'updated_at' => Setting::value('exchange_rates_updated_at'),
+                'rates' => self::rates(),
+            ];
+        }
+
+        return self::deriveAndSave($payload, $base, $providerName, $trigger);
+    }
+
+    /**
+     * Derive base-based rates from USD-based payload and persist them.
+     */
+    private static function deriveAndSave(array $payload, string $base, string $providerName, string $trigger): array
+    {
+        // The number of BASE units per 1 USD — the anchor for all cross-rates.
+        $basePerUsd = self::numericRate($payload[$base] ?? null);
+        if ($basePerUsd === null || $basePerUsd <= 0) {
+            self::logAttempt($providerName, ExchangeRateRefreshLog::STATUS_FAILED, $trigger, 0, 0, "Provider payload has no usable {$base} (base) rate.");
+
+            return [
+                'success' => false,
+                'message' => "Provider payload has no usable {$base} (base) rate; keeping last valid rates.",
+                'source' => Setting::value('exchange_rates_source', 'none'),
+                'updated_at' => Setting::value('exchange_rates_updated_at'),
+                'rates' => self::rates(),
+            ];
+        }
+
+        $fetched = 0;
+        $supported = [];
+        foreach ($payload as $code => $rate) {
+            $code = strtoupper((string) $code);
+            if (! isset(self::SUPPORTED[$code])) {
+                continue; // not a currency this install supports — never invent it
+            }
+            $fetched++;
+            $supported[$code] = $code;
+        }
+
+        // Derive: rate[C] = base_per_usd / usd_per_unit[C]. For C === USD the
+        // divisor is 1, so rate[USD] = base_per_usd (exactly the USD->base rate).
+        $derived = [];
+        foreach ($supported as $code) {
+            $usdPerUnit = self::numericRate($payload[$code] ?? null);
+            if ($usdPerUnit === null || $usdPerUnit <= 0) {
+                continue; // invalid/zero provider value — never write a bad rate
+            }
+            $value = self::safeDiv($basePerUsd, $usdPerUnit);
+            if ($value !== null && $value > 0) {
+                $derived[$code] = $value;
+            }
+        }
+
+        if (empty($derived)) {
+            self::logAttempt($providerName, ExchangeRateRefreshLog::STATUS_FAILED, $trigger, $fetched, 0, 'Provider returned no derivable rates.');
+
+            return [
+                'success' => false,
+                'message' => 'Provider returned no derivable rates; keeping last valid rates.',
+                'source' => Setting::value('exchange_rates_source', 'none'),
+                'updated_at' => Setting::value('exchange_rates_updated_at'),
+                'rates' => self::rates(),
+            ];
+        }
+
+        // Persist: the JSON settings blob + the decimal table (setRates).
+        $before = self::rates();
+        self::setRates($derived, 'provider');
+        $after = self::rates();
+
+        // Coverage: which SUPPORTED currencies we still have no rate for.
+        $missing = array_diff_key(self::SUPPORTED, $after);
+
+        self::logAttempt(
+            $providerName,
+            ExchangeRateRefreshLog::STATUS_SUCCESS,
+            $trigger,
+            $fetched,
+            count($derived),
+            null,
+            [
+                'base' => $base,
+                'before_count' => count($before),
+                'after_count' => count($after),
+                'missing' => array_keys($missing),
+            ]
+        );
+
+        return [
+            'success' => true,
+            'message' => 'Rates refreshed from provider.',
+            'source' => 'provider',
+            'updated_at' => Setting::value('exchange_rates_updated_at'),
+            'rates' => $after,
+            'provider' => $providerName,
+            'currencies_fetched' => $fetched,
+            'currencies_saved' => count($derived),
+            'currencies_missing' => array_keys($missing),
+        ];
+    }
+
+    /**
+     * Decimal-safe division avoiding float drift (uses bcmath when available).
+     */
+    private static function safeDiv(float $numerator, float $denominator): ?float
+    {
+        if ($denominator <= 0 || $numerator <= 0) {
+            return null;
+        }
+        if (function_exists('bcdiv')) {
+            $result = bcdiv(
+                (string) $numerator,
+                (string) $denominator,
+                8
+            );
+
+            return $result !== null ? (float) $result : null;
+        }
+
+        return round($numerator / $denominator, 8);
+    }
+
+    /**
+     * Return a positive finite numeric rate, or null when unusable.
+     */
+    private static function numericRate($value): ?float
+    {
+        if (! is_numeric($value)) {
+            return null;
+        }
+        $f = (float) $value;
+        if (! is_finite($f) || $f <= 0) {
+            return null;
+        }
+
+        return $f;
+    }
+
+    /**
+     * Log one refresh attempt (append-only).
+     */
+    private static function logAttempt(
+        string $provider,
+        string $status,
+        string $trigger,
+        int $fetched,
+        int $saved,
+        ?string $error = null,
+        ?array $meta = null
+    ): void {
+        try {
+            ExchangeRateRefreshLog::create([
+                'provider' => $provider,
+                'status' => $status,
+                'trigger' => $trigger,
+                'currencies_fetched' => $fetched,
+                'currencies_saved' => $saved,
+                'error_message' => $error !== null ? mb_substr($error, 0, 500) : null,
+                'meta' => $meta,
+                'attempted_at' => now(),
+            ]);
+        } catch (\Throwable $e) {
+            // A logging failure must never break a refresh or a request.
+            report($e);
+        }
+    }
+
+    /**
+     * Aggregate refresh status for the settings payload (spec §4 / §5):
+     * last attempt, next scheduled refresh, failed count, unsupported count.
+     */
+    public static function refreshStatus(): array
+    {
+        $last = ExchangeRateRefreshLog::query()
+            ->orderByDesc('attempted_at')
+            ->first();
+
+        $lastSuccess = ExchangeRateRefreshLog::query()
+            ->where('status', ExchangeRateRefreshLog::STATUS_SUCCESS)
+            ->orderByDesc('attempted_at')
+            ->first();
+
+        $failedCount = ExchangeRateRefreshLog::query()
+            ->where('status', ExchangeRateRefreshLog::STATUS_FAILED)
+            ->count();
+
+        $updatedAt = Setting::value('exchange_rates_updated_at');
+        $lastSuccessful = $lastSuccess?->attempted_at
+            ? $lastSuccess->attempted_at->toIso8601String()
+            : ($updatedAt ? (string) $updatedAt : null);
+
+        $enabled = self::autoRefreshEnabled();
+        $intervalHours = self::autoRefreshIntervalHours();
+
+        // Next scheduled refresh: last success (or now) + interval, when enabled.
+        $next = null;
+        if ($enabled) {
+            $anchor = $lastSuccess?->attempted_at?->timestamp
+                ?? ($updatedAt ? strtotime((string) $updatedAt) : null)
+                ?? time();
+            $next = date('c', $anchor + $intervalHours * 3600);
+        }
+
+        $rates = self::rates();
+        $missing = array_diff_key(self::SUPPORTED, $rates);
+        $failed = 0;
+        foreach ($rates as $code => $rate) {
+            if (! self::supports($code) || (float) $rate <= 0) {
+                $failed++;
+            }
+        }
+
+        return [
+            'last_attempt' => $last?->attempted_at?->toIso8601String(),
+            'last_attempt_status' => $last?->status,
+            'last_attempt_trigger' => $last?->trigger,
+            'last_successful' => $lastSuccessful,
+            'next_scheduled' => $next,
+            'failed_refreshes' => $failedCount,
+            'failed_currencies' => $failed,
+            'unsupported_currencies' => array_keys($missing),
+            'unsupported_count' => count($missing),
+            'provider' => Setting::value('exchange_rates_source', 'none'),
+            'enabled' => $enabled,
+            'interval_hours' => $intervalHours,
+            'last_refresh_logs' => ExchangeRateRefreshLog::query()
+                ->orderByDesc('attempted_at')
+                ->limit(5)
+                ->get()
+                ->map(fn ($log) => [
+                    'status' => $log->status,
+                    'trigger' => $log->trigger,
+                    'provider' => $log->provider,
+                    'currencies_fetched' => $log->currencies_fetched,
+                    'currencies_saved' => $log->currencies_saved,
+                    'error_message' => $log->error_message,
+                    'attempted_at' => $log->attempted_at?->toIso8601String(),
+                ])
+                ->all(),
+        ];
     }
 }

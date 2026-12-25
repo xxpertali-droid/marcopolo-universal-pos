@@ -51,7 +51,7 @@ class GroceryModuleTest extends TestCase
 
     private function category(): Category
     {
-        $suffix = rand(100, 999);
+        $suffix = substr(md5(uniqid('', true)), 0, 16);
         return Category::create(['name' => 'Staples-'.$suffix, 'slug' => 'staples-'.$suffix, 'business_type' => 'grocery']);
     }
 

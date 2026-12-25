@@ -135,6 +135,17 @@ describe('ProductGrid non-inventory services', () => {
     expect(card).not.toBeDisabled()
   })
 
+  it('shows "Always available" for a service instead of a raw stock number', () => {
+    render(
+      <ProductGrid products={[service]} categories={['All']} cart={{}} onAdd={noop} category="All" setCategory={noop} />
+    )
+    // The service carries the unlimited sentinel as available_stock but the card
+    // must render a friendly label, never the precision-mangled digit string.
+    expect(screen.getByText('Always available')).toBeInTheDocument()
+    expect(screen.queryByText(/in stock/)).not.toBeInTheDocument()
+    expect(screen.queryByText(/^9\d+ in stock$/)).not.toBeInTheDocument()
+  })
+
   it('a physical product with zero stock stays disabled (regression)', () => {
     const out = { ...product, available_stock: 0, stock_quantity: 0, tracks_stock: true }
     render(

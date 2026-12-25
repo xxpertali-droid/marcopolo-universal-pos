@@ -1,11 +1,16 @@
 import { useCallback, useEffect, useState } from 'react'
 import api from '../../api/client.js'
-import { Card, PageHeader, TableShell, EmptyState, fmt, thCls, tdCls, inputCls, labelCls, PrimaryBtn } from '../../components/ui.jsx'
+import { Card, PageHeader, TableShell, EmptyState, fmt, thCls, tdCls, inputCls, labelCls, PrimaryBtn, ErrorBanner } from '../../components/ui.jsx'
 import { useLocale } from '../../i18n/LocaleContext.jsx'
 import { useCurrency } from '../../utils/currency.js'
 import { formatDateTime } from '../../utils/date.js'
 import { useBusiness } from '../../context/BusinessContext.jsx'
 import { matchesBusinessType } from '../../utils/business.js'
+import { useSelectableTable } from '../../hooks/useSelectableTable.js'
+import { SelectionCheckbox } from '../../components/SelectionCheckbox.jsx'
+import { BulkSelectionToolbar } from '../../components/BulkSelectionToolbar.jsx'
+import { BulkConfirmModal } from '../../components/BulkConfirmModal.jsx'
+import { bulk } from '../../utils/bulkApi.js'
 
 const emptyForm = { product_id: '', from_branch_id: '', to_branch_id: '', quantity: '', notes: '' }
 
@@ -23,6 +28,10 @@ export default function StockTransfersPage() {
   const [form, setForm] = useState(emptyForm)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  const [confirmBulk, setConfirmBulk] = useState(false)
+  const [bulkBusy, setBulkBusy] = useState(false)
+
+  const sel = useSelectableTable({ rows: transfers, getId: (tr) => tr.id })
 
   const load = useCallback(async () => {
     try {
@@ -82,11 +91,30 @@ export default function StockTransfersPage() {
 
   const active = branches.find((b) => b.id === Number(invBranch))
 
+  // Bulk delete of transfer records (history only — this does not reverse the
+  // stock movement). Destructive, so it is gated behind the confirm modal.
+  const runBulkDelete = async () => {
+    setBulkBusy(true); setError('')
+    try {
+      await bulk('stock-transfers', sel.selectedIds, 'delete')
+      sel.clear(); setConfirmBulk(false); await load()
+    } catch (e) {
+      setError(e.response?.data?.message || t('bulk.error')); setConfirmBulk(false)
+    } finally { setBulkBusy(false) }
+  }
+
   return (
     <div className="space-y-6">
       <PageHeader title={t('nav.stockTransfers')} subtitle={t('transfers.subtitle')} />
 
-      {error && <div className="bg-crimson-50 text-crimson-700 rounded-xl px-4 py-3 text-sm">{error}</div>}
+      {error && <ErrorBanner message={error} />}
+
+      <BulkSelectionToolbar
+        {...sel.toolbarProps}
+        actions={[
+          { key: 'delete', label: t('bulk.delete'), icon: 'trash', tone: 'danger', onClick: () => setConfirmBulk(true) },
+        ]}
+      />
 
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
         {/* New transfer */}
@@ -175,13 +203,15 @@ export default function StockTransfersPage() {
         <TableShell>
           <thead>
             <tr className="border-b border-slate-100 bg-slate-50/60">
+              <th className={`${thCls} w-10`}><SelectionCheckbox {...sel.headerProps} label={t('bulk.selectAll')} /></th>
               <th className={thCls}>{t('common.date')}</th><th className={thCls}>{t('common.product')}</th><th className={thCls}>{t('common.from')}</th>
               <th className={`${thCls} text-right`}>{t('held.qty')}</th><th className={thCls}>{t('common.to')}</th><th className={thCls}>{t('common.by')}</th><th className={thCls}>{t('common.notes')}</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-100">
             {transfers.map((tr) => (
-              <tr key={tr.id} className="hover:bg-slate-50">
+              <tr key={tr.id} className={`hover:bg-slate-50 ${sel.isSelected(tr.id) ? 'bg-navy-50/60' : ''}`}>
+                <td className={tdCls}><SelectionCheckbox checked={sel.isSelected(tr.id)} onChange={() => sel.toggle(tr.id)} /></td>
                 <td className={`${tdCls} text-slate-500`}>{formatDateTime(tr.created_at)}</td>
                 <td className={`${tdCls} font-medium text-slate-800`}>{tr.product?.name}</td>
                 <td className={`${tdCls} text-slate-500`}>{tr.from_branch ? tr.from_branch.name : t('common.warehouse')}</td>
@@ -202,6 +232,15 @@ export default function StockTransfersPage() {
           </div>
         )}
       </Card>
+
+      <BulkConfirmModal
+        open={confirmBulk}
+        count={sel.selectedCount}
+        message={t('bulk.confirmDelete').replace('{count}', sel.selectedCount)}
+        busy={bulkBusy}
+        onCancel={() => setConfirmBulk(false)}
+        onConfirm={runBulkDelete}
+      />
     </div>
   )
 }

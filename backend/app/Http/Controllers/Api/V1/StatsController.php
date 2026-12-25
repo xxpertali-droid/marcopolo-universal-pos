@@ -42,16 +42,24 @@ class StatsController extends Controller
         $startOfWeek = Carbon::today()->subDays(6);
 
         $todayOrders = PosOrder::inActiveBusiness()->whereDate('created_at', $today)->where('status', 'paid');
-        $revenueToday = (float) (clone $todayOrders)->sum('total');
-        $ordersToday = (clone $todayOrders)->count();
+        // One aggregate query instead of three (sum + count + a separate pass).
+        $todayAgg = (clone $todayOrders)
+            ->selectRaw('COALESCE(SUM(total),0) as revenue, COUNT(*) as cnt')
+            ->first();
+        $revenueToday = (float) $todayAgg->revenue;
+        $ordersToday = (int) $todayAgg->cnt;
 
         $todayOrderIds = (clone $todayOrders)->pluck('id');
         $itemsSoldToday = (int) \DB::table('pos_order_items')
             ->whereIn('pos_order_items.pos_order_id', $todayOrderIds)
             ->sum('pos_order_items.quantity');
 
-        $totalRevenue = (float) PosOrder::inActiveBusiness()->where('status', 'paid')->sum('total');
-        $totalOrders = PosOrder::inActiveBusiness()->where('status', 'paid')->count();
+        // Total revenue + order count in a single query.
+        $totals = PosOrder::inActiveBusiness()->where('status', 'paid')
+            ->selectRaw('COALESCE(SUM(total),0) as revenue, COUNT(*) as cnt')
+            ->first();
+        $totalRevenue = (float) $totals->revenue;
+        $totalOrders = (int) $totals->cnt;
 
         // Last 7 days of revenue for the sales chart
         $weeklyRaw = PosOrder::inActiveBusiness()->where('status', 'paid')
@@ -112,7 +120,6 @@ class StatsController extends Controller
 
         // Today's expenses + profit (revenue − COGS − expenses) for the KPI cards.
         $expensesToday = (float) Expense::whereDate('expense_date', Carbon::today())->sum('amount');
-        $todayOrderIds = (clone $todayOrders)->pluck('id');
         $cogsToday = (float) \DB::table('pos_order_items')
             ->join('products', 'products.id', '=', 'pos_order_items.product_id')
             ->whereIn('pos_order_items.pos_order_id', $todayOrderIds)
@@ -120,10 +127,13 @@ class StatsController extends Controller
             ->value('cogs') ?? 0;
         $profitToday = round($revenueToday - $cogsToday - $expensesToday, 2);
 
-        $customersCount = Customer::count();
-        $suppliersCount = Supplier::count();
-        $receivables = (float) Customer::sum('balance');
-        $payables = (float) Supplier::sum('payable');
+        // Customer / supplier KPIs: count + balance in one aggregate each.
+        $customerAgg = Customer::selectRaw('COUNT(*) as cnt, COALESCE(SUM(balance),0) as balance')->first();
+        $supplierAgg = Supplier::selectRaw('COUNT(*) as cnt, COALESCE(SUM(payable),0) as payable')->first();
+        $customersCount = (int) $customerAgg->cnt;
+        $suppliersCount = (int) $supplierAgg->cnt;
+        $receivables = (float) $customerAgg->balance;
+        $payables = (float) $supplierAgg->payable;
 
         // Business-type-specific dashboard widgets. ISOLATED: only the ACTIVE
         // vertical's operational summary is computed; every other vertical gets

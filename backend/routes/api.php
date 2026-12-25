@@ -33,8 +33,11 @@ use App\Http\Controllers\Api\V1\WholesaleController;
 use App\Http\Controllers\Api\V1\GarmentsController;
 use App\Http\Controllers\Api\V1\ElectronicsController;
 use App\Http\Controllers\Api\V1\DemoDataController;
+use App\Http\Controllers\Api\V1\AdminSystemResetController;
 use App\Http\Controllers\Api\V1\BackupController;
 use App\Http\Controllers\Api\V1\AuditLogController;
+use App\Http\Controllers\Api\V1\DeviceController;
+use App\Http\Controllers\Api\V1\BarcodeController;
 
 // Named 'login' route so Sanctum's unauthenticated redirect resolves and
 // returns a clean JSON 401 instead of a "Route [login] not defined" 500.
@@ -70,10 +73,12 @@ use App\Http\Controllers\Api\V1\QuotationController;
 use App\Http\Controllers\Api\V1\RegisterController;
 use App\Http\Controllers\Api\V1\ReportController;
 use App\Http\Controllers\Api\V1\SettingsController;
+use App\Http\Controllers\Api\V1\RealtimeController;
 use App\Http\Controllers\Api\V1\StatsController;
 use App\Http\Controllers\Api\V1\StockAdjustmentController;
 use App\Http\Controllers\Api\V1\StockCountController;
 use App\Http\Controllers\Api\V1\StockTransferController;
+use App\Http\Controllers\Api\V1\SupplierBulkPaymentController;
 use App\Http\Controllers\Api\V1\SupplierController;
 use App\Http\Controllers\Api\V1\SupplierGroupController;
 use App\Http\Controllers\Api\V1\UserController;
@@ -94,6 +99,11 @@ Route::prefix('v1')->group(function () {
     Route::post('/auth/login', [AuthController::class, 'login']);
     Route::post('/auth/register', [AuthController::class, 'register']);
 
+    // Device-authenticated heartbeat. A device calls this with its raw token
+    // (not a user session), so it sits OUTSIDE auth:sanctum — the controller
+    // resolves the device from the token itself.
+    Route::post('/devices/heartbeat', [DeviceController::class, 'heartbeat']);
+
     // Auth endpoints: ANY authenticated user — including a self-registered
     // `customer` — must be able to identify (/auth/me) and log out. These are
     // deliberately OUTSIDE the role:cashier gate below.
@@ -104,13 +114,18 @@ Route::prefix('v1')->group(function () {
         Route::put('/auth/profile', [AuthController::class, 'updateProfile']);
         Route::put('/auth/password', [AuthController::class, 'changePassword']);
         Route::post('/auth/avatar', [AuthController::class, 'uploadAvatar']);
+
+        // Authorizes a realtime (WebSocket) subscription for this install's
+        // private config channel. Called by the fan-out server with the
+        // client's bearer token; tenant-scoped (see RealtimeController).
+        Route::post('/realtime/authorize', [RealtimeController::class, 'authorize']);
     });
 
     // Business routes (cashier + admin). Gated with role:cashier so a self-registered
     // `customer` token (register always creates role=customer, rank below cashier)
     // cannot reach POS operations — it would otherwise pass auth:sanctum and be able
     // to create sales, mutate stock/ledger, and read the full catalog.
-    Route::middleware(['auth:sanctum', 'role:cashier'])->group(function () {
+    Route::middleware(['auth:sanctum', 'role:cashier', 'set-locale'])->group(function () {
 
         // Catalog & sales (both roles)
         Route::get('/settings', [SettingsController::class, 'index']);
@@ -118,7 +133,11 @@ Route::prefix('v1')->group(function () {
         Route::get('/brands', [BrandController::class, 'index']);
         Route::get('/units', [UnitController::class, 'index']);
         Route::get('/products', [ProductController::class, 'index']);
-        Route::get('/products/export', [ProductController::class, 'export']);
+        // Export must stay BEFORE /products/{product} (a static segment would
+        // otherwise be swallowed by the wildcard → 404). Admin-only: the route
+        // sits in the cashier group for auth/locale, but the role:admin guard
+        // is applied inline (same pattern as /settings/refresh-rates).
+        Route::get('/products/export', [ProductController::class, 'export'])->middleware('role:admin');
         Route::get('/products/low-stock', [ProductController::class, 'lowStock']);
         Route::get('/products/lookup', [ProductController::class, 'lookup']);
         Route::get('/products/{product}', [ProductController::class, 'show']);
@@ -169,9 +188,21 @@ Route::prefix('v1')->group(function () {
         Route::post('/orders/{order}/payments', [PaymentController::class, 'store']);
         Route::get('/reports/customer-udhaar', [PaymentController::class, 'customerUdhaar']);
 
-        // Tender methods + physical registers (cashiers read to render the drawer)
+        // Physical registers (cashiers read to render the drawer)
         Route::get('/payment-methods', [PaymentMethodController::class, 'index']);
         Route::get('/registers', [RegisterController::class, 'index']);
+
+        // Universal Device Hub — cashiers read device status / a printer or
+        // payment-terminal selector; admins manage devices below. The heartbeat
+        // route is declared at the v1 root (device-token auth, not a session).
+        Route::get('/devices', [DeviceController::class, 'index']);
+        Route::get('/devices/options', [DeviceController::class, 'options']);
+
+        // Universal Barcode & Scanner Engine — a cashier scans in any module
+        // (POS checkout, receiving, stock counts, transfers, returns).
+        Route::get('/barcode/lookup', [BarcodeController::class, 'lookup']);
+        Route::post('/barcode/lookup', [BarcodeController::class, 'lookup']);
+        Route::get('/barcode/detect', [BarcodeController::class, 'detect']);
 
         // Self-service attendance (cashier + admin)
         Route::post('/attendance/check-in', [EmployeeController::class, 'checkIn']);
@@ -255,7 +286,14 @@ Route::prefix('v1')->group(function () {
         Route::get('/prescriptions/{prescription}', [PrescriptionController::class, 'show'])->middleware('module:prescriptions');
         Route::get('/doctors', [DoctorController::class, 'index'])->middleware('module:prescriptions');
         Route::get('/doctors/{doctor}', [DoctorController::class, 'show'])->middleware('module:prescriptions');
-        Route::get('/medical/dashboard', [MedicalDashboardController::class, 'stats'])->middleware('module:prescriptions');
+        // L4 (security-reviewer, 2026-12-15): the medical dashboard aggregates
+        // business-wide KPIs (expiry, sales, patients, controlled drugs) and is
+        // an admin analytics surface — the frontend only renders it under the
+        // admin console. A cashier never calls it, so it is not exposed to the
+        // till role; the module gate keeps it vertical-correct.
+        Route::get('/medical/dashboard', [MedicalDashboardController::class, 'stats'])
+            ->middleware('module:prescriptions')
+            ->middleware('role:admin');
         Route::get('/hotel-rooms', [HotelRoomController::class, 'index'])->middleware('module:rooms');
         Route::get('/hotel-rooms/{hotelRoom}', [HotelRoomController::class, 'show'])->middleware('module:rooms');
         Route::get('/hotel-reservations', [HotelReservationController::class, 'index'])->middleware('module:reservations');
@@ -390,11 +428,13 @@ Route::prefix('v1')->group(function () {
             Route::post('/modifiers/groups', [ModifierController::class, 'store'])->middleware('module:modifiers');
             Route::put('/modifiers/groups/{group}', [ModifierController::class, 'update'])->middleware('module:modifiers');
             Route::delete('/modifiers/groups/{group}', [ModifierController::class, 'destroy'])->middleware('module:modifiers');
+            Route::post('/modifiers/groups/bulk', [ModifierController::class, 'bulk'])->middleware('module:modifiers');
             Route::post('/products/{product}/modifiers', [ModifierController::class, 'attachToProduct'])->middleware('module:modifiers');
             // Deals & combos (admin CRUD).
             Route::post('/deals', [DealController::class, 'store'])->middleware('module:deals');
             Route::put('/deals/{deal}', [DealController::class, 'update'])->middleware('module:deals');
             Route::delete('/deals/{deal}', [DealController::class, 'destroy'])->middleware('module:deals');
+            Route::post('/deals/bulk', [DealController::class, 'bulk'])->middleware('module:deals');
             // Riders (admin master).
             Route::post('/riders', [DeliveryController::class, 'storeRider'])->middleware('module:delivery')->middleware('flag:delivery_enabled');
             Route::put('/riders/{rider}', [DeliveryController::class, 'updateRider'])->middleware('module:delivery')->middleware('flag:delivery_enabled');
@@ -506,9 +546,23 @@ Route::prefix('v1')->group(function () {
             Route::post('/electronics/trade-ins', [ElectronicsController::class, 'storeTradeIn'])->middleware('module:electronics_store');
             Route::patch('/electronics/trade-ins/{tradeIn}/void', [ElectronicsController::class, 'voidTradeIn'])->middleware('module:electronics_store');
 
+            // Universal Device Hub — admin manages hardware (register, update,
+            // revoke, activate, remote logout, activity history).
+            Route::post('/devices', [DeviceController::class, 'store']);
+            Route::put('/devices/{device}', [DeviceController::class, 'update']);
+            Route::post('/devices/{device}/revoke', [DeviceController::class, 'revoke']);
+            Route::post('/devices/{device}/activate', [DeviceController::class, 'activate']);
+            Route::post('/devices/{device}/logout', [DeviceController::class, 'logout']);
+            Route::get('/devices/{device}/activity', [DeviceController::class, 'activity']);
+
             // Demo data (super_owner only): seed a full Pakistani dataset / safely reset it.
             Route::post('/demo/seed', [DemoDataController::class, 'seed'])->middleware('role:super_owner');
             Route::post('/demo/reset', [DemoDataController::class, 'reset'])->middleware('role:super_owner');
+
+            // System reset (super_owner only): exact preview counts + destructive
+            // reset with a server-side RESET token check.
+            Route::get('/admin/system-reset/preview', [AdminSystemResetController::class, 'preview'])->middleware('role:super_owner');
+            Route::post('/admin/system-reset', [AdminSystemResetController::class, 'reset'])->middleware('role:super_owner');
 
             // Backup & Restore (admin only): real mysqldump + files ZIP, safety
             // backup before restore, integrity verification, upload, scheduled +
@@ -549,6 +603,7 @@ Route::prefix('v1')->group(function () {
             Route::post('/branches', [BranchController::class, 'store']);
             Route::put('/branches/{branch}', [BranchController::class, 'update']);
             Route::delete('/branches/{branch}', [BranchController::class, 'destroy']);
+            Route::post('/branches/bulk', [BranchController::class, 'bulk']);
             Route::get('/branches/{branch}/stock', [BranchController::class, 'stock']);
             Route::get('/reports/branches', [BranchController::class, 'report']);
 
@@ -559,6 +614,9 @@ Route::prefix('v1')->group(function () {
             Route::put('/inventory/{inventory}', [InventoryController::class, 'update']);
             Route::post('/inventory/{inventory}/adjust', [InventoryController::class, 'adjust']);
             Route::get('/inventory/movements', [InventoryController::class, 'movements']);
+            // Predictive low-stock: velocity + days-of-cover + reorder qty from
+            // real sales history (read-only aggregation; no schema change).
+            Route::get('/inventory/forecast', [InventoryController::class, 'forecast']);
 
             // Tender methods (admin manages the drawer options)
             Route::post('/payment-methods', [PaymentMethodController::class, 'store']);
@@ -568,10 +626,14 @@ Route::prefix('v1')->group(function () {
             // Stock transfers between branches / the warehouse (admin only)
             Route::get('/stock-transfers', [StockTransferController::class, 'index']);
             Route::post('/stock-transfers', [StockTransferController::class, 'store']);
+            Route::post('/stock-transfers/bulk', [StockTransferController::class, 'bulk']);
 
             Route::post('/products', [ProductController::class, 'store']);
             Route::post('/products/import', [ProductController::class, 'import']);
             Route::put('/products/{product}', [ProductController::class, 'update']);
+            // Bulk product actions (admin) — must stay BEFORE /products/{product}
+            // so "bulk" is not swallowed by the wildcard.
+            Route::post('/products/bulk', [ProductController::class, 'bulk']);
             // Product-capability mutations (variants/batches/serials) stay open —
             // see the note at the read routes above (they back modifiers/units too).
             Route::post('/products/{product}/variants', [ProductVariantController::class, 'store']);
@@ -610,19 +672,23 @@ Route::prefix('v1')->group(function () {
             Route::get('/purchases/{purchase}', [PurchaseController::class, 'show']);
             Route::post('/purchases/{purchase}/receive', [PurchaseController::class, 'receive']);
             Route::post('/purchases/{purchase}/return', [PurchaseController::class, 'return']);
+            Route::post('/purchases/bulk', [PurchaseController::class, 'bulk']);
 
             // Expenses (admin only)
             Route::get('/expenses', [ExpenseController::class, 'index']);
             Route::post('/expenses', [ExpenseController::class, 'store']);
             Route::delete('/expenses/{expense}', [ExpenseController::class, 'destroy']);
+            Route::post('/expenses/bulk', [ExpenseController::class, 'bulk']);
 
             Route::post('/categories', [CategoryController::class, 'store']);
             Route::put('/categories/{category}', [CategoryController::class, 'update']);
             Route::delete('/categories/{category}', [CategoryController::class, 'destroy']);
+            Route::post('/categories/bulk', [CategoryController::class, 'bulk']);
 
             Route::post('/brands', [BrandController::class, 'store']);
             Route::put('/brands/{brand}', [BrandController::class, 'update']);
             Route::delete('/brands/{brand}', [BrandController::class, 'destroy']);
+            Route::post('/brands/bulk', [BrandController::class, 'bulk']);
 
             Route::post('/units', [UnitController::class, 'store']);
             Route::put('/units/{unit}', [UnitController::class, 'update']);
@@ -632,6 +698,7 @@ Route::prefix('v1')->group(function () {
             Route::post('/users', [UserController::class, 'store']);
             Route::put('/users/{user}', [UserController::class, 'update']);
             Route::delete('/users/{user}', [UserController::class, 'destroy']);
+            Route::post('/users/bulk', [UserController::class, 'bulk']);
 
             // Employee management (admin): roster, attendance log, commission
             Route::get('/employees', [EmployeeController::class, 'index']);
@@ -649,6 +716,8 @@ Route::prefix('v1')->group(function () {
             // Customer mutations + suppliers (admin only)
             Route::put('/customers/{customer}', [CustomerController::class, 'update']);
             Route::delete('/customers/{customer}', [CustomerController::class, 'destroy']);
+            Route::post('/customers/bulk', [CustomerController::class, 'bulk']);
+            Route::post('/customers/bulk-collect', [CustomerController::class, 'bulkCollect']);
             Route::post('/customer-groups', [CustomerGroupController::class, 'store']);
             Route::put('/customer-groups/{customerGroup}', [CustomerGroupController::class, 'update']);
             Route::delete('/customer-groups/{customerGroup}', [CustomerGroupController::class, 'destroy']);
@@ -666,9 +735,19 @@ Route::prefix('v1')->group(function () {
             Route::get('/suppliers/{supplier}/statement', [SupplierController::class, 'statement']);
             Route::put('/suppliers/{supplier}', [SupplierController::class, 'update']);
             Route::delete('/suppliers/{supplier}', [SupplierController::class, 'destroy']);
+            Route::post('/suppliers/bulk', [SupplierController::class, 'bulk']);
+            Route::post('/suppliers/bulk-pay', [SupplierController::class, 'bulkPay']);
             Route::post('/suppliers/{supplier}/payments', [SupplierController::class, 'recordPayment']);
             Route::post('/suppliers/{supplier}/purchases', [SupplierController::class, 'recordPurchase']);
             Route::get('/reports/supplier-payables', [PaymentController::class, 'supplierPayables']);
+
+            // Bulk supplier payments (admin only): one atomic batch settling
+            // several suppliers, with per-supplier ledger + GL entries.
+            Route::get('/supplier-bulk-payments', [SupplierBulkPaymentController::class, 'index']);
+            Route::post('/supplier-bulk-payments', [SupplierBulkPaymentController::class, 'store']);
+            Route::get('/supplier-bulk-payments/history', [SupplierBulkPaymentController::class, 'history']);
+            Route::get('/supplier-bulk-payments/{batch}', [SupplierBulkPaymentController::class, 'show']);
+            Route::get('/supplier-bulk-payments/{batch}/receipt', [SupplierBulkPaymentController::class, 'receipt']);
 
             // Customer reports & analytics (admin only)
             Route::get('/reports/customers/overview', [CustomerReportController::class, 'overview']);

@@ -47,6 +47,15 @@
 3. **Product-category business-type validation in bulk/import** — COMPLETE.
    - Already enforced by `ProductController::import()` (cross-business category + cross-business SKU/barcode rejection) and `assertCatalogOwnership()`; verified by existing + new isolation tests.
 
+## Session 2026-12-16 — verified complete + dev-server hang fixed
+
+- **Baseline re-verified (ground truth):** backend **601 passed (8348 assertions)**; frontend **192 passed (29 files)**; production build **OK**.
+- **All 11 verticals verified** (MASTER_VERTICAL_CHECKLIST: every row `✔`); no stub/TODO/dead-end features (ComingSoon dead code; all 77 nav entries real).
+- **i18n complete:** all 54 pages import `t()`; en / roman-ur / ur all present; no hardcoded JSX text in the previously-worst pages (Grocery/Catering/Wholesale/Bakery/Retail/Medical/Settings/SetupWizard/Staff/Users).
+- **Live end-to-end verified (headless Chrome + CDP):** login → `/admin/dashboard` (10 stat cards, sidebar, locale switcher, branch selector) → POS page (100 items, categories, 0 exceptions) → Products (10 rows, real data). Medical module correctly 403-gated for a retail business (isolation live). **0 page exceptions.**
+- **Found & fixed a real dev-only hang:** Products/POS rendered empty in `npm run dev` though the API returned data. Root cause: cross-origin `http://127.0.0.1:8000` calls + single-threaded `php artisan serve` + React StrictMode's dev double-mount → round-2 requests reused stale connections and hung (backend log showed ~500ms responses; browser promise never resolved; OPTIONS 204, GET PENDING). Production build (no StrictMode) loaded 10 rows fine. **Fix:** Vite `/api` proxy (`vite.config.js` `server.proxy`) + `VITE_API_URL=/api/v1` (`.env.development`). Dev products now loads 10/10 reliably. See memory `vite-proxy-fixes-dev-hang`.
+- **Services running:** MySQL 8.4.9 (datadir `C:\Users\Admin\mysql-data`, no Windows service — `mysql-instance-start` memory), backend `PHP_CLI_SERVER_WORKERS=4 php -S 127.0.0.1:8000 -t public`, frontend Vite `localhost:5173`. Login + me + settings + products all 200 via the proxy.
+
 ## In progress
 - **Per-vertical audit** (11 types) — dashboard, POS workflow, settings render, report surfaces.
   See `MASTER_VERTICAL_CHECKLIST.md`. Verticals confirmed real (no stubs), not yet individually audited end-to-end.
@@ -62,6 +71,31 @@
 - **Translated fully**: `ElectronicsPage.jsx` and `GarmentsPage.jsx` (worst offenders, ~100 strings each) — all tabs now use `t()`; added shared `common.*` + `electronics.*` + `garments.*` keys in all 3 locales; updated `ElectronicsPage.test.jsx` assertions to the translated text. Frontend suite 149/149, build OK.
 - **Remaining hardcoded pages** (user-facing strings not yet via `t()`): Grocery (8), Catering (8), Wholesale (7), Bakery (6), Retail (5), Medical (2), plus hotel sub-tabs (Rooms/Reservations/Guests/Housekeeping/Folio/Calendar), SettingsPage, SetupWizardPage, StaffPage, UsersPage, products tabs, POS modals.
 - **Rule**: only translate genuine user-facing strings (not technical/status enum values already handled, CSS, test fixtures). Never break the 3-locale key parity.
+
+## Session 2026-12-16 — realtime business-config push (VERIFIED live)
+
+- **Feature**: business-config changes broadcast to every signed-in client over a lightweight
+  WebSocket fan-out — no browser refresh, no polling. Backend `SettingObserver` → `BusinessConfigChanged`
+  event → `RealtimeService::publish` → fan-out server → subscribed client → `BusinessContext` applies
+  the snapshot instantly (sidebar brand, gated nav, POS, dashboards, scoped pages all update live).
+- **Canonical snapshot**: `BusinessConfigService::snapshot()` is now the single source for BOTH
+  `GET /settings` and the broadcast (agreement guaranteed by `RealtimeConfigTest`).
+- **Live browser verification (headless Chrome + CDP)**: **14/14 pass** — login → dashboard →
+  remote `business_name` change → **sidebar brand updated live with no reload** → revert → vertical
+  switch (shell survived, backend switched + reverted) → state restored. WS frames confirm the
+  `business.config.changed` frames arrive at the page. See `server/browser-verify-realtime.mjs`.
+- **Live Node WebSocket chain (server/verify-realtime.mjs)**: **8/8 pass** — subscribe to the
+  tenant channel, receive broadcasts for business_name, flag toggle, and vertical switch.
+- **Bug found & fixed (real, was silent)**: `RealtimeService::publish` only caught *exceptions*, so a
+  non-2xx publish (e.g. `403` from a `REALTIME_WS_SECRET` mismatch between the fan-out server and the
+  backend `.env`) failed **silently** — config saved but no client was ever notified. Now logs
+  `Realtime fan-out rejected the config publish (HTTP …)` so a misconfiguration is visible.
+- **Root-cause fix**: the fan-out server now auto-reads `REALTIME_WS_SECRET` from `backend/.env`
+  (explicit env still wins in production), so a locally-started server and the Laravel app always
+  agree and can never silently diverge.
+- **Server**: `node server/realtime-server.mjs` (port 6001, HTTP `/health` + `/publish`, WS subscribe
+  with bearer-token verification via `/api/v1/realtime/authorize`; tenant-isolated channel derived
+  from the app key). Started for the live verification; leave it running for realtime to work.
 
 ## Files modified (this session)
 - `backend/app/Support/BusinessType.php`

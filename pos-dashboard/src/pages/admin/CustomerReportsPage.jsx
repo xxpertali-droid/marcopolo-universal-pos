@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import api from '../../api/client.js'
-import { Card, PageHeader, TableShell, EmptyState, fmt, thCls, tdCls, inputCls, labelCls, payLabel, StatusBadge } from '../../components/ui.jsx'
+import { Card, PageHeader, TableShell, EmptyState, fmt, thCls, tdCls, inputCls, labelCls, payLabel, StatusBadge, ErrorBanner } from '../../components/ui.jsx'
 import { Icon } from '../../icons.jsx'
 import { exportCsv, exportExcel, exportPdf } from '../../utils/export.js'
 import { useLocale } from '../../i18n/LocaleContext.jsx'
@@ -100,10 +100,17 @@ export default function CustomerReportsPage() {
     : (simpleExport?.cols || []).map((c) => ({ key: c, label: simpleLabels[c], format: c === 'last_purchase_at' ? 'date' : (c === 'total_purchases' || c === 'balance' ? 'money' : undefined) }))
   const exportName = tab === 'performance' ? 'customer-performance' : `customer-${tab}`
 
+  // Report title for the PDF header band, using the same TABS label map the tab
+  // buttons render, plus a date-range subtitle from the active filters (empty
+  // when no range is set, so the band stays clean).
+  const tabLabelKey = TABS.find(([k]) => k === tab)?.[1]
+  const pdfTitle = `${t('nav.customerReports')} — ${tabLabelKey ? t(tabLabelKey) : tab}`
+  const pdfSubtitle = [filters.date_from, filters.date_to].filter(Boolean).join(' → ')
+
   return (
     <div className="space-y-6">
       <PageHeader title={t('nav.customerReports')} subtitle={t('customerReports.subtitle')}>
-        <button onClick={exportPdf} className="inline-flex items-center gap-2 rounded-xl bg-white px-4 py-2.5 text-sm font-medium text-slate-600 ring-1 ring-slate-200 hover:bg-slate-50">
+        <button onClick={() => exportPdf({ rows: exportRows, columns: exportCols, filename: exportName, title: pdfTitle, subtitle: pdfSubtitle })} className="inline-flex items-center gap-2 rounded-xl bg-white px-4 py-2.5 text-sm font-medium text-slate-600 ring-1 ring-slate-200 hover:bg-slate-50">
           <Icon name="print" className="h-4 w-4" /> {t('reports.pdf')}
         </button>
         {exportRows.length > 0 && (
@@ -118,7 +125,7 @@ export default function CustomerReportsPage() {
         )}
       </PageHeader>
 
-      {error && <div className="bg-crimson-50 text-crimson-700 rounded-xl px-4 py-3 text-sm">{error}</div>}
+      {error && <ErrorBanner message={error} />}
 
       <div className="flex flex-wrap gap-1 bg-white rounded-xl p-1 ring-1 ring-slate-200 w-fit">
         {TABS.map(([k, l]) => (
@@ -223,7 +230,26 @@ export default function CustomerReportsPage() {
                 </Card>
 
                 <Card className="p-5">
-                  <h3 className="font-semibold mb-3">{t('customerReports.ledger')}</h3>
+                  <div className="mb-3 flex items-center justify-between gap-2">
+                    <h3 className="font-semibold">{t('customerReports.ledger')}</h3>
+                    {history.ledger.length > 0 && (
+                      <button onClick={() => exportPdf({
+                        rows: history.ledger,
+                        columns: [
+                          { key: 'created_at', label: t('common.date'), format: 'datetime' },
+                          { key: 'type', label: t('common.type') },
+                          { key: 'reference', label: t('expenses.reference') },
+                          { key: 'amount', label: t('common.amount'), format: 'money' },
+                          { key: 'balance_after', label: t('customerReports.balance'), format: 'money' },
+                        ],
+                        filename: `customer-statement-${history.customer.id}`,
+                        title: `${t('nav.customerReports')} — ${t('customerReports.ledger')}`,
+                        subtitle: history.customer.name,
+                      })} className="inline-flex items-center gap-1.5 rounded-xl bg-white px-3 py-1.5 text-xs font-medium text-slate-600 ring-1 ring-slate-200 hover:bg-slate-50">
+                        <Icon name="print" className="h-3.5 w-3.5" /> {t('reports.pdf')}
+                      </button>
+                    )}
+                  </div>
                   <div className="space-y-2">
                     {history.ledger.map((e) => (
                       <div key={e.id} className="flex items-center justify-between rounded-xl bg-slate-50 px-3 py-2.5">

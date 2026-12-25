@@ -7,16 +7,16 @@ export const fmt = (n) => formatMoney(n)
 export const fmtNum = (n) => Number(n || 0).toLocaleString('en-US')
 
 export const inputCls =
-  'w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm shadow-[0_1px_2px_rgba(16,14,46,0.04)] outline-none transition focus:border-crimson focus:ring-3 focus:ring-crimson/12 focus-visible:border-crimson focus-visible:ring-3 focus-visible:ring-crimson/15'
+  'w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm text-slate-900 shadow-[0_1px_2px_rgba(16,14,46,0.04)] outline-none transition duration-150 placeholder:text-slate-400 hover:border-slate-300 focus:border-crimson/60 focus:ring-3 focus:ring-crimson/10 focus-visible:border-crimson focus-visible:ring-3 focus-visible:ring-crimson/15 disabled:bg-slate-50 disabled:text-slate-400'
 
-export const labelCls = 'block text-sm font-medium text-slate-700 mb-1'
+export const labelCls = 'block text-sm font-medium text-slate-700 mb-1.5'
 
 // Shared button tokens — one scale so every page's buttons match.
 export const btnBase =
-  'inline-flex items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-sm font-semibold transition duration-150 disabled:opacity-60 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-crimson/30 focus-visible:ring-offset-1'
-export const btnPrimary = `${btnBase} bg-crimson text-white hover:bg-crimson-600 active:bg-crimson-700 shadow-[0_8px_20px_-10px_rgba(239,62,56,0.6)]`
-export const btnSecondary = `${btnBase} bg-navy text-white hover:bg-navy-700 active:bg-navy-800 shadow-[0_8px_20px_-10px_rgba(38,33,99,0.6)]`
-export const btnGhost = `${btnBase} bg-white text-slate-600 ring-1 ring-slate-200 hover:bg-slate-50 hover:text-slate-900`
+  'inline-flex items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-sm font-semibold transition duration-150 active:scale-[0.98] disabled:opacity-60 disabled:pointer-events-none disabled:active:scale-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-crimson/30 focus-visible:ring-offset-1'
+export const btnPrimary = `${btnBase} bg-crimson text-white hover:bg-crimson-600 active:bg-crimson-700 shadow-[0_10px_24px_-12px_rgba(239,62,56,0.65)]`
+export const btnSecondary = `${btnBase} bg-navy text-white hover:bg-navy-700 active:bg-navy-800 shadow-[0_10px_24px_-12px_rgba(38,33,99,0.65)]`
+export const btnGhost = `${btnBase} bg-white text-slate-600 ring-1 ring-slate-200 hover:bg-slate-50 hover:text-slate-900 hover:ring-slate-300`
 
 export function PrimaryBtn({ children, className = '', ...props }) {
   return (
@@ -52,47 +52,50 @@ export function Badge({ children, tone = 'slate', className = '' }) {
     sky: 'bg-sky-50 text-sky-700 ring-sky-200/70',
   }
   return (
-    <span className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-semibold uppercase tracking-wide ring-1 ring-inset ${tones[tone] || tones.slate} ${className}`}>
+    <span className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-semibold uppercase tracking-wide ring-1 ring-inset ${tones[tone] || tones.slate} ${className}`}>
       {children}
     </span>
   )
 }
 
-export function Spinner({ className = 'h-5 w-5', label = 'Loading…' }) {
+export function Spinner({ className = 'h-5 w-5', label }) {
+  const { t } = useLocale()
+  const ariaLabel = label || t('common.loading')
   return (
-    <span role="status" aria-label={label} className="inline-flex items-center justify-center">
+    <span role="status" aria-label={ariaLabel} className="inline-flex items-center justify-center">
       <svg className={`animate-spin ${className}`} viewBox="0 0 24 24" fill="none" aria-hidden="true">
         <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
         <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 0 1 8-8v4a4 4 0 0 0-4 4H4z" />
       </svg>
-      <span className="sr-only">{label}</span>
+      <span className="sr-only">{ariaLabel}</span>
     </span>
   )
 }
 
 export function Skeleton({ className = '' }) {
-  return <div className={`animate-pulse rounded-lg bg-slate-100 ${className}`} aria-hidden="true" />
+  return <div className={`animate-pulse rounded-xl bg-slate-200/70 ${className}`} aria-hidden="true" />
 }
 
 export function Modal({ open, onClose, title, children, footer, size = 'md' }) {
+  const { t } = useLocale()
   if (!open) return null
   const widths = { sm: 'max-w-md', md: 'max-w-lg', lg: 'max-w-2xl', xl: 'max-w-4xl' }
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
-      <div className="absolute inset-0 bg-slate-900/50 backdrop-blur-sm" onClick={onClose} aria-hidden="true" />
-      <div className={`relative w-full ${widths[size] || widths.md} rounded-2xl bg-white shadow-lift ring-1 ring-slate-200/80`} role="dialog" aria-modal="true">
+      <div className="absolute inset-0 bg-slate-950/60 backdrop-blur-sm" onClick={onClose} aria-hidden="true" />
+      <div className={`relative w-full ${widths[size] || widths.md} max-h-[90vh] flex flex-col overflow-hidden rounded-2xl bg-white shadow-2xl ring-1 ring-slate-200/80`} role="dialog" aria-modal="true">
         {title && (
-          <div className="flex items-center justify-between border-b border-slate-100 px-6 py-4">
-            <h3 className="text-lg font-bold text-slate-900">{title}</h3>
-            <button onClick={onClose} className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700" aria-label="Close">
+          <div className="flex items-center justify-between border-b border-slate-100 px-6 py-4 shrink-0">
+            <h3 className="text-base font-bold text-slate-900">{title}</h3>
+            <button onClick={onClose} className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700" aria-label={t('common.close')}>
               <svg className="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
                 <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
               </svg>
             </button>
           </div>
         )}
-        <div className="max-h-[70vh] overflow-y-auto px-6 py-5">{children}</div>
-        {footer && <div className="flex justify-end gap-2 border-t border-slate-100 px-6 py-4">{footer}</div>}
+        <div className="flex-1 overflow-y-auto px-6 py-5">{children}</div>
+        {footer && <div className="flex justify-end gap-2 border-t border-slate-100 bg-slate-50/60 px-6 py-4 shrink-0">{footer}</div>}
       </div>
     </div>
   )
@@ -140,12 +143,12 @@ export function TableShell({ children, minWidth }) {
 export function EmptyState({ label = 'Nothing here yet.' }) {
   return (
     <div className="px-5 py-14 text-center">
-      <div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-2xl bg-slate-100 text-slate-400">
-        <svg className="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.5}>
+      <div className="mx-auto mb-3 flex h-14 w-14 items-center justify-center rounded-2xl bg-gradient-to-br from-slate-100 to-slate-200/70 text-slate-400 ring-1 ring-slate-200/60">
+        <svg className="h-7 w-7" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.5}>
           <path strokeLinecap="round" strokeLinejoin="round" d="M20 13V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v7m16 0v5a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-5m16 0h-2.5a1.5 1.5 0 0 0-1.5 1.5v1a1.5 1.5 0 0 1-1.5 1.5h-5a1.5 1.5 0 0 1-1.5-1.5v-1A1.5 1.5 0 0 0 6.5 13H4" />
         </svg>
       </div>
-      <p className="text-sm text-slate-400">{label}</p>
+      <p className="text-sm font-medium text-slate-500">{label}</p>
     </div>
   )
 }

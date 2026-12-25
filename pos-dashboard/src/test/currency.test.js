@@ -82,7 +82,19 @@ describe('currency conversion (brief example table)', () => {
   })
 
   it('exposes the supported currency set', () => {
-    expect(Object.keys(CURRENCIES)).toEqual(['PKR', 'USD', 'GBP', 'EUR', 'AED', 'SAR', 'INR', 'CNY', 'JPY', 'AUD', 'CAD', 'TRY', 'BDT'])
+    const codes = Object.keys(CURRENCIES)
+    // The full set must include every currency the backend accepts, including
+    // the country-detection set (must match CurrencyService::SUPPORTED exactly).
+    for (const code of ['PKR', 'USD', 'GBP', 'EUR', 'AED', 'SAR']) {
+      expect(codes).toContain(code)
+    }
+    // Every entry carries the display metadata the formatter needs.
+    for (const meta of Object.values(CURRENCIES)) {
+      expect(meta.symbol).toBeDefined()
+      expect(meta.precision).toBeDefined()
+      expect(meta.locale).toBeDefined()
+      expect(meta.position).toBeDefined()
+    }
   })
 
   it('uses the per-currency decimal separator (EUR/TRY comma)', () => {

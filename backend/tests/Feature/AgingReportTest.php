@@ -26,7 +26,7 @@ class AgingReportTest extends TestCase
 
     private function customerWithEntries(float $balance, array $entries): Customer
     {
-        $c = Customer::create(['name' => 'Cust '.rand(100, 999), 'phone' => '+10000001'.rand(100, 999), 'balance' => $balance]);
+        $c = Customer::create(['name' => 'Cust '.rand(100, 999), 'phone' => '+1'.substr(md5(uniqid('', true)), 0, 16), 'balance' => $balance]);
         foreach ($entries as $e) {
             DB::table('customer_ledger_entries')->insert([
                 'customer_id' => $c->id, 'type' => $e['type'], 'amount' => $e['amount'],
@@ -78,7 +78,7 @@ class AgingReportTest extends TestCase
     public function test_payables_are_aged(): void
     {
         $admin = $this->admin();
-        $s = Supplier::create(['name' => 'Sup '.rand(100, 999), 'phone' => '+10000001'.rand(100, 999), 'payable' => 80]);
+        $s = Supplier::create(['name' => 'Sup '.rand(100, 999), 'phone' => '+1'.substr(md5(uniqid('', true)), 0, 16), 'payable' => 80]);
         DB::table('supplier_ledger_entries')->insert([
             'supplier_id' => $s->id, 'type' => 'purchase', 'amount' => 80,
             'balance_after' => 80, 'created_at' => now()->subDays(45), 'updated_at' => now()->subDays(45),

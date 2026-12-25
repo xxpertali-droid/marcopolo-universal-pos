@@ -18,14 +18,14 @@ class CustomerGroupTest extends TestCase
     private function user(string $role): User
     {
         return User::create([
-            'name' => ucfirst($role), 'email' => $role.'-'.rand(1000, 9999).'@cg.local', 'phone' => '+1000'.rand(100000, 999999),
+            'name' => ucfirst($role), 'email' => $role.'-'.substr(md5(uniqid('', true)), 0, 16).'@cg.local', 'phone' => '+1'.substr(md5(uniqid('', true)), 0, 16),
             'password' => Hash::make('password123'), 'role' => $role, 'status' => 'active',
         ]);
     }
 
     private function customer(array $extra = []): Customer
     {
-        return Customer::create(array_merge(['name' => 'Walk-in', 'phone' => '+1000'.rand(100000, 999999), 'balance' => 0], $extra));
+        return Customer::create(array_merge(['name' => 'Walk-in', 'phone' => '+1'.substr(md5(uniqid('', true)), 0, 16), 'balance' => 0], $extra));
     }
 
     public function test_admin_can_create_group(): void

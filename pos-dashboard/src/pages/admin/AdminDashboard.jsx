@@ -250,7 +250,7 @@ export default function AdminDashboard() {
 
 function MiniStat({ icon, label, value, tone }) {
   return (
-    <div className="flex items-center gap-3 rounded-2xl bg-white px-4 py-3 shadow-[0_1px_2px_rgba(16,14,46,0.05)] ring-1 ring-slate-200/60">
+    <div className="flex items-center gap-3 rounded-2xl bg-white px-4 py-3 shadow-card ring-1 ring-slate-200/70">
       <span className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-lg ${tone}`}>
         <Icon name={icon} className="h-4 w-4" />
       </span>

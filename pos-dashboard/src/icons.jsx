@@ -1,4 +1,4 @@
-// Lightweight inline SVG icon set (lucide-style stroke icons).
+﻿// Lightweight inline SVG icon set (lucide-style stroke icons).
 // Usage: <Icon name="dashboard" className="h-5 w-5" />
 
 const P = {
@@ -299,6 +299,14 @@ const P = {
       <path d="M5 2H4a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h1V2Z" />
       <path d="M13 8h4" />
       <path d="M13 12h4" />
+    </>
+  ),
+
+  type: (
+    <>
+      <path d="M4 7V4h16v3" />
+      <path d="M9 20h6" />
+      <path d="M12 4v16" />
     </>
   ),
 }

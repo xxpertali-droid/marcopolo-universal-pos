@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import api from '../../api/client.js'
-import { PageHeader, Card, GhostBtn } from '../../components/ui.jsx'
+import { PageHeader, Card, GhostBtn, ErrorBanner } from '../../components/ui.jsx'
 import { Icon } from '../../icons.jsx'
 import { useBusiness } from '../../context/BusinessContext.jsx'
 import {
@@ -14,7 +14,7 @@ import { useLocale } from '../../i18n/LocaleContext.jsx'
 // never deletes existing data. A full safety backup is taken first, and a
 // confirmation step explains which modules will become available/unavailable.
 export default function SetupWizardPage() {
-  const { businessType, businessTypes, activeModules, canManageConfig, reload } = useBusiness()
+  const { businessType, businessTypes, activeModules, superOwner, reload } = useBusiness()
   const { t } = useLocale()
   const [pending, setPending] = useState(null) // type value awaiting confirmation
   const [busy, setBusy] = useState(false)
@@ -22,7 +22,7 @@ export default function SetupWizardPage() {
   const [err, setErr] = useState('')
   const [safety, setSafety] = useState('')
 
-  if (!canManageConfig) {
+  if (!superOwner) {
     return (
       <div className="space-y-6">
         <PageHeader title={t('setup.title')} subtitle={t('setup.subtitle')} />
@@ -66,7 +66,7 @@ export default function SetupWizardPage() {
       <PageHeader title={t('setup.wizardTitle')} subtitle={t('setup.wizardSubtitle')} />
 
       {msg && <div className="bg-emerald-50 text-emerald-700 rounded-xl px-4 py-3 text-sm">{msg}</div>}
-      {err && <div className="bg-crimson-50 text-crimson-700 rounded-xl px-4 py-3 text-sm">{err}</div>}
+      {err && <ErrorBanner message={err} />}
       {safety && <div className="bg-amber-50 text-amber-800 rounded-xl px-4 py-3 text-sm">{safety}</div>}
 
       <Card className="p-5">

@@ -31,8 +31,8 @@ class HotelAuditTest extends TestCase
     private function user(string $role = 'admin'): User
     {
         return User::create([
-            'name' => ucfirst($role), 'email' => $role.'-hotel-audit-'.rand(100000, 999999).'@example.com',
-            'phone' => '+1000'.rand(100000, 999999),
+            'name' => ucfirst($role), 'email' => $role.'-hotel-audit-'.substr(md5(uniqid('', true)), 0, 16).'@example.com',
+            'phone' => '+1'.substr(md5(uniqid('', true)), 0, 16),
             'password' => Hash::make('password'), 'role' => $role, 'status' => 'active',
         ]);
     }
@@ -40,7 +40,7 @@ class HotelAuditTest extends TestCase
     private function room(array $attrs = []): HotelRoom
     {
         return HotelRoom::create(array_merge([
-            'number' => 'R'.rand(100, 999), 'floor' => '1', 'type' => 'double',
+            'number' => 'R'.substr(md5(uniqid('', true)), 0, 8), 'floor' => '1', 'type' => 'double',
             'rate_per_night' => 5000, 'status' => 'available', 'is_active' => true,
         ], $attrs));
     }

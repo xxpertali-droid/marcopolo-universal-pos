@@ -19,7 +19,7 @@ class StockTransferTest extends TestCase
     private function admin(): User
     {
         return User::create([
-            'name' => 'Admin', 'email' => 'admin-'.rand(1000, 9999).'@t.local', 'phone' => '+1000'.rand(100000, 999999),
+            'name' => 'Admin', 'email' => 'admin-'.substr(md5(uniqid('', true)), 0, 16).'@t.local', 'phone' => '+1'.substr(md5(uniqid('', true)), 0, 16),
             'password' => Hash::make('password123'), 'role' => 'admin', 'status' => 'active',
         ]);
     }
@@ -131,7 +131,7 @@ class StockTransferTest extends TestCase
     public function test_cashier_cannot_create_transfer(): void
     {
         $cashier = User::create([
-            'name' => 'Cashier', 'email' => 'cashier-'.rand(1000, 9999).'@t.local', 'phone' => '+1000'.rand(100000, 999999),
+            'name' => 'Cashier', 'email' => 'cashier-'.substr(md5(uniqid('', true)), 0, 16).'@t.local', 'phone' => '+1'.substr(md5(uniqid('', true)), 0, 16),
             'password' => Hash::make('password123'), 'role' => 'cashier', 'status' => 'active',
         ]);
         Sanctum::actingAs($cashier);

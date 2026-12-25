@@ -235,7 +235,7 @@ class PosOrderTest extends TestCase
     {
         Sanctum::actingAs($this->makeUser('cashier'));
         $product = $this->makeProduct(price: 1000, stock: 10);
-        $ref = 'uuid-'.rand(100000, 999999);
+        $ref = 'uuid-'.substr(md5(uniqid('', true)), 0, 16);
 
         $first = $this->postJson('/api/v1/orders', [
             'items' => [['product_id' => $product->id, 'quantity' => 2]],

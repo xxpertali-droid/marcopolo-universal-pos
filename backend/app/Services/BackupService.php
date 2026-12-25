@@ -6,6 +6,7 @@ use App\Models\Backup;
 use App\Models\Setting;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 use RuntimeException;
 use ZipArchive;
 
@@ -771,18 +772,71 @@ class BackupService
         return ['exit' => $exit === -1 ? (int) $status['exitcode'] : $exit, 'output' => $output, 'error' => $error];
     }
 
+    /**
+     * Recursively delete a directory, tolerating transient Windows file locks.
+     *
+     * On Windows a handle can outlive its logical close (antivirus scanning, OS
+     * cache flushes, a just-closed ZipArchive), so unlink()/rmdir() may fail with
+     * "Directory not empty" even though the operation succeeded. Laravel turns a
+     * raw warning into an ErrorException, which would abort an otherwise
+     * successful, verified backup. We therefore:
+     *   - suppress the warning, so a transient lock never becomes fatal;
+     *   - retry a few times, re-listing each pass so an entry that appears
+     *     mid-removal (e.g. a scanner's temp file) is caught on the next pass;
+     *   - never throw from cleanup — a leftover tmp-* folder is logged, and is
+     *     far less harmful than aborting a completed backup/restore.
+     */
     private function rmrf(string $dir): void
     {
         if (!is_dir($dir)) {
             return;
         }
-        $items = new \RecursiveIteratorIterator(
-            new \RecursiveDirectoryIterator($dir, \FilesystemIterator::SKIP_DOTS),
-            \RecursiveIteratorIterator::CHILD_FIRST
-        );
-        foreach ($items as $item) {
-            $item->isDir() ? rmdir($item->getPathname()) : unlink($item->getPathname());
+
+        for ($attempt = 0; $attempt < 3; $attempt++) {
+            $this->removeTree($dir);
+            if (!is_dir($dir)) {
+                return; // fully removed
+            }
+            // Still there: an entry is locked or was (re)created. Wait briefly
+            // for the handle to be released, then re-scan on the next pass.
+            usleep(150_000);
         }
-        rmdir($dir);
+
+        if (is_dir($dir)) {
+            Log::warning('Backup temp directory could not be fully removed', ['dir' => $dir]);
+        }
+    }
+
+    /**
+     * Best-effort deletion of $dir's contents (never touches anything outside
+     * it). Warnings are suppressed and nothing is thrown; the caller retries.
+     * Re-listing every call means entries that appear during removal are
+     * candidates on the next pass.
+     */
+    private function removeTree(string $dir): void
+    {
+        try {
+            $items = new \RecursiveIteratorIterator(
+                new \RecursiveDirectoryIterator($dir, \FilesystemIterator::SKIP_DOTS),
+                \RecursiveIteratorIterator::CHILD_FIRST
+            );
+            foreach ($items as $item) {
+                $path = $item->getPathname();
+                if ($item->isDir()) {
+                    @rmdir($path);
+                } else {
+                    @unlink($path);
+                }
+            }
+        } catch (\Throwable $e) {
+            // A directory vanishing mid-iteration (or a permissions hiccup) is a
+            // cleanup-only problem; never escalate it into the caller.
+            Log::warning('Backup temp directory removal pass aborted', [
+                'dir' => $dir,
+                'error' => $e->getMessage(),
+            ]);
+        }
+
+        @rmdir($dir);
     }
 }

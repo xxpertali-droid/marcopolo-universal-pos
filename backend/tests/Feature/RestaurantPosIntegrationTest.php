@@ -22,7 +22,7 @@ class RestaurantPosIntegrationTest extends TestCase
     private function admin(): User
     {
         return User::create([
-            'name' => 'Rest Admin', 'email' => 'rest-admin-'.rand(1000, 9999).'@local.test', 'phone' => '+1000'.rand(100000, 999999),
+            'name' => 'Rest Admin', 'email' => 'rest-admin-'.substr(md5(uniqid('', true)), 0, 16).'@local.test', 'phone' => '+1'.substr(md5(uniqid('', true)), 0, 16),
             'password' => Hash::make('password123'), 'role' => 'admin', 'status' => 'active',
         ]);
     }
@@ -30,7 +30,7 @@ class RestaurantPosIntegrationTest extends TestCase
     private function cashier(): User
     {
         return User::create([
-            'name' => 'Rest Cashier', 'email' => 'rest-cashier-'.rand(1000, 9999).'@local.test', 'phone' => '+1000'.rand(100000, 999999),
+            'name' => 'Rest Cashier', 'email' => 'rest-cashier-'.substr(md5(uniqid('', true)), 0, 16).'@local.test', 'phone' => '+1'.substr(md5(uniqid('', true)), 0, 16),
             'password' => Hash::make('password123'), 'role' => 'cashier', 'status' => 'active',
         ]);
     }

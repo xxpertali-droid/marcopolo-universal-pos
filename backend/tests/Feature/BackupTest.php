@@ -329,6 +329,48 @@ class BackupTest extends TestCase
         $this->assertDatabaseHas('backups', ['id' => $newest->id]);
     }
 
+    /**
+     * Regression: on Windows an open file handle blocks deletion, so the final
+     * rmdir() of a tmp-* work directory used to fail with "Directory not empty"
+     * and, once Laravel turned the warning into an ErrorException, aborted an
+     * otherwise successful backup (e.g. the safety backup before a business-type
+     * switch). Cleanup must tolerate a transient lock and never throw.
+     */
+    public function test_rmrf_tolerates_a_locked_file_and_never_throws(): void
+    {
+        $service = app(BackupService::class);
+        $this->ensureDir();
+
+        $tmp = $service->dir().'/tmp-'.uniqid();
+        mkdir($tmp, 0775, true);
+        $locked = $tmp.'/locked.bin';
+        file_put_contents($locked, 'x');
+
+        // Hold an open handle to the file. On Windows this prevents deletion of
+        // the file, which is what left the directory non-empty for the final
+        // rmdir() in the buggy implementation.
+        $handle = fopen($locked, 'rb');
+
+        $rmrf = new \ReflectionMethod($service, 'rmrf');
+        $rmrf->setAccessible(true);
+
+        try {
+            // Must NOT throw even though the file is locked.
+            $rmrf->invoke($service, $tmp);
+        } finally {
+            fclose($handle);
+        }
+
+        // Once the lock is released, the same retry+re-scan path reaps the dir
+        // it previously had to leave behind — no leftover temp state.
+        $rmrf->invoke($service, $tmp);
+        $this->assertDirectoryDoesNotExist($tmp);
+
+        // Leftover temp state must never block a real backup.
+        $backup = $service->create('manual', 'files', null, 'Test backup');
+        $this->assertSame('completed', $backup->status);
+    }
+
     public function test_verify_returns_manifest_and_checksum_status(): void
     {
         $backup = $this->seedCompletedBackup('files');

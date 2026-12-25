@@ -2,24 +2,27 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import api from '../../api/client.js'
 import { useAuth } from '../../context/AuthContext.jsx'
-import { useLocale } from '../../i18n/LocaleContext.jsx'
-import { formatTime } from '../../utils/date.js'
+import { useLocale, SUPPORTED_LOCALES, LOCALE_LABELS } from '../../i18n/LocaleContext.jsx'
 import ProductGrid from '../../components/ProductGrid.jsx'
 import CartPanel from '../../components/CartPanel.jsx'
 import ModifierModal from '../../components/ModifierModal.jsx'
 import VariantModal from '../../components/VariantModal.jsx'
 import CheckoutModal from '../../components/CheckoutModal.jsx'
+import NotificationBell from '../../components/notifications/NotificationBell.jsx'
+import FontSizeControl from '../../components/FontSizeControl.jsx'
 import ReceiptModal from '../../components/pos/ReceiptModal.jsx'
 import RestaurantPosBar from '../../components/RestaurantPosBar.jsx'
 import { isOnline, onOnline, onOffline } from '../../utils/offline.js'
 import {
   saveProducts, getProducts,
-  getHeldOrders, addHeldOrder, removeHeldOrder,
+  getHeldOrders, removeHeldOrder,
   queueOrder, getQueuedOrders, removeQueuedOrder,
   logSync,
 } from '../../utils/db.js'
 import { Icon } from '../../icons.jsx'
 import { applyCurrencyConfig, useCurrency, convertFromDisplay, effectiveDisplayConfig } from '../../utils/currency.js'
+import SelectMenu from '../../components/SelectMenu.jsx'
+
 import { useBusiness } from '../../context/BusinessContext.jsx'
 import { matchesBusinessType, businessTypeLabel, roleAtLeast } from '../../utils/business.js'
 import { isModuleActive } from '../../components/admin/nav.js'
@@ -32,7 +35,7 @@ const uuid = () =>
 export default function PosPage() {
   const { config: curCfg } = useCurrency()
   const { user, logout } = useAuth()
-  const { t } = useLocale()
+  const { t, locale, setLocale } = useLocale()
   const { businessType, activeModules, settings } = useBusiness()
   const [products, setProducts] = useState([])
   const [categories, setCategories] = useState(['All'])
@@ -95,7 +98,7 @@ export default function PosPage() {
         api.get('/customers', { params: { per_page: 100 } }),
         api.get('/settings'),
       ])
-      setProducts((p.data.data || []).filter((x) => matchesBusinessType(x, businessType)))
+      setProducts((p.data.data || []).filter((x) => matchesBusinessType(x, businessType) && x.is_active !== false))
       setCategories(['All', ...c.data.data.map((x) => x.name)])
       setCustomers(cust.data.data.items)
       setTaxRate(Number(s.data.data.tax_rate) || DEFAULT_TAX_RATE)
@@ -111,22 +114,22 @@ export default function PosPage() {
         applyCurrencyConfig(s.data.data.currency_config || s.data.data.currency)
       }
       setError('')
-      // Cache the catalog (business-scoped) so the POS still works offline.
-      await saveProducts((p.data.data || []).filter((x) => matchesBusinessType(x, businessType)))
+      // Cache the catalog (business-scoped, active only) so the POS still works offline.
+      await saveProducts((p.data.data || []).filter((x) => matchesBusinessType(x, businessType) && x.is_active !== false))
     } catch (e) {
       // Offline fallback: serve the cached product catalog.
       try {
         const cached = await getProducts()
         if (cached.length) {
-          setProducts(cached.filter((x) => matchesBusinessType(x, businessType)))
+          setProducts(cached.filter((x) => matchesBusinessType(x, businessType) && x.is_active !== false))
           setCategories(['All', ...Array.from(new Set(cached.map((x) => x.category?.name).filter(Boolean)))])
           setTaxRate(Number(localStorage.getItem('marcopolo_tax') || DEFAULT_TAX_RATE))
           setError('You are offline — showing cached catalog. Sales will sync when you reconnect.')
         } else {
-          setError(e.response?.data?.message || 'Failed to load data and no offline cache is available.')
+          setError(e.response?.data?.message || t("pos.failedLoadDataNoOfflineCacheAvailable"))
         }
       } catch {
-        setError(e.response?.data?.message || 'Failed to load data.')
+        setError(e.response?.data?.message || t("pos.failedLoadData"))
       }
     }
   }, [businessType])
@@ -230,7 +233,7 @@ export default function PosPage() {
   }, [toast])
 
   // Folio billing: refresh the list of checked-in guests whenever checkout
-  // opens, so the "Charge to Room" tender always shows the current in-house
+  // opens, so the t("pos.chargeRoom") tender always shows the current in-house
   // guests. Gated by the `folio_billing` module (universal across businesses).
   useEffect(() => {
     if (!checkoutOpen || !isModuleActive(activeModules, 'folio_billing')) return
@@ -320,8 +323,10 @@ export default function PosPage() {
     // with the backend (which enforces availableAt(branch)). Fall back to the
     // global quantity for cached/legacy payloads. A variant line validates
     // against the variant's own stock, which the backend decrements on sale.
+    // A non-inventory service is always sellable regardless of its stock value.
     const avail = variant ? variantStock(variant) : Number(p.available_stock ?? p.stock_quantity ?? 0)
-    if (avail <= (cart[id] || 0)) {
+    const unlimited = variant ? false : (p.tracks_stock === false || avail >= Number.MAX_SAFE_INTEGER)
+    if (!unlimited && avail <= (cart[id] || 0)) {
       setToast(`No more stock for ${p.name}`)
       return
     }
@@ -406,65 +411,16 @@ export default function PosPage() {
     setMobileCartOpen(true)
   }
 
-  const hold = async () => {
-    if (cartItems.length === 0) return
-    const payload = {
-      items: cartItems.map(linePayload),
-      discount: discountAmount,
-      customer_id: customerId || null,
-      customer_name: selectedCustomer?.name || null,
-    }
-    if (isOnline()) {
-      try {
-        await api.post('/held-orders', payload)
-        await refreshHeld()
-        setToast('Order held')
-      } catch (e) {
-        setToast(e.response?.data?.message || 'Could not hold the order')
-        return
-      }
-    } else {
-      await addHeldOrder({
-        ...payload,
-        sync: 'pending',
-        held_at: new Date().toISOString(),
-        items: cartItems.map((i) => ({
-          product_id: i.product.id,
-          name: i.product.name,
-          quantity: i.qty,
-          unit_price: i.variant?.price ?? i.product.selling_price,
-          line_total: (i.variant?.price ?? i.product.selling_price) * i.qty,
-          ...(i.variant ? { variant_id: i.variant.id, variant_name: i.variant.name } : {}),
-          ...(mods[i.product.id]?.length ? { modifiers: mods[i.product.id] } : {}),
-        })),
-        subtotal,
-        discount_amount: discountAmount,
-        tax,
-        total,
-      })
-      getHeldOrders().then(setLocalHeld).catch(() => {})
-      setToast('Order held offline — syncs when online')
-    }
-    setCart({})
-    setMods({})
-    setVariantSel({})
-    setCustomerId('')
-    setDiscount('')
-  }
-
-  const resume = async (held) => {
-    if (!held) return
-    if (held.kind === 'server') {
-      applyResume(held.source)
-      try { await api.delete(`/held-orders/${held.source.id}`) } catch { /* already gone */ }
-      await refreshHeld()
-    } else {
-      applyResume(held.source)
-      await removeHeldOrder(held.source.localId)
-      getHeldOrders().then(setLocalHeld).catch(() => {})
-    }
-    setToast('Order resumed')
-  }
+  // A backend 422 with an `items` validation error means at least one cart line
+  // references a product the backend no longer accepts — deactivated, deleted or
+  // belonging to another business (e.g. deactivated by an admin after this page
+  // loaded its catalog). The catalog here is a snapshot taken at page load, so
+  // the stale line must be dropped from the cart or the cashier is stuck in a
+  // retry loop against the same un-sellable item. Refresh the catalog so
+  // `products` re-filters `is_active`, which makes `cartItems` (built from
+  // `products`) drop the unavailable line on the next render.
+  const isUnavailableProductError = (e) =>
+    e?.response?.status === 422 && !!e.response?.data?.errors?.items
 
   const completeOrder = async (method, paidAmount, payments) => {
     // A split tender hands us normalized `payments[]` (method_code + amount +
@@ -496,7 +452,7 @@ export default function PosPage() {
       if (isOnline()) {
         const r = await api.post('/orders', payload)
         setLastOrder(r.data.data)
-        setToast(r.data.message || 'Order completed')
+        setToast(r.data.message || t("pos.orderCompleted"))
       } else {
         // Offline: queue the sale locally and show an immediate receipt.
         const clientRef = payload.client_ref
@@ -549,8 +505,10 @@ export default function PosPage() {
           if (!line) return p
           const next = { ...p }
           const avail = Number(p.available_stock ?? p.stock_quantity ?? 0)
-          next.available_stock = Math.max(0, avail - line.qty)
-          if (p.available_stock != null) next.stock_quantity = Math.max(0, (Number(p.stock_quantity) || 0) - line.qty)
+          // A service carries the unlimited sentinel — never decrement it, so the
+          // optimistic catalog keeps showing "always available".
+          next.available_stock = p.tracks_stock === false ? p.available_stock : Math.max(0, avail - line.qty)
+          if (p.available_stock != null) next.stock_quantity = p.tracks_stock === false ? p.stock_quantity : Math.max(0, (Number(p.stock_quantity) || 0) - line.qty)
           // A variant sale also decrements the variant's own stock so the local
           // catalog can't oversell that variant before the next sync.
           if (line.variant) {
@@ -588,12 +546,21 @@ export default function PosPage() {
       setMobileCartOpen(false)
       await load()
     } catch (e) {
-      setToast(e.response?.data?.message || 'Could not complete the order')
+      if (isUnavailableProductError(e)) {
+        // Refresh the catalog so the grid AND the cart agree with the DB. Any
+        // line that is now inactive is dropped from `cartItems` automatically
+        // (cartItems joins cart ids to `products`), so the cashier can check out
+        // the remaining valid lines instead of retrying the same stale item.
+        await load()
+        setToast(e.response?.data?.errors?.items?.[0] || t("pos.selectedProductNoLongerAvailableProductListWasRe"))
+      } else {
+        setToast(e.response?.data?.message || t("pos.couldNotCompleteOrder"))
+      }
       setCheckoutOpen(false)
     }
   }
 
-  // "Charge to Room": ring up the sale with the `room` tender (no till cash
+  // t("pos.chargeRoom"): ring up the sale with the `room` tender (no till cash
   // collected), then post the order total to the selected guest's folio.
   const chargeOrderToRoom = async (reservation) => {
     try {
@@ -621,7 +588,7 @@ export default function PosPage() {
       setMobileCartOpen(false)
       await load()
     } catch (e) {
-      setToast(e.response?.data?.message || 'Could not charge the order to the room')
+      setToast(e.response?.data?.message || t("pos.couldNotChargeOrderRoom"))
       setCheckoutOpen(false)
     }
   }
@@ -636,12 +603,6 @@ export default function PosPage() {
       (category === 'All' || p.category?.name === category) &&
       p.name.toLowerCase().includes(search.toLowerCase())
   )
-
-  const heldTime = (iso) => (iso ? formatTime(iso, { hour: 'numeric', minute: '2-digit' }) : '')
-  const heldList = [
-    ...serverHeld.map((h) => ({ id: `s-${h.id}`, kind: 'server', source: h, heldLabel: heldTime(h.held_at), count: h.items_count, total: h.total })),
-    ...localHeld.map((h) => ({ id: h.localId, kind: 'local', source: h, heldLabel: `offline ${heldTime(h.held_at)}`, count: (h.items || []).reduce((s, i) => s + Number(i.quantity || 0), 0), total: h.total })),
-  ]
 
   const cartProps = {
     items: cartItems,
@@ -665,21 +626,21 @@ export default function PosPage() {
     customers,
     customerId,
     onCustomerChange: setCustomerId,
-    onHold: hold,
-    heldOrders: heldList,
-    onResume: resume,
     onClear: () => setDiscount(''),
     touch: true,
   }
 
   return (
-    <div className="min-h-screen bg-[#f7f8fc] flex flex-col">
+    <div className="min-h-screen bg-[#f4f6fb] flex flex-col">
       {/* POS header */}
       <header className="sticky top-0 z-20 bg-navy text-white shadow-[0_4px_20px_-8px_rgba(38,33,99,0.5)]">
         <div className="flex items-center gap-3 px-4 py-3">
-          <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-gradient-to-br from-crimson to-crimson-600 text-xl shadow-[0_4px_12px_-2px_rgba(239,62,56,0.5)]">☕</span>
+          <span className="relative flex h-10 w-10 items-center justify-center rounded-xl bg-gradient-to-br from-crimson to-crimson-600 text-xl shadow-[0_4px_12px_-2px_rgba(239,62,56,0.5)]">
+            ☕
+            <span className="absolute -end-0.5 -top-0.5 h-2.5 w-2.5 rounded-full bg-emerald-400 ring-2 ring-navy" aria-hidden="true" />
+          </span>
           <div className="leading-tight hidden sm:block">
-            <h1 className="text-base font-extrabold tracking-tight">{settings?.business_name || 'MarcoPolo POS'}</h1>
+            <h1 className="text-base font-extrabold tracking-tight">{settings?.business_name || t("pos.marcopoloPos")}</h1>
             <p className="text-[11px] text-slate-300">Cashier POS · {user?.name}</p>
           </div>
 
@@ -696,7 +657,7 @@ export default function PosPage() {
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder={t('pos.searchProducts')}
-              className="w-full rounded-xl bg-white/10 ps-9 pe-3 py-2.5 text-sm text-white placeholder:text-slate-300 outline-none focus:bg-white/20"
+              className="w-full rounded-xl bg-white/10 ps-9 pe-3 py-2.5 text-sm text-white placeholder:text-slate-300 outline-none transition focus:bg-white/20 focus:ring-3 focus:ring-white/15"
             />
           </div>
 
@@ -707,8 +668,8 @@ export default function PosPage() {
               ref={barcodeRef}
               value={barcode}
               onChange={(e) => setBarcode(e.target.value)}
-              placeholder="Scan barcode / SKU…"
-              className="w-full rounded-xl bg-white/10 ps-9 pe-3 py-2.5 text-sm text-white placeholder:text-slate-300 outline-none focus:bg-white/20"
+              placeholder={t('pos.scanBarcode')}
+              className="w-full rounded-xl bg-white/10 ps-9 pe-3 py-2.5 text-sm text-white placeholder:text-slate-300 outline-none transition focus:bg-white/20 focus:ring-3 focus:ring-white/15"
             />
           </form>
 
@@ -721,16 +682,35 @@ export default function PosPage() {
           ) : pendingSync > 0 ? (
             <span className="mr-2 inline-flex items-center gap-1.5 rounded-full bg-emerald-500/20 px-3 py-1.5 text-xs font-semibold text-emerald-200 ring-1 ring-emerald-400/40">
               <span className={`h-1.5 w-1.5 rounded-full ${syncState === 'syncing' ? 'bg-emerald-300 animate-pulse' : 'bg-emerald-400'}`} />
-              {syncState === 'syncing' ? 'Syncing…' : `${pendingSync} pending sync`}
+              {syncState === 'syncing' ? t("pos.syncing") : t("pos.pendingSync", { count: pendingSync })}
               {syncState === 'error' && (
-                <button onClick={syncAll} className="ms-1 underline hover:text-white">Retry</button>
+                <button onClick={syncAll} className="ms-1 underline hover:text-white">{t("common.retry")}</button>
               )}
             </span>
           ) : null}
 
+          {/* Font-size control — scales the POS UI (rem-based). */}
+          <FontSizeControl dark />
+
+          {/* Language switcher — persisted, flips RTL for Urdu. Present on the
+              POS too so language switching works across every module. */}
+          <div className="hidden sm:block">
+            <SelectMenu
+              value={locale}
+              onChange={setLocale}
+              label={t('topbar.language')}
+              icon="language"
+              tone="dark"
+              options={SUPPORTED_LOCALES.map((l) => ({ value: l, label: LOCALE_LABELS[l] }))}
+            />
+          </div>
+
           <button onClick={toggleFullscreen} className="rounded-lg p-2 text-slate-300 hover:bg-white/10 hover:text-white" title="Fullscreen">
             <Icon name="fullscreen" className="h-5 w-5" />
           </button>
+
+          {/* Notifications — visible on the POS too so alerts reach every module. */}
+          <NotificationBell dark />
 
           {roleAtLeast(user?.role, 'admin') && (
             <Link to="/admin/dashboard" className="rounded-lg px-3 py-2 text-sm font-medium text-slate-300 hover:bg-white/10 hover:text-white">
@@ -750,7 +730,7 @@ export default function PosPage() {
 
       {error && (
         <div className="bg-crimson-50 text-crimson-700 rounded-xl mx-4 mt-4 px-4 py-3 text-sm">
-          {error} <button className="underline" onClick={load}>Retry</button>
+          {error} <button className="underline" onClick={load}>{t("common.retry")}</button>
         </div>
       )}
 
@@ -798,8 +778,8 @@ export default function PosPage() {
 
       {mobileCartOpen && (
         <div className="lg:hidden fixed inset-0 z-40">
-          <div className="absolute inset-0 bg-slate-900/40" onClick={() => setMobileCartOpen(false)} />
-          <div className="absolute end-0 top-0 h-full w-full max-w-sm bg-[#f7f8fc] p-3 overflow-y-auto">
+          <div className="absolute inset-0 bg-slate-950/50 backdrop-blur-sm" onClick={() => setMobileCartOpen(false)} />
+          <div className="absolute end-0 top-0 h-full w-full max-w-sm bg-[#f4f6fb] p-3 overflow-y-auto">
             <button onClick={() => setMobileCartOpen(false)} className="mb-2 ms-auto flex items-center gap-1 rounded-lg bg-white px-3 py-1.5 text-sm text-slate-600 ring-1 ring-slate-200">
               <Icon name="x" className="h-4 w-4" /> Close
             </button>

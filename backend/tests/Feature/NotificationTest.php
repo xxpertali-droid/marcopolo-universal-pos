@@ -25,8 +25,8 @@ class NotificationTest extends TestCase
     private function user(string $role, ?int $branchId = null): User
     {
         return User::create([
-            'name' => ucfirst($role), 'email' => $role.'-'.rand(1000, 9999).'@notify.local',
-            'phone' => '+1000'.rand(100000, 999999),
+            'name' => ucfirst($role), 'email' => $role.'-'.substr(md5(uniqid('', true)), 0, 16).'@notify.local',
+            'phone' => '+1'.substr(md5(uniqid('', true)), 0, 16),
             'password' => Hash::make('password123'), 'role' => $role, 'status' => 'active',
             'branch_id' => $branchId,
         ]);

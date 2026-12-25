@@ -1,7 +1,13 @@
 import { useState } from 'react'
 import { formatMoney, useCurrency } from '../utils/currency.js'
+import { useLocale } from '../i18n/LocaleContext.jsx'
+import { en } from '../i18n/en.js'
 
 const fmt = formatMoney
+
+// Fallback `t` for isolated renders (tests) without a LocaleProvider: resolve
+// from the English dictionary so component behavior matches production.
+const fallbackT = (k) => en[k] != null ? en[k] : k
 
 // Signed days until a product's expiry (negative once past), or null when the
 // product has no expiry date. Only business types that track expiry set it.
@@ -25,6 +31,7 @@ const expiryDaysLeft = (p) => {
  */
 function CardImage({ p }) {
   const [error, setError] = useState(false)
+  const { t } = useLocale() || { t: fallbackT }
   const showImg = p?.image_url && !error
 
   return (
@@ -43,7 +50,7 @@ function CardImage({ p }) {
             {p.emoji || '📦'}
           </span>
           <span className="text-[9px] font-semibold uppercase tracking-wider text-slate-400">
-            No image
+            {t("common.noImage")}
           </span>
         </div>
       )}
@@ -53,11 +60,14 @@ function CardImage({ p }) {
 
 export default function ProductGrid({ products, categories, cart, onAdd, category, setCategory, touch = false }) {
   useCurrency()
+  // Defensive: the app always mounts LocaleProvider, but an isolated render
+  // (tests) without one must not crash — fall back to the raw key.
+  const { t } = useLocale() || { t: fallbackT }
   return (
-    <section className="rounded-2xl bg-white p-5 shadow-[0_1px_2px_rgba(16,14,46,0.05),0_12px_32px_-18px_rgba(16,14,46,0.20)] ring-1 ring-slate-200/60">
-      <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
+    <section className="rounded-2xl bg-white p-5 shadow-card ring-1 ring-slate-200/70">
+      <div className="flex flex-wrap items-center justify-between gap-3 mb-5">
         <div className="flex items-baseline gap-2">
-          <h2 className="text-lg font-bold tracking-tight text-slate-900">Menu</h2>
+          <h2 className="text-lg font-bold tracking-tight text-slate-900">{t('productGrid.menu')}</h2>
           {products.length > 0 && (
             <span className="text-xs font-medium text-slate-400">{products.length} items</span>
           )}
@@ -67,7 +77,7 @@ export default function ProductGrid({ products, categories, cart, onAdd, categor
             <button
               key={c}
               onClick={() => setCategory(c)}
-              className={`${touch ? 'min-h-11 px-4 text-sm' : 'px-3.5 py-1.5 text-xs'} rounded-full font-semibold transition ${
+              className={`${touch ? 'min-h-11 px-4 text-sm' : 'px-3.5 py-1.5 text-xs'} rounded-full font-semibold transition-all duration-150 ${
                 category === c
                   ? 'bg-crimson text-white shadow-[0_4px_12px_-4px_rgba(239,62,56,0.5)]'
                   : 'bg-slate-100 text-slate-600 hover:bg-crimson-50 hover:text-crimson-700'
@@ -80,7 +90,7 @@ export default function ProductGrid({ products, categories, cart, onAdd, categor
       </div>
 
       {products.length === 0 ? (
-        <p className="text-center text-sm text-slate-400 py-12">No products match your search.</p>
+        <p className="text-center text-sm text-slate-400 py-12">{t('productGrid.noMatch')}</p>
       ) : (
         <div className={`grid gap-3 ${touch ? 'grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 2xl:grid-cols-5' : 'grid-cols-2 sm:grid-cols-3 xl:grid-cols-4'}`}>
           {products.map((p) => {
@@ -105,7 +115,7 @@ export default function ProductGrid({ products, categories, cart, onAdd, categor
                 key={p.id}
                 onClick={() => onAdd(p.id)}
                 disabled={out}
-                className={`group relative flex flex-col text-left rounded-2xl border border-slate-200 bg-white p-3 transition-all duration-200 hover:-translate-y-0.5 hover:border-navy/40 hover:shadow-[0_2px_4px_rgba(16,14,46,0.06),0_20px_44px_-20px_rgba(16,14,46,0.28)] disabled:opacity-60 disabled:cursor-not-allowed disabled:hover:translate-y-0 disabled:hover:shadow-none ${touch ? 'p-3.5' : 'p-3'}`}
+                className={`group relative flex flex-col text-left rounded-2xl border border-slate-200/80 bg-white p-3 transition-all duration-200 hover:-translate-y-0.5 hover:border-navy/30 hover:shadow-[0_2px_4px_rgba(16,14,46,0.05),0_20px_44px_-20px_rgba(16,14,46,0.28)] disabled:opacity-60 disabled:cursor-not-allowed disabled:hover:translate-y-0 disabled:hover:shadow-none ${touch ? 'p-3.5' : 'p-3'}`}
               >
                 <CardImage p={p} />
 
@@ -147,7 +157,12 @@ export default function ProductGrid({ products, categories, cart, onAdd, categor
 
                   <div className="mt-1 text-[10px] font-medium truncate">
                     {out ? (
-                      <span className="text-red-500">Out of stock</span>
+                      <span className="text-red-500">{t('common.outOfStock')}</span>
+                    ) : isService ? (
+                      // A non-inventory service (per-head package/menu/staff, ...)
+                      // has no countable on-hand stock: show a friendly label
+                      // instead of the raw unlimited sentinel.
+                      <span className="text-emerald-600">{t('productGrid.alwaysAvailable')}</span>
                     ) : low ? (
                       <span className="text-amber-600">Low stock · {avail}</span>
                     ) : (

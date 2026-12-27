@@ -6,6 +6,7 @@ use App\Models\Category;
 use App\Models\Product;
 use App\Models\Setting;
 use App\Models\User;
+use App\Services\CurrencyService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Hash;
@@ -67,6 +68,65 @@ class CurrencyTest extends TestCase
         Sanctum::actingAs($this->user('cashier'));
         $this->assertSame('USD', $this->getJson('/api/v1/settings')->json('data.currency'));
         $this->assertSame('$', $this->getJson('/api/v1/settings')->json('data.currency_config.symbol'));
+    }
+
+    /**
+     * REGRESSION: a saved `currency_symbol` override belongs to the currency it
+     * was set for. A real install that once saved its settings has a
+     * `currency_symbol` row (the settings form always sends one, defaulting to
+     * the active currency's symbol — e.g. 'Rs' for PKR). Before the fix that
+     * single global override was applied to EVERY currency, so switching the
+     * display currency to USD/GBP/EUR/AED/SAR still rendered the PKR symbol
+     * ("Rs") — the reported "currency does not propagate" symptom. The override
+     * must only apply while the currency it was written for is active.
+     */
+    public function test_symbol_override_applies_only_to_the_currency_it_was_set_for(): void
+    {
+        Sanctum::actingAs($this->user('admin'));
+
+        // Simulate a real install: saving settings writes a currency_symbol row
+        // for the then-active currency (PKR → 'Rs'), bound to PKR.
+        Setting::set('currency', 'PKR');
+        Setting::set('currency_symbol', 'Rs');
+        Setting::set('currency_symbol_for', 'PKR');
+
+        // PKR keeps its override.
+        $this->assertSame('Rs', CurrencyService::config()['symbol']);
+
+        // Every other supported currency uses its OWN intrinsic symbol — the
+        // PKR override must not leak across currencies.
+        $expected = ['USD' => '$', 'GBP' => '£', 'EUR' => '€', 'AED' => 'AED ', 'SAR' => 'SR '];
+        foreach ($expected as $code => $symbol) {
+            Setting::set('currency', $code);
+            $this->assertSame(
+                $symbol,
+                CurrencyService::config()['symbol'],
+                "Switching to {$code} must render {$code}'s own symbol, not the stale PKR override."
+            );
+        }
+    }
+
+    /**
+     * The same defect surfaced through the live API: an admin changing only the
+     * currency (as the Settings UI does) must get that currency's symbol back
+     * from GET /settings, even though a currency_symbol row exists from an
+     * earlier save.
+     */
+    public function test_api_currency_switch_returns_the_new_currency_symbol_despite_saved_override(): void
+    {
+        Sanctum::actingAs($this->user('admin'));
+        // A previously-saved PKR override (as any real install has).
+        Setting::set('currency_symbol', 'Rs');
+
+        foreach (['USD' => '$', 'GBP' => '£', 'EUR' => '€', 'AED' => 'AED ', 'SAR' => 'SR '] as $code => $symbol) {
+            $this->putJson('/api/v1/settings', ['currency' => $code])->assertStatus(200);
+            $this->assertSame($code, $this->getJson('/api/v1/settings')->json('data.currency'));
+            $this->assertSame(
+                $symbol,
+                $this->getJson('/api/v1/settings')->json('data.currency_config.symbol'),
+                "GET /settings must return {$code}'s symbol after switching to {$code}."
+            );
+        }
     }
 
     public function test_invalid_currency_code_is_rejected(): void
@@ -1116,5 +1176,41 @@ class CurrencyTest extends TestCase
         $payload = $this->getJson('/api/v1/settings')->json('data');
         $this->assertIsArray($payload['exchange_rates_status']);
         $this->assertArrayHasKey('last_attempt_status', $payload['exchange_rates_status']);
+    }
+
+    // ---------------------------------------------------------------
+    // Spec §4 / §10: cross-currency (foreign -> foreign) conversion
+    // ---------------------------------------------------------------
+
+    /**
+     * Spec: PKR→USD, USD→GBP, GBP→AED and EUR→SAR convert exactly through
+     * the saved base-anchored rates (rate[C] = units of base per 1 unit of C).
+     * The base currency (PKR) is the 1:1 anchor; a foreign->foreign pair is
+     * derived via amount * rate[from] / rate[to].
+     */
+    public function test_cross_currency_conversion_chains(): void
+    {
+        $base = CurrencyService::DEFAULT_BASE; // PKR
+        // The brief's example table: units of PKR per 1 unit of target.
+        $rates = ['USD' => 280, 'GBP' => 370, 'EUR' => 325, 'AED' => 76, 'SAR' => 74];
+        CurrencyService::setRates($rates, 'manual');
+
+        // PKR -> USD: 2800 PKR / 280 = 10 USD.
+        $this->assertSame(10.0, CurrencyService::convert(2800.0, 'PKR', 'USD'));
+        // USD -> GBP: 100 USD * 280 / 370 = 75.675675... -> 75.68.
+        $this->assertSame(75.68, CurrencyService::convert(100.0, 'USD', 'GBP'));
+        // GBP -> AED: 50 GBP * 370 / 76 = 243.421... -> 243.42.
+        $this->assertSame(243.42, CurrencyService::convert(50.0, 'GBP', 'AED'));
+        // EUR -> SAR: 200 EUR * 325 / 74 = 878.378... -> 878.38.
+        $this->assertSame(878.38, CurrencyService::convert(200.0, 'EUR', 'SAR'));
+        // Identity when from === to (rounded to the currency's precision).
+        $this->assertSame(100.0, CurrencyService::convert(100.0, 'USD', 'USD'));
+        // A missing rate for a leg returns null (never a wrong conversion).
+        CurrencyService::setRates(['USD' => 280], 'manual');
+        $this->assertNull(CurrencyService::convert(100.0, 'USD', 'GBP'));
+        $this->assertNull(CurrencyService::convert(100.0, 'GBP', 'USD'));
+        // Unsupported codes are rejected.
+        $this->assertNull(CurrencyService::convert(100.0, 'USD', 'XYZ'));
+        $this->assertNull(CurrencyService::convert(100.0, 'XYZ', 'USD'));
     }
 }

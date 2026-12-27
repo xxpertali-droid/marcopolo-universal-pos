@@ -170,6 +170,40 @@ export function convertFromDisplay(value, cfg = config) {
   return Number((n * rate).toFixed(basePrec))
 }
 
+/**
+ * Convert an amount from ONE currency to ANOTHER using the saved exchange
+ * rates, not just base→display. This is the cross-rate path the spec's test
+ * table requires (USD→GBP, GBP→AED, EUR→SAR, ...).
+ *
+ * Math (base-currency-anchored rates, "units of base per 1 unit of target"):
+ *   from→base:   value * rate[from]
+ *   base→to:     value / rate[to]
+ * i.e. amount * (rate[from] / rate[to]).
+ *
+ * Guards:
+ *  - A missing rate for either leg returns null (never a wrong conversion).
+ *  - from === to is the identity (rounded to the currency's precision).
+ *  - A missing rate for `from` (or `to`) when it is the base currency is 1.0.
+ *
+ * Returns the converted number rounded to `to`'s precision, or null when a
+ * required rate is missing. Never mutates the input.
+ */
+export function convertCrossCurrency(value, from, to, cfg = config) {
+  const n = Number(value || 0)
+  if (!Number.isFinite(n)) return null
+  const f = String(from || '').toUpperCase()
+  const t = String(to || '').toUpperCase()
+  if (!CURRENCIES[f] || !CURRENCIES[t]) return null
+  if (f === t) return Number(n.toFixed(CURRENCIES[t].precision ?? 2))
+
+  const base = String(cfg.baseCurrency || DEFAULTS.baseCurrency).toUpperCase()
+  const rateFrom = f === base ? 1 : ((cfg.rates && cfg.rates[f]) || null)
+  const rateTo = t === base ? 1 : ((cfg.rates && cfg.rates[t]) || null)
+  if (rateFrom == null || rateTo == null) return null
+  const p = Number(CURRENCIES[t]?.precision ?? cfg.precision ?? 2)
+  return Number(((n * rateFrom) / rateTo).toFixed(p))
+}
+
 function subscribe(fn) {
   listeners.add(fn)
   return () => listeners.delete(fn)

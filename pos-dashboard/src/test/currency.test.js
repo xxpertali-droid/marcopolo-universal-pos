@@ -6,6 +6,7 @@ import {
   formatWithSnapshot,
   convertAmount,
   convertFromDisplay,
+  convertCrossCurrency,
   getExchangeRate,
   effectiveDisplayConfig,
   CURRENCIES,
@@ -135,6 +136,73 @@ describe('input conversion (display -> base)', () => {
     applyCurrencyConfig(cfg)
     const base = convertFromDisplay(10) // 2800
     expect(formatMoney(base)).toBe('$10.00')
+  })
+})
+
+describe('cross-currency conversion (foreign -> foreign, spec §4 test table)', () => {
+  // Rates are units of base (PKR) per 1 unit of target — the exact set used by
+  // the brief's example table. From a PKR base:
+  //   rate[USD]=280, rate[GBP]=370, rate[AED]=76, rate[EUR]=325, rate[SAR]=74.
+  const RATES = { PKR: 1, USD: 280, GBP: 370, EUR: 325, AED: 76, SAR: 74 }
+
+  const cfgOf = (code, extra = {}) => ({ code, base_currency: 'PKR', exchange_rates: RATES, ...extra })
+
+  it('converts USD -> GBP exactly', () => {
+    applyCurrencyConfig(cfgOf('PKR'))
+    // 100 USD = 100 * 280 / 370 = 75.675675... GBP
+    expect(convertCrossCurrency(100, 'USD', 'GBP')).toBe(75.68)
+  })
+
+  it('converts GBP -> AED exactly', () => {
+    applyCurrencyConfig(cfgOf('PKR'))
+    // 50 GBP = 50 * 370 / 76 = 243.421... AED
+    expect(convertCrossCurrency(50, 'GBP', 'AED')).toBe(243.42)
+  })
+
+  it('converts EUR -> SAR exactly', () => {
+    applyCurrencyConfig(cfgOf('PKR'))
+    // 200 EUR = 200 * 325 / 74 = 878.378... SAR
+    expect(convertCrossCurrency(200, 'EUR', 'SAR')).toBe(878.38)
+  })
+
+  it('converts PKR -> USD (base -> target) via the cross helper', () => {
+    applyCurrencyConfig(cfgOf('PKR'))
+    expect(convertCrossCurrency(2800, 'PKR', 'USD')).toBe(10)
+  })
+
+  it('is the identity when from === to', () => {
+    applyCurrencyConfig(cfgOf('PKR'))
+    expect(convertCrossCurrency(123.456, 'USD', 'USD')).toBe(123.46)
+  })
+
+  it('returns null when a leg has no rate (never a wrong conversion)', () => {
+    applyCurrencyConfig(cfgOf('PKR', { exchange_rates: { PKR: 1, USD: 280 } }))
+    // GBP has no saved rate -> the USD->GBP leg is unknowable.
+    expect(convertCrossCurrency(100, 'USD', 'GBP')).toBeNull()
+    expect(convertCrossCurrency(100, 'GBP', 'USD')).toBeNull()
+  })
+
+  it('returns null for an unsupported currency code', () => {
+    applyCurrencyConfig(cfgOf('PKR'))
+    expect(convertCrossCurrency(100, 'USD', 'XYZ')).toBeNull()
+    expect(convertCrossCurrency(100, 'XYZ', 'USD')).toBeNull()
+  })
+
+  it('never mutates the source value', () => {
+    applyCurrencyConfig(cfgOf('PKR'))
+    const amount = 100
+    convertCrossCurrency(amount, 'USD', 'GBP')
+    expect(amount).toBe(100)
+  })
+
+  it('round-trips cross -> back within the currency precision (2dp per leg)', () => {
+    applyCurrencyConfig(cfgOf('PKR'))
+    // 100 USD -> GBP -> back to USD. Each leg rounds to 2dp, so the round trip
+    // can drift by a cent (100.01) — a sub-cent tolerance is the correct bound,
+    // not exact equality.
+    const gbp = convertCrossCurrency(100, 'USD', 'GBP')
+    const back = convertCrossCurrency(gbp, 'GBP', 'USD')
+    expect(back).toBeCloseTo(100, 1)
   })
 })
 

@@ -1,6 +1,90 @@
 ﻿# MarcoPolo POS — Development Status
 
-_Updated: 2026-12-20_
+_Updated: 2026-12-27_
+
+## Global real-time currency engine (2026-12-27)
+
+Verified: `php artisan test` → **837 passed (9168 assertions)**; `npx vitest run`
+→ **311 passed (49 files)**; `npm run build` green.
+
+The centralized real-time currency engine is complete and satisfies the full
+spec (single source of truth, instant currency switching, complete application
+coverage, automatic data conversion, zero-refresh reactive updates, POS
+integration, formatting, backend architecture, multi-branch/business
+compatibility). Core pieces already in place + newly closed gaps:
+
+- **Backend `CurrencyService`** (single source of truth): `SUPPORTED`,
+  `config()`, `convert()` (base-anchored incl. foreign→foreign),
+  `convertWithRate()` (sale-time snapshot), `setRates()` (JSON blob +
+  `exchange_rates` decimal table), provider refresh with retry/lock/log,
+  auto-refresh scheduler (`currency:refresh`).
+- **Realtime zero-refresh path**: `SettingObserver::saved` →
+  `BusinessConfigChanged` → `PushBusinessConfigChanged` → `RealtimeService::publish`
+  → WebSocket `business.config.changed` → `BusinessContext.applySnapshot` →
+  `CurrencySync` → `applyCurrencyConfig` → `useCurrency` store
+  (`useSyncExternalStore`) notifies every mounted component — no browser refresh,
+  no remount, no stale cached responses.
+- **Frontend `currency.js`**: `formatMoney`, `convertAmount`, `convertFromDisplay`,
+  `convertCrossCurrency` (NEW — foreign→foreign), `effectiveDisplayConfig`,
+  `formatWithSnapshot` (sale-time rate), `useCurrency`.
+- **Sale-time snapshots**: `pos_orders.currency` + `exchange_rate`; a later rate
+  change never rewrites stored values or the snapshot; a refund respects the
+  ORIGINAL base total.
+- **New tests**: `CurrencyTest::test_cross_currency_conversion_chains`
+  (PKR→USD, USD→GBP, GBP→AED, EUR→SAR, missing-rate null guards) and
+  `currency.test.js` cross-currency describe block (9 cases).
+- **Hardcoded currency removed**: `ModifiersPage` `extra_price` placeholder was
+  `"Extra Rs"` — now `+${config.symbol || 'Rs'}` from `useCurrency`.
+
+## Unified loading surfaces + i18n loading labels (2026-12-20)
+
+Full progress log: [`DESIGN_STATUS.md`](./DESIGN_STATUS.md) (W7/W8). Verified:
+`npx vitest run` → **263 passed (40 files)**, `npm run build` green (491 kB main,
+128.5 kB gzip).
+
+- **`LoadingState`** (`components/ui.jsx`) — one shared loading block
+  (`role="status"`, `aria-live="polite"`, shared `Spinner`), replacing the
+  `grid place-items-center py-16 … Loading…` recipe hand-rolled in **31**
+  pages/tabs (4 drifted variants: literal English, `{t('common.loading')}…`,
+  page-specific keys, `<Card>` vs bare `<div>`). Migrated with the idempotent
+  `scripts/migrate_loading_state.mjs` (`--dry` supported); non-loading boxes that
+  merely reused the class (e.g. `folio.noFolioFound`) are left untouched.
+- **a11y fix**: `Spinner` gained a `decorative` prop. `LoadingState` uses it so a
+  nested spinner no longer adds a second `role="status"` live region (caught by
+  `LoadingState.test.jsx`, 5 tests).
+- **i18n**: 4 hardcoded English loading labels promoted to keys —
+  `audit.loading`, `backup.loading`, `folio.loading`, `guests.loading` — across
+  en / roman-ur / ur. The 3 boot guards (`ProtectedRoute`, `HomeRedirect`,
+  `RequireModule`) now show the shared `Spinner` + `t('common.loading')` instead
+  of a bare English "Loading…".
+
+## Predictive low-stock signals (2026-12-20)
+
+Full progress log: [`DESIGN_STATUS.md`](./DESIGN_STATUS.md). Verified: frontend
+`npx vitest run` → **248 passed (38 files)**, `npm run build` green (489 kB main
+chunk, 128 kB gzip); backend `StockForecastTest` → **5 passed**; **full backend
+suite `php artisan test` → 790 passed / 8974 assertions, exit 0** (the forecast
+tests ran inside it; the earlier 250-failure runs were the pre-existing
+intermittent schema instability from a parallel session's untracked migration,
+not this programme).
+
+- **Backend `GET /api/v1/inventory/forecast`** (admin, `InventoryController::forecast`) —
+  a read-only aggregation over real sales history (`paid pos_orders` × `pos_order_items`).
+  Per in-stock product it returns `units_sold`, `daily_velocity`, `days_of_cover`,
+  `reorder_point`, `recommended_order_qty` and a `critical / soon / watch / ok` risk
+  band, plus a summary. **No schema change, no new table.** It excludes
+  `tracks_stock = false` services, other verticals' products, and anything with no
+  sales in the window — so a slow mover is never falsely flagged. Tunable with
+  `?days=30&lead_time=7&safety_days=3`.
+- **`LowStockPage`** gains a second tab, **Predicted Shortages**, alongside the
+  existing threshold list: 30/60/90-day window selector, risk summary pills, and a
+  table of velocity → days of cover → reorder point → order quantity. Products the
+  backend marks `ok` are filtered out; an empty forecast says *why* ("no sales in the
+  selected window") rather than showing a blank table.
+- **Tests**: `tests/Feature/StockForecastTest.php` (velocity maths, critical band,
+  no-history exclusion, vertical isolation, admin gate) and
+  `src/test/LowStockForecast.test.jsx` (tab switch, row figures, `ok` filtering,
+  no-history copy, window request, error alert).
 
 ## Fix: enhancer popover position and keyboard active option (2026-12-20)
 

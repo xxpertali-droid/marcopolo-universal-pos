@@ -1,6 +1,23 @@
 # MarcoPolo POS — Development Status
 
-Last updated: 2026-12-05
+Last updated: 2026-12-27
+
+## LATEST WORK (2026-12-27) — Global real-time currency engine
+
+- **`CurrencyService`** is the single source of truth: `SUPPORTED` (PKR/USD/GBP/EUR/AED/SAR),
+  `config()`, `convert()` (base-anchored incl. foreign→foreign), `convertWithRate()`
+  (sale-time snapshot), `setRates()` (JSON blob + `exchange_rates` decimal table),
+  provider refresh with retry/lock/log, auto-refresh scheduler (`currency:refresh`).
+- **Realtime zero-refresh propagation**: `SettingObserver::saved` →
+  `BusinessConfigChanged` → `PushBusinessConfigChanged` → `RealtimeService::publish`
+  → WebSocket `business.config.changed` → frontend `BusinessContext` →
+  `CurrencySync` → `applyCurrencyConfig` → `useCurrency` store notifies every
+  mounted component. No browser refresh, no remount.
+- **Sale-time snapshots**: `pos_orders.currency` + `exchange_rate`; a later rate
+  change never rewrites stored values or the snapshot.
+- **New test**: `CurrencyTest::test_cross_currency_conversion_chains`
+  (PKR→USD, USD→GBP, GBP→AED, EUR→SAR, missing-rate null guards).
+- **Full suite**: `php artisan test` → **837 passed / 9168 assertions**.
 
 ## LATEST WORK (2026-12-05) — realistic demo catalog for all 9 business types
 

@@ -84,9 +84,9 @@ describe('business type metadata', () => {
   })
 
   it('surfaces only the relevant product attributes per vertical (isolated product form)', () => {
-    // Grocery: weight + perishable/expiry, never medical or wholesale fields.
+    // Grocery: weight + perishable/expiry + minimum order quantity, never medical or wholesale-only fields.
     expect(productAttributesForBusinessType('grocery')).toEqual(
-      expect.arrayContaining(['is_weighable', 'weight_value', 'perishable', 'expiry_date'])
+      expect.arrayContaining(['is_weighable', 'weight_value', 'perishable', 'expiry_date', 'min_order_qty'])
     )
     expect(productAttributesForBusinessType('grocery')).not.toContain('generic_name')
     expect(productAttributesForBusinessType('grocery')).not.toContain('dosage_strength')
@@ -120,6 +120,16 @@ describe('business type metadata', () => {
 
     // Unknown type resolves to an empty list (fail closed).
     expect(productAttributesForBusinessType('nonsense')).toEqual([])
+
+    // General is universal: it surfaces wholesale pricing, min order qty,
+    // weighing, perishable/expiry tracking and loyalty points (never the
+    // pharmacy-only fields).
+    const general = productAttributesForBusinessType('general')
+    expect(general).toEqual(
+      expect.arrayContaining(['wholesale_price', 'min_order_qty', 'is_weighable', 'weight_value', 'perishable', 'expiry_date', 'loyalty_points', 'discount_percent'])
+    )
+    expect(general).not.toContain('generic_name')
+    expect(general).not.toContain('dosage_strength')
   })
 
   it('labels every business configuration flag', () => {

@@ -48,7 +48,13 @@ class StockTransferTest extends TestCase
             'product_id' => $product->id, 'to_branch_id' => $to->id, 'quantity' => 20,
         ])->assertStatus(201)->assertJsonPath('data.quantity', 20);
 
-        $this->assertSame(30, (int) $product->fresh()->stock_quantity);
+        // A warehouse→branch transfer only REALLOCATES units that already exist:
+        // the global total (stock_quantity) is conserved, the branch allocation
+        // grows by the transferred qty, and the derived warehouse pool shrinks by
+        // exactly the same qty. (Calling adjustStock(-qty) here as well would
+        // destroy qty units — the global total would drop to 30 instead of 50.)
+        $this->assertSame(50, (int) $product->fresh()->stock_quantity);
+        $this->assertSame(30, (int) $product->fresh()->warehouseAt());
         $this->assertDatabaseHas('branch_stock', ['branch_id' => $to->id, 'product_id' => $product->id, 'quantity' => 20]);
         $this->assertDatabaseHas('stock_transfers', ['product_id' => $product->id, 'to_branch_id' => $to->id, 'from_branch_id' => null, 'quantity' => 20]);
     }
@@ -160,5 +166,35 @@ class StockTransferTest extends TestCase
             ->assertStatus(200)
             ->assertJsonPath('data.meta.total', 1)
             ->assertJsonPath('data.items.0.quantity', 7);
+    }
+
+    /**
+     * M2: transfer history is business-scoped. A transfer of another business's
+     * product must never surface in this business's transfer list.
+     */
+    public function test_index_is_scoped_to_active_business(): void
+    {
+        \App\Models\Setting::set('business_type', 'restaurant');
+        Sanctum::actingAs($this->admin());
+        $product = $this->product(50);
+        $b = $this->branch();
+        $this->postJson('/api/v1/stock-transfers', ['product_id' => $product->id, 'to_branch_id' => $b->id, 'quantity' => 7]);
+
+        // A grocery transfer (leftover from another period).
+        $groCat = Category::create(['name' => 'Gro', 'slug' => 'gro']);
+        $groProduct = Product::create([
+            'category_id' => $groCat->id, 'name' => 'GroItem', 'sku' => 'GROT-'.substr(md5(uniqid('', true)), 0, 12),
+            'selling_price' => 10, 'purchase_price' => 3, 'stock_quantity' => 50,
+            'low_stock_threshold' => 1, 'is_active' => true, 'business_type' => 'grocery',
+        ]);
+        \App\Models\StockTransfer::create([
+            'product_id' => $groProduct->id, 'from_branch_id' => null, 'to_branch_id' => $b->id,
+            'quantity' => 3, 'user_id' => $this->admin()->id,
+        ]);
+
+        $r = $this->getJson('/api/v1/stock-transfers');
+        $r->assertStatus(200);
+        $this->assertSame(1, $r->json('data.meta.total'));
+        $this->assertSame((int) $product->id, (int) $r->json('data.items.0.product.id'));
     }
 }

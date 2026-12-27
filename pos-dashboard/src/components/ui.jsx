@@ -58,9 +58,22 @@ export function Badge({ children, tone = 'slate', className = '' }) {
   )
 }
 
-export function Spinner({ className = 'h-5 w-5', label }) {
+export function Spinner({ className = 'h-5 w-5', label, decorative = false }) {
   const { t } = useLocale()
   const ariaLabel = label || t('common.loading')
+  // `decorative` (used by LoadingState) strips the inner status role so a
+  // parent live region is the ONLY one announced — otherwise nested spinners
+  // create two `role="status"` live regions and double-announce.
+  if (decorative) {
+    return (
+      <span className="inline-flex items-center justify-center" aria-hidden="true">
+        <svg className={`animate-spin ${className}`} viewBox="0 0 24 24" fill="none">
+          <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
+          <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 0 1 8-8v4a4 4 0 0 0-4 4H4z" />
+        </svg>
+      </span>
+    )
+  }
   return (
     <span role="status" aria-label={ariaLabel} className="inline-flex items-center justify-center">
       <svg className={`animate-spin ${className}`} viewBox="0 0 24 24" fill="none" aria-hidden="true">
@@ -74,6 +87,63 @@ export function Spinner({ className = 'h-5 w-5', label }) {
 
 export function Skeleton({ className = '' }) {
   return <div className={`animate-pulse rounded-xl bg-slate-200/70 ${className}`} aria-hidden="true" />
+}
+
+// Single, shared error surface for every page. Replaces the ~4 ad-hoc error-box
+// recipes that had drifted apart (bg-red-50 vs bg-crimson-50, rounded-lg vs
+// rounded-xl, three spacing variants). `role="alert"` announces the message to
+// assistive tech the moment it appears; the crimson palette is the brand's
+// semantic "needs attention" colour, so the design system stays intact.
+//
+// Usage:  {error && <ErrorBanner message={error} onRetry={load} />}
+export function ErrorBanner({ message, onRetry, retryLabel, className = '' }) {
+  const { t } = useLocale()
+  if (!message) return null
+  return (
+    <div
+      role="alert"
+      className={`flex items-start gap-3 rounded-xl border border-crimson-200/70 bg-crimson-50 px-4 py-3 text-sm text-crimson-700 ${className}`}
+    >
+      <svg className="mt-0.5 h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} aria-hidden="true">
+        <circle cx="12" cy="12" r="10" />
+        <path strokeLinecap="round" d="M12 8v4M12 16h.01" />
+      </svg>
+      <p className="min-w-0 flex-1">{message}</p>
+      {onRetry && (
+        <button
+          type="button"
+          onClick={onRetry}
+          className="shrink-0 rounded-lg px-2 py-0.5 text-xs font-semibold text-crimson-700 underline-offset-2 hover:bg-crimson-100 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-crimson/40"
+        >
+          {retryLabel || t('common.retry')}
+        </button>
+      )}
+    </div>
+  )
+}
+
+// Single, shared loading surface for every page. Replaces the ~31 ad-hoc
+// `grid place-items-center py-16 ... Loading…` boxes that had drifted apart
+// (literal "Loading…" vs `{t('common.loading')}…` vs page-specific i18n keys,
+// `<Card>` vs bare `<div>`). This is the bare inner box; wrap it in a `<Card>`
+// when the page previously used the Card itself as the loading surface, or use
+// it bare when it sat inside an existing Card. `role="status"` +
+// `aria-live="polite"` announce it to assistive tech.
+//
+// Usage (Card was the box):   {loading && <Card><LoadingState /></Card>}
+// Usage (inside a Card):      {loading && <LoadingState />}
+export function LoadingState({ label, className = '' }) {
+  const { t } = useLocale()
+  // `common.loading` already ends with an ellipsis in all three locales
+  const text = label || t('common.loading')
+  return (
+    <div role="status" aria-live="polite" className={`grid place-items-center py-16 text-sm text-slate-400 ${className}`}>
+      <span className="flex items-center gap-2.5">
+        <Spinner className="h-4 w-4" decorative />
+        {text}
+      </span>
+    </div>
+  )
 }
 
 export function Modal({ open, onClose, title, children, footer, size = 'md' }) {
@@ -140,7 +210,11 @@ export function TableShell({ children, minWidth }) {
   )
 }
 
-export function EmptyState({ label = 'Nothing here yet.' }) {
+export function EmptyState({ label }) {
+  const { t } = useLocale()
+  // Default to the localized "Nothing here yet." rather than an English literal,
+  // so an empty table is translated everywhere it appears.
+  const text = label ?? t('common.noData')
   return (
     <div className="px-5 py-14 text-center">
       <div className="mx-auto mb-3 flex h-14 w-14 items-center justify-center rounded-2xl bg-gradient-to-br from-slate-100 to-slate-200/70 text-slate-400 ring-1 ring-slate-200/60">
@@ -148,7 +222,7 @@ export function EmptyState({ label = 'Nothing here yet.' }) {
           <path strokeLinecap="round" strokeLinejoin="round" d="M20 13V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v7m16 0v5a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-5m16 0h-2.5a1.5 1.5 0 0 0-1.5 1.5v1a1.5 1.5 0 0 1-1.5 1.5h-5a1.5 1.5 0 0 1-1.5-1.5v-1A1.5 1.5 0 0 0 6.5 13H4" />
         </svg>
       </div>
-      <p className="text-sm font-medium text-slate-500">{label}</p>
+      <p className="text-sm font-medium text-slate-500">{text}</p>
     </div>
   )
 }

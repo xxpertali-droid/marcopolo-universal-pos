@@ -2,7 +2,13 @@ import { useCallback, useEffect, useState } from 'react'
 import api from '../../api/client.js'
 import { useLocale } from '../../i18n/LocaleContext.jsx'
 import { useBusiness } from '../../context/BusinessContext.jsx'
+import { ErrorBanner } from '../ui.jsx'
 import { matchesBusinessType } from '../../utils/business.js'
+import { useSelectableTable } from '../../hooks/useSelectableTable.js'
+import { SelectionCheckbox } from '../../components/SelectionCheckbox.jsx'
+import { BulkSelectionToolbar } from '../../components/BulkSelectionToolbar.jsx'
+import { BulkConfirmModal } from '../../components/BulkConfirmModal.jsx'
+import { bulk } from '../../utils/bulkApi.js'
 
 const inp = 'rounded-lg border border-slate-200 px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-emerald-500 focus:border-transparent'
 
@@ -16,6 +22,10 @@ export default function CategoriesTab() {
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const [confirmDelete, setConfirmDelete] = useState(null)
+  const [confirmBulk, setConfirmBulk] = useState(false)
+  const [bulkBusy, setBulkBusy] = useState(false)
+
+  const sel = useSelectableTable({ rows: categories, getId: (c) => c.id })
 
   const load = useCallback(async () => {
     try {
@@ -61,9 +71,26 @@ export default function CategoriesTab() {
     }
   }
 
+  const runBulk = async () => {
+    setBulkBusy(true); setError('')
+    try {
+      await bulk('categories', sel.selectedIds, 'delete')
+      sel.clear(); setConfirmBulk(false); await load()
+    } catch (e) {
+      setError(e.response?.data?.message || t('bulk.error')); setConfirmBulk(false)
+    } finally { setBulkBusy(false) }
+  }
+
   return (
     <div className="space-y-4">
-      {error && <div className="bg-red-50 text-red-700 rounded-xl px-4 py-3 text-sm">{error}</div>}
+      {error && <ErrorBanner message={error} />}
+
+      <BulkSelectionToolbar
+        {...sel.toolbarProps}
+        actions={[
+          { key: 'delete', label: t('bulk.delete'), icon: 'trash', tone: 'danger', onClick: () => setConfirmBulk(true) },
+        ]}
+      />
 
       <form onSubmit={submit} className="bg-white rounded-2xl p-5 shadow-sm ring-1 ring-slate-200/60 flex flex-wrap items-end gap-3">
         <div className="flex-1 min-w-[160px]">
@@ -87,6 +114,7 @@ export default function CategoriesTab() {
           <table className="w-full text-left text-sm">
             <thead>
               <tr className="text-xs uppercase tracking-wide text-slate-400 border-b border-slate-100">
+                <th className="px-5 py-3 font-medium w-10"><SelectionCheckbox {...sel.headerProps} label={t('bulk.selectAll')} /></th>
                 <th className="px-5 py-3 font-medium">{t('common.name')}</th>
                 <th className="px-5 py-3 font-medium">{t('products.description')}</th>
                 <th className="px-5 py-3 font-medium">{t('categories.productsCount')}</th>
@@ -95,7 +123,8 @@ export default function CategoriesTab() {
             </thead>
             <tbody className="divide-y divide-slate-100">
               {categories.map((c) => (
-                <tr key={c.id} className="hover:bg-slate-50">
+                <tr key={c.id} className={`hover:bg-slate-50 ${sel.isSelected(c.id) ? 'bg-navy-50/60' : ''}`}>
+                  <td className="px-5 py-3"><SelectionCheckbox checked={sel.isSelected(c.id)} onChange={() => sel.toggle(c.id)} /></td>
                   <td className="px-5 py-3 font-medium text-slate-900">{c.name}</td>
                   <td className="px-5 py-3 text-slate-500">{c.description || '—'}</td>
                   <td className="px-5 py-3 text-slate-500">{c.products_count}</td>
@@ -113,12 +142,21 @@ export default function CategoriesTab() {
                 </tr>
               ))}
               {categories.length === 0 && (
-                <tr><td colSpan="4" className="px-5 py-8 text-center text-sm text-slate-400">{t('categories.empty')}</td></tr>
+                <tr><td colSpan="5" className="px-5 py-8 text-center text-sm text-slate-400">{t('categories.empty')}</td></tr>
               )}
             </tbody>
           </table>
         </div>
       </div>
+
+      <BulkConfirmModal
+        open={confirmBulk}
+        count={sel.selectedCount}
+        message={t('bulk.confirmDelete').replace('{count}', sel.selectedCount)}
+        busy={bulkBusy}
+        onCancel={() => setConfirmBulk(false)}
+        onConfirm={runBulk}
+      />
     </div>
   )
 }

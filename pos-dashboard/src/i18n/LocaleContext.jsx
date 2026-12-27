@@ -12,7 +12,12 @@ const LOCALE_KEY = 'marcopolo:locale'
 const LocaleContext = createContext(null)
 
 const applyDir = (locale) => {
-  document.documentElement.setAttribute('dir', locale === 'ur' ? 'rtl' : 'ltr')
+  const root = document.documentElement
+  root.setAttribute('dir', locale === 'ur' ? 'rtl' : 'ltr')
+  // Keep the document language in step with the UI language too. Without this
+  // the page stays `lang="en"` in Urdu/Roman-Urdu mode, so screen readers pick
+  // the English voice and spell-check treats Urdu text as misspelled English.
+  root.setAttribute('lang', locale === 'ur' ? 'ur' : locale === 'roman-ur' ? 'ur-Latn' : 'en')
 }
 
 const readStored = () => {

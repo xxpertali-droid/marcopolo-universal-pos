@@ -44,9 +44,15 @@ class MedicalDashboardController extends Controller
         $controlled = (clone $products)->where('is_controlled', true)->count();
 
         // Batch-level expiry (the FEFO source of truth) folded into the KPIs.
+        // ProductBatch has no business_type column, so it is scoped through its
+        // product (M3, security-reviewer 2026-12-15): a batch of another
+        // business's product can never leak into this dashboard's expiry KPIs.
+        $batchScope = fn ($q) => $q->whereHas('product', fn ($p) => $p->where(fn ($w) => $w->where('business_type', $type)->orWhereNull('business_type')));
         $expiredBatchUnits = ProductBatch::where('quantity', '>', 0)
+            ->where($batchScope)
             ->whereNotNull('expiry_date')->where('expiry_date', '<', $today)->sum('quantity');
         $nearExpiryBatchUnits = ProductBatch::where('quantity', '>', 0)
+            ->where($batchScope)
             ->whereNotNull('expiry_date')
             ->whereBetween('expiry_date', [$today, $today->copy()->addDays($alertDays)])->sum('quantity');
 
@@ -57,6 +63,19 @@ class MedicalDashboardController extends Controller
         $rx = Prescription::query();
         if (Schema::hasColumn('prescriptions', 'business_type')) {
             $rx->where(fn ($q) => $q->where('business_type', $type)->orWhereNull('business_type'));
+        } else {
+            // Pre-migration fallback (only on a DB that predates the additive
+            // business_type column): a prescription belongs to a business when
+            // ANY of its line items' products belongs to it. `items` is a JSON
+            // array of {product_id, ...} — extract the ids and filter by them.
+            $ids = Prescription::query()->get(['id', 'items'])->filter(
+                fn ($p) => collect($p->items ?? [])->contains(
+                    fn ($it) => \App\Models\Product::whereKey($it['product_id'] ?? 0)
+                        ->where(fn ($q) => $q->where('business_type', $type)->orWhereNull('business_type'))
+                        ->exists()
+                )
+            )->pluck('id');
+            $rx->whereIn('id', $ids);
         }
         $todayPrescriptions = (clone $rx)->where('created_at', '>=', $today)->count();
         $pendingPrescriptions = (clone $rx)->whereIn('status', ['awaiting', 'partial'])->count();

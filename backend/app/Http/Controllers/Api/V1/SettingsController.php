@@ -20,7 +20,10 @@ class SettingsController extends Controller
         'base_currency', 'country', 'tax_rate', 'invoice_prefix', 'receipt_width', 'print_receipt',
         'receipt_footer', 'locale', 'business_type',
         // Per-install currency display overrides (symbol / precision / separators / position).
-        'currency_symbol', 'currency_precision', 'currency_thousands_sep',
+        // `currency_symbol_for` records WHICH currency the symbol override belongs
+        // to, so switching currency never carries the old symbol across (see
+        // CurrencyService::config()). It is written automatically, not by the UI.
+        'currency_symbol', 'currency_symbol_for', 'currency_precision', 'currency_thousands_sep',
         'currency_decimal_sep', 'currency_position',
         // Automatic exchange-rate provider refresh (enable + minimum interval).
         'exchange_rates_auto_update', 'exchange_rates_interval_hours',
@@ -221,6 +224,31 @@ class SettingsController extends Controller
             if (in_array($settingKey, self::WRITABLE_KEYS, true)) {
                 Setting::set($settingKey, $settingValue);
             }
+        }
+
+        // Bind a saved currency symbol override to the currency it belongs to.
+        // The Settings UI always sends currency_symbol, defaulting to the
+        // THEN-active currency's symbol. On a currency switch it can therefore
+        // send the OLD symbol (e.g. 'Rs') alongside the NEW currency (e.g. USD).
+        // Binding the override to the currency whose default it matches keeps
+        // each currency's own symbol instead of leaking 'Rs' everywhere — see
+        // CurrencyService::config(). A genuinely custom symbol (matching no
+        // currency's default) binds to the active currency.
+        if (array_key_exists('currency_symbol', $data) && $data['currency_symbol'] !== null
+            && $data['currency_symbol'] !== '') {
+            $sentSymbol = (string) $data['currency_symbol'];
+            $activeCode = strtoupper((string) Setting::value('currency', CurrencyService::DEFAULT_BASE));
+            // Prefer the currency whose intrinsic symbol equals the sent one
+            // (so a stale PKR 'Rs' re-binds to PKR, not to the new USD); fall
+            // back to the active currency for a custom symbol.
+            $owner = $activeCode;
+            foreach (CurrencyService::SUPPORTED as $code => $meta) {
+                if ($meta['symbol'] === $sentSymbol) {
+                    $owner = $code;
+                    break;
+                }
+            }
+            Setting::set('currency_symbol_for', $owner);
         }
 
         // Exchange rates are validated + persisted atomically (source: manual).

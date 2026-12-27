@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Api\V1;
 
+use App\Http\Controllers\Concerns\HandlesBulkActions;
 use App\Http\Controllers\Controller;
 use App\Models\Product;
 use App\Models\Purchase;
@@ -10,11 +11,14 @@ use App\Models\Setting;
 use App\Models\Supplier;
 use App\Services\AccountService;
 use Illuminate\Http\Request;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
 class PurchaseController extends Controller
 {
+    use HandlesBulkActions;
+
     /**
      * List purchases (supplier + item count), newest first, paginated.
      */
@@ -24,6 +28,7 @@ class PurchaseController extends Controller
 
         $paginator = Purchase::with('supplier:id,name')
             ->withCount('items')
+            ->whereHas('items.product', fn ($q) => $q->where(Setting::activeBusinessScope()))
             ->when($request->filled('supplier_id'), fn ($q) => $q->where('supplier_id', $request->integer('supplier_id')))
             ->when($request->filled('from'), fn ($q) => $q->whereDate('purchase_date', '>=', $request->string('from')))
             ->when($request->filled('to'), fn ($q) => $q->whereDate('purchase_date', '<=', $request->string('to')))
@@ -48,8 +53,10 @@ class PurchaseController extends Controller
         ]);
     }
 
-    public function show(Purchase $purchase)
+    public function show(Request $request, Purchase $purchase)
     {
+        $this->assertPurchaseInActiveBusiness($purchase);
+
         return response()->json([
             'success' => true,
             'message' => 'Purchase retrieved',
@@ -199,6 +206,8 @@ class PurchaseController extends Controller
      */
     public function receive(Request $request, Purchase $purchase)
     {
+        $this->assertPurchaseInActiveBusiness($purchase);
+
         if ($purchase->status === 'returned') {
             return response()->json(['success' => false, 'message' => 'This purchase was returned and can no longer be received.'], 422);
         }
@@ -290,10 +299,30 @@ class PurchaseController extends Controller
     }
 
     /**
+     * A purchase belongs to the active business when at least one of its line
+     * items references a product of the active type (or a legacy untagged
+     * product). Guards the route-bound show / receive / return actions so a
+     * client scoped to one vertical can never receive, return or read another
+     * vertical's purchase by guessing an ID.
+     */
+    private function assertPurchaseInActiveBusiness(Purchase $purchase): void
+    {
+        $inScope = $purchase->items()->whereHas('product', function ($q) {
+            $q->where(Setting::activeBusinessScope());
+        })->exists();
+
+        if (! $inScope) {
+            abort(403, 'This purchase belongs to another business type.');
+        }
+    }
+
+    /**
      * Return a purchase: reverse stock and reduce the supplier payable.
      */
     public function return(Request $request, Purchase $purchase)
     {
+        $this->assertPurchaseInActiveBusiness($purchase);
+
         if ($purchase->status === 'returned') {
             return response()->json(['success' => false, 'message' => 'This purchase was already returned.'], 422);
         }
@@ -356,5 +385,35 @@ class PurchaseController extends Controller
             'message' => 'Purchase returned — stock and payable reversed',
             'data' => $purchase->fresh('items', 'supplier:id,name'),
         ]);
+    }
+
+    /**
+     * Bulk purchase actions (admin only). Scoped to the active business type by
+     * HandlesBulkActions (via the item products).
+     *
+     * Supported actions (whitelisted):
+     *   - delete     remove purchase history rows (history only — does NOT
+     *                reverse stock; use return for that)
+     */
+    public function bulk(Request $request)
+    {
+        return $this->bulkAction($request, Purchase::query(), [
+            'delete' => function (Collection $rows) {
+                $deleted = 0;
+                $skipped = [];
+                foreach ($rows as $row) {
+                    // Only fully-cancelled / draft purchases can be safely removed
+                    // without leaving orphaned stock expectations.
+                    if (in_array($row->status, ['received', 'partial', 'returned'], true)) {
+                        $skipped[] = $row->id;
+                        continue;
+                    }
+                    $row->delete();
+                    $deleted++;
+                }
+
+                return ['processed' => $deleted, 'skipped' => $skipped];
+            },
+        ], 'purchases');
     }
 }

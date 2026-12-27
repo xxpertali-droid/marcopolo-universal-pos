@@ -3,16 +3,21 @@
 namespace App\Http\Controllers\Api\V1;
 
 use App\Http\Controllers\Controller;
+use App\Http\Controllers\Concerns\GuardsBusinessType;
+use App\Http\Controllers\Concerns\HandlesBulkActions;
 use App\Http\Requests\Api\V1\StoreProductRequest;
 use App\Models\Category;
 use App\Models\Product;
 use App\Models\Setting;
 use App\Services\AuditService;
 use Illuminate\Http\Request;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Str;
 
 class ProductController extends Controller
 {
+    use GuardsBusinessType;
+    use HandlesBulkActions;
     /**
      * CSV column order used by export and expected (in order) by import.
      * Business-specific attribute columns are appended so existing catalog
@@ -339,6 +344,255 @@ class ProductController extends Controller
     }
 
     /**
+     * Bulk actions for products (admin only). Scoped to the active business
+     * type by HandlesBulkActions so selected products from another vertical can
+     * never be processed together with this business's products.
+     *
+     * Supported actions (whitelisted):
+     *   - delete       soft-delete (Product uses SoftDeletes)
+     *   - restore      restore soft-deleted products
+     *   - activate     is_active = true
+     *   - deactivate   is_active = false
+     *   - edit         bulk-edit editable fields with replace/increase/decrease/
+     *                  percent_increase/percent_decrease strategies
+     *   - move         assign a common category / brand / supplier / warehouse /
+     *                  branch / unit to every selected product
+     *   - copy         duplicate selected products (new SKU, no stock, no history)
+     *   - set-status   set a common status (e.g. is_clearance, tracks_stock)
+     */
+    public function bulk(Request $request)
+    {
+        return $this->bulkAction($request, Product::query(), [
+            'delete' => function (Collection $rows) {
+                foreach ($rows as $row) {
+                    if ($row->image) {
+                        \Storage::disk('public')->delete($row->image);
+                    }
+                    $row->delete();
+                    app(AuditService::class)->log('product.deleted', auth()->id(), ['name' => $row->name, 'sku' => $row->sku], 'Product deleted (bulk)', Product::class, $row->id);
+                }
+
+                return ['processed' => $rows->count()];
+            },
+            'restore' => function (Collection $rows) {
+                $restored = 0;
+                foreach ($rows as $row) {
+                    $row->restore();
+                    $restored++;
+                }
+
+                return ['processed' => $restored];
+            },
+            'activate' => fn (Collection $rows) => $rows->each->update(['is_active' => true])->count(),
+            'deactivate' => fn (Collection $rows) => $rows->each->update(['is_active' => false])->count(),
+            'edit' => fn (Collection $rows) => $this->bulkEditProducts($request, $rows),
+            'move' => fn (Collection $rows) => $this->bulkMoveProducts($request, $rows),
+            'copy' => fn (Collection $rows) => $this->bulkCopyProducts($request, $rows),
+            'set-status' => fn (Collection $rows) => $this->bulkSetProductStatus($request, $rows),
+        ], 'products');
+    }
+
+    /**
+     * Bulk-edit product fields. Only the fields present in `fields` are written;
+     * everything else on a product is preserved. Numeric fields accept the
+     * replace / increase / decrease / percent_increase / percent_decrease
+     * strategies. Returns per-record success/failure details.
+     */
+    private function bulkEditProducts(Request $request, Collection $rows): array
+    {
+        $data = $request->validate([
+            'fields' => 'required|array',
+            'fields.category_id' => 'nullable|integer',
+            'fields.brand_id' => 'nullable|integer',
+            'fields.unit_id' => 'nullable|integer',
+            'fields.branch_id' => 'nullable|integer',
+            'fields.purchase_price' => 'nullable|numeric|min:0',
+            'fields.selling_price' => 'nullable|numeric|min:0',
+            'fields.wholesale_price' => 'nullable|numeric|min:0',
+            'fields.min_order_qty' => 'nullable|integer|min:0',
+            'fields.low_stock_threshold' => 'nullable|integer|min:0',
+            'fields.discount_percent' => 'nullable|numeric|min:0|max:100',
+            'fields.loyalty_points' => 'nullable|integer|min:0',
+            'fields.is_active' => 'nullable|boolean',
+            'fields.tracks_stock' => 'nullable|boolean',
+            'fields.is_clearance' => 'nullable|boolean',
+            'strategy' => 'sometimes|in:replace,increase,decrease,percent_increase,percent_decrease',
+            'preview' => 'sometimes|boolean',
+        ]);
+
+        $strategy = $data['strategy'] ?? 'replace';
+        $preview = ! empty($data['preview']);
+        $fields = $data['fields'];
+
+        // Numeric fields that support the arithmetic strategies. Non-numeric
+        // fields always use replace.
+        $numericFields = ['purchase_price', 'selling_price', 'wholesale_price', 'min_order_qty', 'low_stock_threshold', 'discount_percent', 'loyalty_points'];
+
+        // Validate any referenced category/brand/unit belongs to the active business.
+        foreach (['category_id', 'brand_id', 'unit_id', 'branch_id'] as $fk) {
+            if (! empty($fields[$fk])) {
+                $target = $this->resolveBulkTarget(
+                    match ($fk) {
+                        'category_id' => \App\Models\Category::class,
+                        'brand_id' => \App\Models\Brand::class,
+                        'unit_id' => \App\Models\Unit::class,
+                        'branch_id' => \App\Models\Branch::class,
+                    },
+                    (int) $fields[$fk]
+                );
+                if ($target === null) {
+                    return ['processed' => 0, 'failed' => $rows->count(), 'errors' => ["The selected {$fk} does not belong to the active business."]];
+                }
+            }
+        }
+
+        $updated = 0;
+        $failed = [];
+        $previewRows = [];
+
+        foreach ($rows as $row) {
+            $changes = [];
+            foreach ($fields as $key => $value) {
+                if ($value === null || $value === '') {
+                    continue;
+                }
+                if (in_array($key, $numericFields, true)) {
+                    $changes[$key] = $this->applyNumericStrategy($row->{$key}, $strategy, $value);
+                } else {
+                    $changes[$key] = filter_var($value, FILTER_VALIDATE_BOOLEAN, FILTER_NULL_ON_FAILURE) ?? $value;
+                }
+            }
+
+            if ($preview) {
+                $previewRows[] = [
+                    'id' => $row->id,
+                    'name' => $row->name,
+                    'changes' => $changes,
+                ];
+                continue;
+            }
+
+            if (! empty($changes)) {
+                $row->update($changes);
+                $updated++;
+            }
+        }
+
+        if ($preview) {
+            return ['preview' => true, 'processed' => $rows->count(), 'rows' => $previewRows];
+        }
+
+        app(AuditService::class)->log('product.bulk_edit', auth()->id(), [
+            'fields' => array_keys($fields), 'strategy' => $strategy, 'count' => $updated,
+        ], 'Bulk product edit applied');
+
+        return ['processed' => $updated, 'failed' => count($failed)];
+    }
+
+    /**
+     * Bulk-move products to a common category / brand / unit / branch. The
+     * target must belong to the active business (validated above); a null target
+     * clears the field.
+     */
+    private function bulkMoveProducts(Request $request, Collection $rows): array
+    {
+        $data = $request->validate([
+            'target' => 'required|string|in:category_id,brand_id,unit_id,branch_id',
+            'value' => 'nullable|integer',
+        ]);
+
+        $field = $data['target'];
+        $value = $data['value'] ?? null;
+
+        if ($value !== null) {
+            $target = $this->resolveBulkTarget(
+                match ($field) {
+                    'category_id' => \App\Models\Category::class,
+                    'brand_id' => \App\Models\Brand::class,
+                    'unit_id' => \App\Models\Unit::class,
+                    'branch_id' => \App\Models\Branch::class,
+                },
+                (int) $value
+            );
+            if ($target === null) {
+                return ['processed' => 0, 'failed' => $rows->count(), 'errors' => ['The selected target does not belong to the active business.']];
+            }
+        }
+
+        $updated = 0;
+        foreach ($rows as $row) {
+            $row->update([$field => $value]);
+            $updated++;
+        }
+
+        app(AuditService::class)->log('product.bulk_move', auth()->id(), ['field' => $field, 'value' => $value, 'count' => $updated], 'Bulk product move applied');
+
+        return ['processed' => $updated];
+    }
+
+    /**
+     * Bulk-copy / duplicate selected products. A copy gets a new unique SKU,
+     * no stock (tracks_stock stays but stock_quantity is 0 so a duplicate never
+     * silently doubles on-hand), no image file, and NEVER copies order/purchase/
+     * stock history. Category/brand/unit references are preserved (they are
+     * business-shared attributes).
+     */
+    private function bulkCopyProducts(Request $request, Collection $rows): array
+    {
+        $created = [];
+        $skipped = [];
+
+        foreach ($rows as $row) {
+            try {
+                $new = $row->replicate();
+                $new->name = $row->name.' (Copy)';
+                $new->sku = $this->uniqueSku();
+                // A duplicate never carries forward a barcode (would collide on
+                // a unique index) or stock; the operator adds fresh stock.
+                $new->barcode = null;
+                $new->stock_quantity = 0;
+                $new->is_active = false;
+                $new->save();
+
+                // Copy product-units (multi-unit grocery packaging), not stock.
+                if ($row->relationLoaded('productUnits')) {
+                    foreach ($row->productUnits as $pu) {
+                        $new->productUnits()->create($pu->only(['unit_id', 'conversion_factor', 'price', 'is_default']));
+                    }
+                }
+
+                $created[] = $new->id;
+                app(AuditService::class)->log('product.copied', auth()->id(), ['from' => $row->id, 'to' => $new->id], 'Product duplicated (bulk)', Product::class, $new->id);
+            } catch (\Throwable $e) {
+                $skipped[] = $row->id;
+            }
+        }
+
+        return ['processed' => count($created), 'created' => $created, 'skipped' => $skipped];
+    }
+
+    /**
+     * Bulk-set product status flags (is_clearance / tracks_stock / is_active).
+     */
+    private function bulkSetProductStatus(Request $request, Collection $rows): array
+    {
+        $data = $request->validate([
+            'status' => 'required|string|in:is_clearance,tracks_stock,is_active',
+            'value' => 'required|boolean',
+        ]);
+
+        $updated = 0;
+        foreach ($rows as $row) {
+            $row->update([$data['status'] => $data['value']]);
+            $updated++;
+        }
+
+        app(AuditService::class)->log('product.bulk_status', auth()->id(), ['status' => $data['status'], 'value' => $data['value'], 'count' => $updated], 'Bulk product status update');
+
+        return ['processed' => $updated];
+    }
+
+    /**
      * Guard: reject access to a product that does not belong to the active
      * business type. Prevents cross-business access by manipulating a product ID.
      * A NULL business_type (legacy) is treated as belonging (safe migration).
@@ -473,6 +727,15 @@ class ProductController extends Controller
      */
     public function import(Request $request)
     {
+        // M4 (security-reviewer, 2026-12-15): validate the uploaded file BEFORE
+        // reading it — an unvalidated CSV upload was a DoS / arbitrary-content
+        // vector (no mime/size bound). Rows array (JSON import) is unaffected.
+        if ($request->hasFile('file')) {
+            $request->validate([
+                'file' => 'required|file|mimes:csv,txt|max:5120',
+            ]);
+        }
+
         $rows = $request->input('rows');
         if (! is_array($rows) && $request->hasFile('file')) {
             $rows = $this->parseCsv((string) $request->file('file')->get());

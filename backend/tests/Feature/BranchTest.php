@@ -90,6 +90,43 @@ class BranchTest extends TestCase
         $this->assertEqualsWithDelta(21.75, (float) $r->json('data.branches.0.revenue'), 0.01);
     }
 
+    /**
+     * M2: the branch report is business-scoped. An order belonging to ANOTHER
+     * business type must never be aggregated into this business's branch report.
+     */
+    public function test_branch_report_is_scoped_to_active_business(): void
+    {
+        \App\Models\Setting::set('business_type', 'restaurant');
+        $branch = Branch::create(['name' => 'Gulshan', 'code' => 'GSH2']);
+        Sanctum::actingAs($this->user('cashier', $branch->id));
+        $product = $this->product(price: 10.00);
+        $this->postJson('/api/v1/orders', ['items' => [['product_id' => $product->id, 'quantity' => 2]], 'payment_method' => 'cash']);
+
+        // A grocery order on the SAME branch (created via the model to bypass the
+        // active-business check — simulating a leftover from another period).
+        $groceryCat = Category::create(['name' => 'Gro', 'slug' => 'gro-'.substr(md5(uniqid('', true)), 0, 12)]);
+        $groProduct = Product::create([
+            'category_id' => $groceryCat->id, 'name' => 'GroItem', 'sku' => 'GRO-'.substr(md5(uniqid('', true)), 0, 12),
+            'selling_price' => 50, 'purchase_price' => 20, 'stock_quantity' => 10,
+            'low_stock_threshold' => 1, 'is_active' => true, 'business_type' => 'grocery',
+        ]);
+        $groceryOrder = \App\Models\PosOrder::create([
+            'order_number' => 'ORD-GRO-'.substr(md5(uniqid('', true)), 0, 12),
+            'user_id' => $this->user('cashier', $branch->id)->id,
+            'branch_id' => $branch->id, 'business_type' => 'grocery',
+            'subtotal' => 50, 'tax' => 0, 'discount_amount' => 0, 'total' => 50,
+            'paid_amount' => 50, 'credit_amount' => 0, 'payment_method' => 'cash', 'status' => 'paid',
+        ]);
+
+        Sanctum::actingAs($this->user('admin'));
+        $r = $this->getJson('/api/v1/reports/branches');
+        $r->assertStatus(200);
+        // Only the restaurant order is counted — the grocery order is excluded.
+        $this->assertSame(1, $r->json('data.total_orders'));
+        $this->assertEqualsWithDelta(21.75, (float) $r->json('data.branches.0.revenue'), 0.01);
+        $this->assertSame('restaurant', \App\Models\Setting::activeBusinessType());
+    }
+
     public function test_cashier_cannot_manage_branches(): void
     {
         Sanctum::actingAs($this->user('cashier'));

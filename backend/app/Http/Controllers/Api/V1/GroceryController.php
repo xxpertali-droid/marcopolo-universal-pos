@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Api\V1;
 
+use App\Http\Controllers\Concerns\GuardsBusinessType;
 use App\Http\Controllers\Controller;
 use App\Models\Customer;
 use App\Models\CustomerLedgerEntry;
@@ -25,6 +26,7 @@ use Illuminate\Validation\ValidationException;
  */
 class GroceryController extends Controller
 {
+    use GuardsBusinessType;
     /**
      * Bulk price update — by category or explicit selection, using a percentage
      * or a fixed amount. `preview: true` returns the affected products and new
@@ -103,6 +105,8 @@ class GroceryController extends Controller
      */
     public function khataStatement(Request $request, Customer $customer)
     {
+        $this->assertCustomerInActiveBusiness($customer);
+
         $data = $request->validate([
             'month' => 'nullable|date_format:Y-m',
         ]);
@@ -154,6 +158,7 @@ class GroceryController extends Controller
     public function khataOutstanding()
     {
         $lastIds = CustomerLedgerEntry::selectRaw('customer_id, MAX(id) as last_id')
+            ->whereHas('customer', fn ($q) => $q->where(Setting::activeBusinessScope()))
             ->groupBy('customer_id')
             ->pluck('last_id');
 
@@ -161,7 +166,8 @@ class GroceryController extends Controller
             ->get()
             ->keyBy('customer_id');
 
-        $rows = Customer::whereHas('ledgerEntries')
+        $rows = Customer::inActiveBusiness()
+            ->whereHas('ledgerEntries')
             ->get()
             ->filter(fn (Customer $c) => isset($latest[$c->id]) && (float) $latest[$c->id]->balance_after > 0)
             ->map(fn (Customer $c) => [

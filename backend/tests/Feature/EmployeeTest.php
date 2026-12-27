@@ -89,4 +89,25 @@ class EmployeeTest extends TestCase
         Sanctum::actingAs($this->user('cashier'));
         $this->getJson('/api/v1/employees')->assertStatus(403);
     }
+
+    public function test_roster_only_shows_active_business_type_staff(): void
+    {
+        // Staff from other verticals must not leak into this roster.
+        $this->user('cashier', ['business_type' => 'hotel']);
+        $this->user('cashier', ['business_type' => 'grocery']);
+        $this->user('cashier', ['business_type' => 'catering']);
+
+        // Active business type is whatever Setting resolves (defaults to retail
+        // unless a business_type setting exists). Tag our own staff to match.
+        $active = \App\Models\Setting::activeBusinessType();
+        $this->user('cashier', ['business_type' => $active]);
+
+        Sanctum::actingAs($this->user('admin', ['business_type' => $active]));
+        $this->getJson('/api/v1/employees')
+            ->assertOk()
+            // Roster includes both admin and cashier roles for the active scope —
+            // but NOT the hotel/grocery/catering staff we created above.
+            ->assertJsonCount(2, 'data')
+            ->assertJsonPath('data.1.role', 'cashier');
+    }
 }

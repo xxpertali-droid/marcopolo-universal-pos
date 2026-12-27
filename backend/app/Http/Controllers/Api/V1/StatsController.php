@@ -119,7 +119,9 @@ class StatsController extends Controller
             ->values();
 
         // Today's expenses + profit (revenue − COGS − expenses) for the KPI cards.
-        $expensesToday = (float) Expense::whereDate('expense_date', Carbon::today())->sum('amount');
+        // Scoped to the active business type — expenses carry a business_type
+        // (untagged legacy rows still count, see Setting::activeBusinessScope()).
+        $expensesToday = (float) Expense::inActiveBusiness()->whereDate('expense_date', Carbon::today())->sum('amount');
         $cogsToday = (float) \DB::table('pos_order_items')
             ->join('products', 'products.id', '=', 'pos_order_items.product_id')
             ->whereIn('pos_order_items.pos_order_id', $todayOrderIds)
@@ -127,9 +129,13 @@ class StatsController extends Controller
             ->value('cogs') ?? 0;
         $profitToday = round($revenueToday - $cogsToday - $expensesToday, 2);
 
-        // Customer / supplier KPIs: count + balance in one aggregate each.
-        $customerAgg = Customer::selectRaw('COUNT(*) as cnt, COALESCE(SUM(balance),0) as balance')->first();
-        $supplierAgg = Supplier::selectRaw('COUNT(*) as cnt, COALESCE(SUM(payable),0) as payable')->first();
+        // Customer / supplier KPIs: count + balance in one aggregate each, scoped
+        // to the active business so one vertical's dashboard never totals another
+        // vertical's customers or payables.
+        $customerAgg = Customer::inActiveBusiness()
+            ->selectRaw('COUNT(*) as cnt, COALESCE(SUM(balance),0) as balance')->first();
+        $supplierAgg = Supplier::inActiveBusiness()
+            ->selectRaw('COUNT(*) as cnt, COALESCE(SUM(payable),0) as payable')->first();
         $customersCount = (int) $customerAgg->cnt;
         $suppliersCount = (int) $supplierAgg->cnt;
         $receivables = (float) $customerAgg->balance;
@@ -154,7 +160,9 @@ class StatsController extends Controller
                 'created_at' => $o->created_at,
             ]);
         $recentPayments = CustomerLedgerEntry::with('customer:id,name')
-            ->where('type', 'payment')->latest()->limit(4)->get()
+            ->where('type', 'payment')
+            ->whereHas('customer', fn ($q) => $q->where(Setting::activeBusinessScope()))
+            ->latest()->limit(4)->get()
             ->map(fn ($e) => [
                 'type' => 'payment',
                 'label' => $e->reference,
@@ -213,7 +221,7 @@ class StatsController extends Controller
             ->selectRaw('SUM(pos_order_items.quantity * products.purchase_price) as cogs')
             ->value('cogs') ?? 0;
 
-        $expenses = (float) Expense::whereBetween('expense_date', [$from, $to])->sum('amount');
+        $expenses = (float) Expense::inActiveBusiness()->whereBetween('expense_date', [$from, $to])->sum('amount');
         $gross = round($revenue - $cogs, 2);
         $net = round($gross - $expenses, 2);
 
@@ -310,7 +318,7 @@ class StatsController extends Controller
                 return [
                     'batches_expiring_soon' => $batches()->whereNotNull('expiry_date')
                         ->where('expiry_date', '<=', $today->copy()->addDays(30))->count(),
-                    'prescriptions_today' => Prescription::whereDate('created_at', $today)->count(),
+                    'prescriptions_today' => Prescription::where($scope)->whereDate('created_at', $today)->count(),
                     'serials_in_stock' => $serials()->where('status', 'in_stock')->count(),
                     'low_stock_count' => Product::where($scope)->where('is_active', true)
                         ->whereColumn('stock_quantity', '<=', 'low_stock_threshold')->count(),
@@ -363,7 +371,7 @@ class StatsController extends Controller
 
             case BusinessType::WHOLESALE:
                 return [
-                    'receivables' => (float) Customer::sum('balance'),
+                    'receivables' => (float) Customer::inActiveBusiness()->sum('balance'),
                     'cheques_pending' => Cheque::where($scope)->where('status', 'pending')->count(),
                     'customer_groups' => (int) \App\Models\CustomerGroup::count(),
                     'min_order_products' => Product::where($scope)->where('is_active', true)

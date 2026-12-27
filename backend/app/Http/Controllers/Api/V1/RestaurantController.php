@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Api\V1;
 
+use App\Http\Controllers\Concerns\GuardsBusinessType;
 use App\Http\Controllers\Controller;
 use App\Models\PosOrder;
 use App\Models\RestaurantTable;
@@ -12,6 +13,8 @@ use Illuminate\Validation\ValidationException;
 
 class RestaurantController extends Controller
 {
+    use GuardsBusinessType;
+
     public function __construct(private RestaurantService $restaurant) {}
 
     /**
@@ -126,6 +129,7 @@ class RestaurantController extends Controller
         ]);
 
         $order = PosOrder::findOrFail($data['order_id']);
+        $this->assertInActiveBusiness($order);
         $this->restaurant->seatOrderAtTable($order, $table);
 
         return response()->json([
@@ -168,6 +172,8 @@ class RestaurantController extends Controller
      */
     public function assignWaiter(Request $request, PosOrder $order)
     {
+        $this->assertInActiveBusiness($order);
+
         $data = $request->validate([
             'waiter_id' => 'required|integer|exists:users,id',
         ]);
@@ -187,6 +193,8 @@ class RestaurantController extends Controller
      */
     public function split(Request $request, PosOrder $order)
     {
+        $this->assertInActiveBusiness($order);
+
         $data = $request->validate([
             'item_ids' => 'required|array|min:1',
             'item_ids.*' => 'integer|exists:pos_order_items,id',
@@ -212,11 +220,14 @@ class RestaurantController extends Controller
      */
     public function merge(Request $request, PosOrder $order)
     {
+        $this->assertInActiveBusiness($order);
+
         $data = $request->validate([
             'target_order_id' => 'required|integer|exists:pos_orders,id|different:'.(string) $order->id,
         ]);
 
         $target = PosOrder::findOrFail($data['target_order_id']);
+        $this->assertInActiveBusiness($target);
         $this->restaurant->mergeOrders($order, $target, $request->user()->id);
 
         return response()->json([
@@ -231,6 +242,8 @@ class RestaurantController extends Controller
      */
     public function moveItems(Request $request, PosOrder $order)
     {
+        $this->assertInActiveBusiness($order);
+
         $data = $request->validate([
             'target_order_id' => 'required|integer|exists:pos_orders,id|different:'.(string) $order->id,
             'item_ids' => 'required|array|min:1',
@@ -238,6 +251,7 @@ class RestaurantController extends Controller
         ]);
 
         $target = PosOrder::findOrFail($data['target_order_id']);
+        $this->assertInActiveBusiness($target);
         $this->restaurant->moveItems($order, $target, $data['item_ids']);
 
         return response()->json([
@@ -255,6 +269,8 @@ class RestaurantController extends Controller
      */
     public function orderDetail(PosOrder $order)
     {
+        $this->assertInActiveBusiness($order);
+
         return response()->json([
             'success' => true,
             'message' => 'Order detail retrieved',

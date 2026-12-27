@@ -36,7 +36,17 @@ class StoreProductRequest extends FormRequest
                 }
 
                 foreach (self::BUSINESS_ATTRIBUTE_KEYS as $key) {
-                    if ($this->has($key) && ! in_array($key, $allowed, true)) {
+                    // Only reject a field when it carries a real (non-default)
+                    // value. Empty/null/omitted optional fields are allowed so
+                    // a form that always sends its default state (e.g. a bare
+                    // `min_order_qty: 0`, `loyalty_points: 0` or
+                    // `is_weighable: false`) never trips a per-vertical error
+                    // for a value the user never entered. Integer 0 and
+                    // boolean false are the neutral defaults for qty/loyalty
+                    // and boolean flags respectively.
+                    $value = $this->input($key);
+                    $isMeaningful = $this->filled($key) && $value !== 0 && $value !== '0' && $value !== false;
+                    if ($isMeaningful && ! in_array($key, $allowed, true)) {
                         $validator->errors()->add(
                             $key,
                             "The {$key} field is not available for the {$activeType} business type."
@@ -60,7 +70,12 @@ class StoreProductRequest extends FormRequest
             'sku' => ['nullable', 'string', 'max:64', Rule::unique('products', 'sku')->ignore($productId)],
             'barcode' => ['nullable', 'string', 'max:64', Rule::unique('products', 'barcode')->ignore($productId)],
             'description' => 'nullable|string',
-            'image' => 'nullable|string|max:2048',
+            // L1 (security-reviewer, 2026-12-15): a product image is set ONLY via
+            // the upload endpoint (POST /products/{product}/image), which stores
+            // the file under storage/app/public/products. Accepting a
+            // client-supplied `image` string here would let a caller write an
+            // arbitrary URL/path into the record. Dropped on create/update; the
+            // image field remains in the schema for the upload path.
             'emoji' => 'nullable|string|max:8',
             'purchase_price' => 'required|numeric|min:0',
             'selling_price' => 'required|numeric|min:0',

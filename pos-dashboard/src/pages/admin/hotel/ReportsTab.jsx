@@ -1,15 +1,17 @@
 import { useCallback, useEffect, useState } from 'react'
 import api from '../../../api/client.js'
-import { Card, EmptyState, inputCls, labelCls, GhostBtn, fmt } from '../../../components/ui.jsx'
+import { Card, EmptyState, inputCls, labelCls, GhostBtn, fmt, ErrorBanner, LoadingState } from '../../../components/ui.jsx'
 import { backendError, todayLocal, addDays, fmtShort } from './helpers.js'
-
-const SUB_TABS = [
-  { key: 'occupancy', label: 'Occupancy' },
-  { key: 'revenue', label: 'Revenue / Room' },
-  { key: 'arrivals', label: 'Arrivals & Departures' },
-]
+import { useLocale } from '../../../i18n/LocaleContext.jsx'
 
 export default function ReportsTab() {
+  const { t } = useLocale()
+  // Built inside the component because the labels need the active locale.
+  const SUB_TABS = [
+    { key: 'occupancy', label: t("hotelReports.occupancy") },
+    { key: 'revenue', label: t("hotelReports.revenueRoom") },
+    { key: 'arrivals', label: t("hotelReports.arrivalsDepartures") },
+  ]
   const [sub, setSub] = useState('occupancy')
   const [from, setFrom] = useState(addDays(todayLocal(), -7))
   const [to, setTo] = useState(todayLocal())
@@ -23,17 +25,17 @@ export default function ReportsTab() {
   const loadOccupancy = useCallback(async () => {
     setLoading(true); setError('')
     try { setOccupancy((await api.get('/hotel/reports/occupancy', { params: { from, to } })).data?.data) }
-    catch (e) { setError(backendError(e) || 'Could not load the occupancy report.') } finally { setLoading(false) }
+    catch (e) { setError(backendError(e) || t("hotelReports.couldNotLoadOccupancyReport")) } finally { setLoading(false) }
   }, [from, to])
   const loadRevenue = useCallback(async () => {
     setLoading(true); setError('')
     try { setRevenue((await api.get('/hotel/reports/revenue-per-room', { params: { from, to } })).data?.data) }
-    catch (e) { setError(backendError(e) || 'Could not load the revenue report.') } finally { setLoading(false) }
+    catch (e) { setError(backendError(e) || t("hotelReports.couldNotLoadRevenueReport")) } finally { setLoading(false) }
   }, [from, to])
   const loadArrivals = useCallback(async () => {
     setLoading(true); setError('')
     try { setArrivals((await api.get('/hotel/reports/arrivals-departures', { params: { date } })).data?.data) }
-    catch (e) { setError(backendError(e) || 'Could not load arrivals/departures.') } finally { setLoading(false) }
+    catch (e) { setError(backendError(e) || t("hotelReports.couldNotLoadArrivalsDepartures")) } finally { setLoading(false) }
   }, [date])
 
   useEffect(() => {
@@ -56,34 +58,34 @@ export default function ReportsTab() {
 
       {sub !== 'arrivals' ? (
         <div className="flex items-end gap-3 flex-wrap">
-          <div><label className={labelCls}>From</label><input type="date" value={from} onChange={(e) => setFrom(e.target.value)} className={inputCls} /></div>
-          <div><label className={labelCls}>To</label><input type="date" value={to} onChange={(e) => setTo(e.target.value)} className={inputCls} /></div>
-          <GhostBtn type="button" onClick={() => setFrom(addDays(to, -7))}>Last 7 days</GhostBtn>
-          <GhostBtn type="button" onClick={() => { setFrom(todayLocal()); setTo(todayLocal()) }}>Today</GhostBtn>
-          <GhostBtn type="button" onClick={() => { setFrom(addDays(todayLocal(), -29)); setTo(todayLocal()) }}>Last 30 days</GhostBtn>
+          <div><label className={labelCls}>{t("hotelReports.from")}</label><input type="date" value={from} onChange={(e) => setFrom(e.target.value)} className={inputCls} /></div>
+          <div><label className={labelCls}>{t("hotelReports.to")}</label><input type="date" value={to} onChange={(e) => setTo(e.target.value)} className={inputCls} /></div>
+          <GhostBtn type="button" onClick={() => setFrom(addDays(to, -7))}>{t("hotelReports.last7Days")}</GhostBtn>
+          <GhostBtn type="button" onClick={() => { setFrom(todayLocal()); setTo(todayLocal()) }}>{t("hotelReports.today")}</GhostBtn>
+          <GhostBtn type="button" onClick={() => { setFrom(addDays(todayLocal(), -29)); setTo(todayLocal()) }}>{t("hotelReports.last30Days")}</GhostBtn>
         </div>
       ) : (
         <div className="flex items-end gap-3 flex-wrap">
-          <div><label className={labelCls}>Date</label><input type="date" value={date} onChange={(e) => setDate(e.target.value)} className={inputCls} /></div>
+          <div><label className={labelCls}>{t("hotelReports.date")}</label><input type="date" value={date} onChange={(e) => setDate(e.target.value)} className={inputCls} /></div>
         </div>
       )}
 
-      {error && <div className="bg-crimson-50 text-crimson-700 rounded-xl px-4 py-3 text-sm">{error}</div>}
+      {error && <ErrorBanner message={error} />}
       {loading ? (
-        <Card className="grid place-items-center py-16 text-sm text-slate-400">Loading report…</Card>
+        <Card><LoadingState label={t("hotelReports.loadingReport")} /></Card>
       ) : sub === 'occupancy' ? (
         occupancy ? (
           <div className="space-y-4">
             <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
-              <StatTile label="Total rooms" value={occupancy.total_rooms} />
-              <StatTile label="Avg occupancy" value={`${occupancy.avg_occupancy}%`} />
-              <StatTile label="Days" value={occupancy.days?.length || 0} />
+              <StatTile label={t("hotelReports.totalRooms")} value={occupancy.total_rooms} />
+              <StatTile label={t("hotelReports.avgOccupancy")} value={`${occupancy.avg_occupancy}%`} />
+              <StatTile label={t("hotelReports.days")} value={occupancy.days?.length || 0} />
             </div>
             {occupancy.days?.length === 0 ? (
-              <Card><EmptyState label="No data for this range." /></Card>
+              <Card><EmptyState label={t("hotelReports.noDataThisRange")} /></Card>
             ) : (
               <Card className="p-5">
-                <h3 className="text-sm font-bold text-slate-700 mb-4">Daily occupancy</h3>
+                <h3 className="text-sm font-bold text-slate-700 mb-4">{t("hotelReports.dailyOccupancy")}</h3>
                 <div className="flex items-end gap-1.5 h-40 overflow-x-auto">
                   {occupancy.days.map((d) => (
                     <div key={d.date} className="flex flex-col items-center justify-end gap-1 min-w-[44px] flex-1">
@@ -91,7 +93,7 @@ export default function ReportsTab() {
                       <div
                         className="w-full rounded-t-md bg-navy/80"
                         style={{ height: `${Math.max(4, (Number(d.occupancy_rate) / maxOcc) * 110)}px` }}
-                        title={`${d.date} · ${d.occupied_rooms} occupied`}
+                        title={`${d.date} · ${d.occupied_rooms} ${t("hotelReports.occupied")}`}
                       />
                       <span className="text-[9px] text-slate-400">{fmtShort(d.date)}</span>
                     </div>
@@ -104,24 +106,24 @@ export default function ReportsTab() {
       ) : sub === 'revenue' ? (
         revenue ? (
           revenue.rows.length === 0 ? (
-            <Card><EmptyState label="No revenue in this range." /></Card>
+            <Card><EmptyState label={t("hotelReports.noRevenueThisRange")} /></Card>
           ) : (
             <Card className="overflow-hidden">
               <div className="overflow-x-auto">
                 <table className="min-w-full divide-y divide-slate-100">
                   <thead>
                     <tr className="bg-slate-50 text-xs font-semibold uppercase tracking-wide text-slate-500">
-                      <th className="px-5 py-3 text-start">Room</th>
-                      <th className="px-5 py-3 text-start">Stays</th>
-                      <th className="px-5 py-3 text-end">Room charge</th>
-                      <th className="px-5 py-3 text-end">Extras</th>
-                      <th className="px-5 py-3 text-end">Total</th>
+                      <th className="px-5 py-3 text-start">{t("hotelReports.room")}</th>
+                      <th className="px-5 py-3 text-start">{t("hotelReports.stays")}</th>
+                      <th className="px-5 py-3 text-end">{t("hotelReports.roomCharge")}</th>
+                      <th className="px-5 py-3 text-end">{t("hotelReports.extras")}</th>
+                      <th className="px-5 py-3 text-end">{t("hotelReports.total")}</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
                     {revenue.rows.map((r) => (
                       <tr key={r.room_id}>
-                        <td className="px-5 py-3 text-sm font-semibold text-slate-800">{r.room ? `Room ${r.room.number}` : '—'} <span className="font-normal text-slate-400">{r.room?.type}</span></td>
+                        <td className="px-5 py-3 text-sm font-semibold text-slate-800">{r.room ? t("housekeeping.roomNumber", { number: r.room.number }) : '—'} <span className="font-normal text-slate-400">{r.room?.type}</span></td>
                         <td className="px-5 py-3 text-sm text-slate-600">{r.stays}</td>
                         <td className="px-5 py-3 text-sm text-slate-600 text-end">{fmt(r.room_charge)}</td>
                         <td className="px-5 py-3 text-sm text-slate-600 text-end">{fmt(r.extras)}</td>
@@ -131,7 +133,7 @@ export default function ReportsTab() {
                   </tbody>
                   <tfoot>
                     <tr className="border-t border-slate-200">
-                      <td colSpan="4" className="px-5 py-3 text-end font-semibold text-slate-600">Total</td>
+                      <td colSpan="4" className="px-5 py-3 text-end font-semibold text-slate-600">{t("hotelReports.total")}</td>
                       <td className="px-5 py-3 text-end font-bold text-navy">{fmt(revenue.rows.reduce((s, r) => s + Number(r.total_revenue), 0))}</td>
                     </tr>
                   </tfoot>
@@ -143,12 +145,12 @@ export default function ReportsTab() {
       ) : arrivals ? (
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           <Card className="p-5">
-            <h3 className="text-sm font-bold text-slate-700 mb-3">Arrivals <span className="text-slate-400 font-normal">· {arrivals.totals.arrivals}</span></h3>
-            {arrivals.arrivals.length === 0 ? <EmptyState label="No arrivals." /> : (
+            <h3 className="text-sm font-bold text-slate-700 mb-3">{t("hotelReports.arrivals")} <span className="text-slate-400 font-normal">· {arrivals.totals.arrivals}</span></h3>
+            {arrivals.arrivals.length === 0 ? <EmptyState label={t("hotelReports.noArrivals")} /> : (
               <div className="space-y-2">
                 {arrivals.arrivals.map((a) => (
                   <div key={a.id} className="flex items-center justify-between rounded-lg bg-emerald-50 px-3 py-2 text-sm">
-                    <div><p className="font-semibold text-slate-800">{a.guest_name}</p><p className="text-xs text-slate-500">Room {a.room?.number} · {a.guest_phone || ''}</p></div>
+                    <div><p className="font-semibold text-slate-800">{a.guest_name}</p><p className="text-xs text-slate-500">{t("housekeeping.roomNumber", { number: a.room?.number })} · {a.guest_phone || ''}</p></div>
                     <span className="text-xs text-emerald-700 capitalize">{a.status}</span>
                   </div>
                 ))}
@@ -156,12 +158,12 @@ export default function ReportsTab() {
             )}
           </Card>
           <Card className="p-5">
-            <h3 className="text-sm font-bold text-slate-700 mb-3">Departures <span className="text-slate-400 font-normal">· {arrivals.totals.departures}</span></h3>
-            {arrivals.departures.length === 0 ? <EmptyState label="No departures." /> : (
+            <h3 className="text-sm font-bold text-slate-700 mb-3">{t("hotelReports.departures")} <span className="text-slate-400 font-normal">· {arrivals.totals.departures}</span></h3>
+            {arrivals.departures.length === 0 ? <EmptyState label={t("hotelReports.noDepartures")} /> : (
               <div className="space-y-2">
                 {arrivals.departures.map((a) => (
                   <div key={a.id} className="flex items-center justify-between rounded-lg bg-sky-50 px-3 py-2 text-sm">
-                    <div><p className="font-semibold text-slate-800">{a.guest_name}</p><p className="text-xs text-slate-500">Room {a.room?.number} · {a.guest_phone || ''}</p></div>
+                    <div><p className="font-semibold text-slate-800">{a.guest_name}</p><p className="text-xs text-slate-500">{t("housekeeping.roomNumber", { number: a.room?.number })} · {a.guest_phone || ''}</p></div>
                     <span className="text-xs text-sky-700 capitalize">{a.status}</span>
                   </div>
                 ))}

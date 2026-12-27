@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import api from '../../../api/client.js'
-import { Card, EmptyState, GhostBtn, PrimaryBtn, fmt } from '../../../components/ui.jsx'
+import { Card, EmptyState, GhostBtn, PrimaryBtn, fmt, ErrorBanner, LoadingState } from '../../../components/ui.jsx'
 import { Icon } from '../../../icons.jsx'
 import { toList, RES_COLORS, backendError, todayLocal, addDays, fmtShort, dayLabel } from './helpers.js'
+import { useLocale } from '../../../i18n/LocaleContext.jsx'
 
 // A reservation occupies a day when check_in <= day < check_out (check-out is a
 // fresh day; the guest leaves that morning). Cancelled / no-show never occupy.
@@ -22,6 +23,7 @@ const startOfWeek = (iso) => {
 }
 
 export default function CalendarTab() {
+  const { t } = useLocale()
   const [weekStart, setWeekStart] = useState(startOfWeek(todayLocal()))
   const [rooms, setRooms] = useState([])
   const [reservations, setReservations] = useState([])
@@ -45,7 +47,7 @@ export default function CalendarTab() {
       setRooms(toList(rr.data?.data))
       setReservations(toList(rv.data?.data))
       setError('')
-    } catch (e) { setError(backendError(e) || 'Could not load the calendar.') } finally { setLoading(false) }
+    } catch (e) { setError(backendError(e) || t("hotelCalendar.couldNotLoadCalendar")) } finally { setLoading(false) }
   }, [weekStart, weekEnd])
   useEffect(() => { load() }, [load])
 
@@ -70,30 +72,30 @@ export default function CalendarTab() {
     <div className="space-y-4">
       <div className="flex items-center justify-between flex-wrap gap-3">
         <div className="flex items-center gap-2">
-          <GhostBtn type="button" onClick={() => nav(-1)} aria-label="Previous week"><Icon name="chevronsLeft" className="h-4 w-4" /></GhostBtn>
-          <GhostBtn type="button" onClick={() => nav(1)} aria-label="Next week"><Icon name="chevronLeft" className="h-4 w-4 rotate-180" /></GhostBtn>
-          <button onClick={() => setWeekStart(startOfWeek(todayLocal()))} className="rounded-lg bg-white px-3 py-2 text-sm font-medium text-slate-600 ring-1 ring-slate-200 hover:bg-slate-50">Today</button>
+          <GhostBtn type="button" onClick={() => nav(-1)} aria-label={t("hotelCalendar.previousWeek")}><Icon name="chevronsLeft" className="h-4 w-4" /></GhostBtn>
+          <GhostBtn type="button" onClick={() => nav(1)} aria-label={t("hotelCalendar.nextWeek")}><Icon name="chevronLeft" className="h-4 w-4 rotate-180" /></GhostBtn>
+          <button onClick={() => setWeekStart(startOfWeek(todayLocal()))} className="rounded-lg bg-white px-3 py-2 text-sm font-medium text-slate-600 ring-1 ring-slate-200 hover:bg-slate-50">{t('common.today')}</button>
           <span className="text-sm font-semibold text-slate-700">{fmtShort(days[0])} – {fmtShort(weekEnd)}</span>
         </div>
         <div className="flex items-center gap-3 text-xs text-slate-500">
-          <span className="inline-flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded bg-amber-400" /> Reserved</span>
-          <span className="inline-flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded bg-emerald-500" /> In-house</span>
-          <span className="inline-flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded bg-slate-300" /> Vacant</span>
+          <span className="inline-flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded bg-amber-400" /> {t('common.reserved')}</span>
+          <span className="inline-flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded bg-emerald-500" /> {t('common.inHouse')}</span>
+          <span className="inline-flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded bg-slate-300" /> {t('common.vacant')}</span>
         </div>
       </div>
 
-      {error && <div className="bg-crimson-50 text-crimson-700 rounded-xl px-4 py-3 text-sm">{error}</div>}
+      {error && <ErrorBanner message={error} />}
       {loading ? (
-        <Card className="grid place-items-center py-16 text-sm text-slate-400">Loading calendar…</Card>
+        <Card><LoadingState label={t('common.loadingCalendar')} /></Card>
       ) : rooms.length === 0 ? (
-        <Card><EmptyState label="Add rooms first to see the reservation calendar." /></Card>
+        <Card><EmptyState label={t("hotelCalendar.addRoomsFirstSeeReservationCalendar")} /></Card>
       ) : (
         <Card className="overflow-hidden">
           <div className="overflow-x-auto">
             <div className="min-w-[760px]">
               {/* Header row */}
               <div className="grid grid-cols-[120px_repeat(7,1fr)] border-b border-slate-200 bg-slate-50">
-                <div className="px-3 py-2 text-xs font-semibold uppercase tracking-wide text-slate-400">Room</div>
+                <div className="px-3 py-2 text-xs font-semibold uppercase tracking-wide text-slate-400">{t('common.room')}</div>
                 {days.map((d) => {
                   const { wd, day } = dayLabel(d)
                   const isToday = d === todayLocal()
@@ -165,12 +167,12 @@ function ReservationPopover({ res, onClose }) {
         </div>
         <div className="space-y-2 text-sm">
           <p className="font-semibold text-slate-800">{res.guest_name}</p>
-          <p className="text-slate-500">Room {res.room?.number || res.room_id} · {res.room?.type || ''}</p>
+          <p className="text-slate-500">{t('common.room')} {res.room?.number || res.room_id} · {res.room?.type || ''}</p>
           <p className="text-slate-500">{res.check_in} → {res.check_out || '—'} · {nights} night{nights === 1 ? '' : 's'}</p>
-          <p className="text-slate-500">Rate {fmt(res.rate)}/night · Advance {fmt(res.advance_paid)} · Balance {fmt(res.balance_due)}</p>
+          <p className="text-slate-500">{t('common.rate')} {fmt(res.rate)}/night · {t('common.advance')} {fmt(res.advance_paid)} · {t('common.balance')} {fmt(res.balance_due)}</p>
           <span className={`inline-block rounded-full px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide ${RES_COLORS[res.status] || RES_COLORS.reserved}`}>{res.status}</span>
         </div>
-        <div className="flex justify-end mt-5"><PrimaryBtn type="button" onClick={onClose}>Close</PrimaryBtn></div>
+        <div className="flex justify-end mt-5"><PrimaryBtn type="button" onClick={onClose}>{t('common.close')}</PrimaryBtn></div>
       </div>
     </div>
   )

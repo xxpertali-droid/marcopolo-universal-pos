@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import api from '../../api/client.js'
-import { Card, PageHeader, TableShell, EmptyState, fmt, thCls, tdCls, inputCls, labelCls, PrimaryBtn, GhostBtn } from '../../components/ui.jsx'
+import { Card, PageHeader, TableShell, EmptyState, fmt, thCls, tdCls, inputCls, labelCls, PrimaryBtn, GhostBtn, ErrorBanner } from '../../components/ui.jsx'
 import { Icon } from '../../icons.jsx'
 import { useLocale } from '../../i18n/LocaleContext.jsx'
 import { useCurrency } from '../../utils/currency.js'
@@ -80,7 +80,7 @@ export default function HeldOrdersPage() {
     <div className="space-y-6">
       <PageHeader title={t('nav.heldOrders')} subtitle={t('held.subtitle')} />
 
-      {error && <div className="bg-crimson-50 text-crimson-700 rounded-xl px-4 py-3 text-sm">{error}</div>}
+      {error && <ErrorBanner message={error} />}
 
       <TableShell>
         <thead>
@@ -193,7 +193,7 @@ export default function HeldOrdersPage() {
                 </div>
               ))}
             </div>
-            {error && <p className="text-sm text-crimson-600 bg-crimson-50 rounded-lg px-3 py-2 mb-3">{error}</p>}
+            {error && <ErrorBanner message={error} className="mb-3" />}
             <div className="flex justify-end gap-2">
               <GhostBtn type="button" onClick={() => setEditing(null)}>{t('common.cancel')}</GhostBtn>
               <PrimaryBtn type="submit" disabled={busy}>{busy ? t('held.saving') : t('held.saveChanges')}</PrimaryBtn>

@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Api\V1;
 
+use App\Http\Controllers\Concerns\GuardsBusinessType;
 use App\Http\Controllers\Controller;
 use App\Models\Customer;
 use App\Models\CustomerLedgerEntry;
@@ -11,17 +12,21 @@ use Illuminate\Support\Carbon;
 
 class CustomerReportController extends Controller
 {
+    use GuardsBusinessType;
+
     /**
-     * Customer overview summary cards.
+     * Customer overview summary cards (scoped to the active business).
      */
     public function overview()
     {
-        $total = Customer::count();
-        $active = Customer::has('orders')->count();
-        $newThisMonth = Customer::where('created_at', '>=', Carbon::now()->startOfMonth())->count();
+        $total = Customer::inActiveBusiness()->count();
+        $active = Customer::inActiveBusiness()->has('orders')->count();
+        $newThisMonth = Customer::inActiveBusiness()->where('created_at', '>=', Carbon::now()->startOfMonth())->count();
         $purchases = (float) PosOrder::inActiveBusiness()->where('status', 'paid')->whereNotNull('customer_id')->sum('total');
-        $outstanding = (float) Customer::sum('balance');
-        $payments = (float) CustomerLedgerEntry::where('type', 'payment')->sum('amount');
+        $outstanding = (float) Customer::inActiveBusiness()->sum('balance');
+        $payments = (float) CustomerLedgerEntry::where('type', 'payment')
+            ->whereHas('customer', fn ($q) => $q->where(\App\Models\Setting::activeBusinessScope()))
+            ->sum('amount');
 
         return response()->json([
             'success' => true,
@@ -42,7 +47,7 @@ class CustomerReportController extends Controller
      */
     public function performance(Request $request)
     {
-        $query = Customer::query()
+        $query = Customer::inActiveBusiness()
             ->withCount('orders')
             ->withSum(['orders as total_purchases' => fn ($q) => $q->where('status', 'paid')], 'total')
             ->withSum(['ledgerEntries as total_payments' => fn ($q) => $q->where('type', 'payment')], 'amount')
@@ -113,6 +118,8 @@ class CustomerReportController extends Controller
      */
     public function history(Customer $customer)
     {
+        $this->assertCustomerInActiveBusiness($customer);
+
         $orders = $customer->orders()
             ->with('items')
             ->withCount('items')
@@ -141,7 +148,7 @@ class CustomerReportController extends Controller
     {
         $limit = min(max((int) request()->input('limit', 10), 1), 50);
 
-        $customers = Customer::query()
+        $customers = Customer::inActiveBusiness()
             ->withSum(['orders as total_purchases' => fn ($q) => $q->where('status', 'paid')], 'total')
             ->withCount('orders')
             ->orderByDesc('total_purchases')
@@ -168,7 +175,7 @@ class CustomerReportController extends Controller
      */
     public function outstanding()
     {
-        $customers = Customer::where('balance', '>', 0)
+        $customers = Customer::inActiveBusiness()->where('balance', '>', 0)
             ->orderByDesc('balance')
             ->limit(100)
             ->get()
@@ -193,7 +200,7 @@ class CustomerReportController extends Controller
     {
         $days = min(max((int) request()->input('days', 30), 1), 365);
 
-        $customers = Customer::whereDoesntHave('orders', fn ($q) => $q->where('created_at', '>=', Carbon::now()->subDays($days)))
+        $customers = Customer::inActiveBusiness()->whereDoesntHave('orders', fn ($q) => $q->where('created_at', '>=', Carbon::now()->subDays($days)))
             ->withCount('orders')
             ->orderBy('name')
             ->limit(100)

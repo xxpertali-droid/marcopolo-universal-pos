@@ -6,6 +6,7 @@ use App\Models\Category;
 use App\Models\PosOrder;
 use App\Models\PosOrderItem;
 use App\Models\Product;
+use App\Models\Setting;
 use App\Models\Supplier;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -75,6 +76,24 @@ class ReportTest extends TestCase
         $rows = $this->getJson('/api/v1/reports/purchases')->json('data');
         $this->assertCount(1, $rows);
         $this->assertEquals('Fresh Supply Co.', $rows[0]['supplier']);
+        $this->assertEquals(250.00, $rows[0]['amount']);
+    }
+
+    public function test_purchase_report_is_scoped_to_the_active_business(): void
+    {
+        Setting::set('business_type', 'restaurant');
+        $admin = $this->user('admin', 'Admin');
+        Sanctum::actingAs($admin);
+
+        $mine = Supplier::create(['name' => 'Mine Supply', 'phone' => '+1000111222', 'business_type' => 'restaurant']);
+        $mine->addPurchase(250.00, 'PUR-MINE', 'Weekly stock', $admin->id);
+
+        $theirs = Supplier::create(['name' => 'Theirs Supply', 'phone' => '+1000111333', 'business_type' => 'grocery']);
+        $theirs->addPurchase(999.00, 'PUR-THEIRS', 'Other business', $admin->id);
+
+        $rows = $this->getJson('/api/v1/reports/purchases')->json('data');
+        $this->assertCount(1, $rows);
+        $this->assertEquals('Mine Supply', $rows[0]['supplier']);
         $this->assertEquals(250.00, $rows[0]['amount']);
     }
 

@@ -1,12 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import api from '../api/client.js'
 import { PrimaryBtn, GhostBtn, fmt } from './ui.jsx'
+import { useLocale } from '../i18n/LocaleContext.jsx'
 
 // Restaurant POS bar (module: tables + table_service_enabled):
 //   - order type switch (dine_in / takeaway / delivery)
 //   - live table picker (floor tabs + status cards) — mandatory for dine-in
 //   - selected-table header strip (Table · Floor · guests · waiter)
-//   - "Send to Kitchen" button (visible when auto_send_kot is off)
+//   - t("restBar.sendKitchen") button (visible when auto_send_kot is off)
 //   - ready-notification badge (polled; kitchen_display_enabled only)
 // The selected table + order type are lifted to the parent via onContextChange so
 // the checkout order is posted with restaurant_table_id + order_type.
@@ -17,11 +18,6 @@ const STATUS_COLOR = {
   cleaning: 'border-slate-300 bg-slate-50 text-slate-500',
   bill_printed: 'border-sky-300 bg-sky-50 text-sky-700',
 }
-const ORDER_TYPES = [
-  { id: 'dine_in', label: 'Dine-in' },
-  { id: 'takeaway', label: 'Takeaway' },
-  { id: 'delivery', label: 'Delivery' },
-]
 
 // Stable pure helper (module scope) so no callback identity depends on `floors`.
 const flattenFloors = (floors) => {
@@ -32,6 +28,7 @@ const flattenFloors = (floors) => {
 }
 
 export default function RestaurantPosBar({ onContextChange, lastOrderId, autoSendKot, kitchenDisplayEnabled }) {
+  const { t } = useLocale()
   const [orderType, setOrderType] = useState('dine_in')
   const [floors, setFloors] = useState({})
   const [floor, setFloor] = useState(null)
@@ -45,6 +42,12 @@ export default function RestaurantPosBar({ onContextChange, lastOrderId, autoSen
   const firstLoad = useRef(true)
 
   const inFlightRef = useRef(false)
+
+  const ORDER_TYPES = [
+    { id: 'dine_in', label: t('restBar.dineIn') },
+    { id: 'takeaway', label: t('restBar.takeaway') },
+    { id: 'delivery', label: t('restBar.delivery') },
+  ]
 
   const refresh = useCallback(async () => {
     if (inFlightRef.current) return
@@ -70,11 +73,11 @@ export default function RestaurantPosBar({ onContextChange, lastOrderId, autoSen
       })
       if (firstLoad.current) { firstLoad.current = false; const f = Object.keys(fetchedFloors)[0]; setFloor((p) => p || f) }
     } catch (e) {
-      setError(e.response?.data?.message || 'Could not load tables.')
+      setError(e.response?.data?.message || t('restBar.couldNotLoadTables'))
     } finally {
       inFlightRef.current = false
     }
-  }, [kitchenDisplayEnabled])
+  }, [kitchenDisplayEnabled, t])
 
   useEffect(() => {
     refresh()
@@ -100,9 +103,9 @@ export default function RestaurantPosBar({ onContextChange, lastOrderId, autoSen
     setSendingKot(true); setError(''); setMsg('')
     try {
       const r = await api.post(`/kitchen/orders/${lastOrderId}/kot`)
-      setKotStatus('sent'); setMsg(r.data?.message || 'KOT sent to kitchen')
+      setKotStatus('sent'); setMsg(r.data?.message || t('restBar.kotSent'))
     } catch (e) {
-      setError(e.response?.data?.message || 'Could not send to kitchen — order kept, you can retry.')
+      setError(e.response?.data?.message || t('restBar.sendFailed'))
       setKotStatus('failed')
     } finally { setSendingKot(false) }
   }
@@ -123,11 +126,11 @@ export default function RestaurantPosBar({ onContextChange, lastOrderId, autoSen
         <div className="ml-auto flex items-center gap-2">
           {lastOrderId && !autoSendKot && (
             <PrimaryBtn onClick={sendKot} disabled={sendingKot} className="!py-1.5 !px-3 !text-xs">
-              {sendingKot ? 'Sending…' : kotStatus === 'sent' ? 'Sent ✓' : 'Send to Kitchen'}
+              {sendingKot ? t('restBar.sending') : kotStatus === 'sent' ? t('restBar.sent') : t('restBar.sendToKitchen')}
             </PrimaryBtn>
           )}
           {lastOrderId && !autoSendKot && kotStatus === 'failed' && (
-            <GhostBtn onClick={sendKot} className="!py-1.5 !px-3 !text-xs">Retry</GhostBtn>
+            <GhostBtn onClick={sendKot} className="!py-1.5 !px-3 !text-xs">{t('restBar.retry')}</GhostBtn>
           )}
         </div>
       </div>
@@ -144,7 +147,7 @@ export default function RestaurantPosBar({ onContextChange, lastOrderId, autoSen
             ))}
           </div>
           {tables.length === 0 ? (
-            <p className="text-xs text-slate-400 py-3 text-center">No tables configured yet — add them on the Restaurant Tables screen.</p>
+            <p className="text-xs text-slate-400 py-3 text-center">{t('restBar.noTables')}</p>
           ) : (
             <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-6 gap-2">
               {tables.filter((t) => t.floor === floor || (!t.floor && floor === 'Unassigned')).map((t) => (
@@ -152,7 +155,7 @@ export default function RestaurantPosBar({ onContextChange, lastOrderId, autoSen
                   className={`rounded-lg border p-2 text-left text-xs transition ${selected?.id === t.id ? 'ring-2 ring-navy border-navy' : 'border-slate-200 hover:border-navy'} ${STATUS_COLOR[t.status] || 'border-slate-200'}`}>
                   <div className="flex items-center justify-between">
                     <span className="font-semibold">{t.name}</span>
-                    {readyForTable(t.id) && <span className="text-[10px] font-bold text-rose-600">READY</span>}
+                    {readyForTable(t.id) && <span className="text-[10px] font-bold text-rose-600">{t('restBar.ready')}</span>}
                   </div>
                   <div className="mt-0.5 text-[10px] opacity-70 capitalize">{t.status}{t.open_orders?.[0] ? ` · ${fmt(t.open_orders[0].total)}` : ''}</div>
                 </button>
@@ -162,9 +165,9 @@ export default function RestaurantPosBar({ onContextChange, lastOrderId, autoSen
           {selected && (
             <div className="flex items-center justify-between rounded-lg bg-slate-50 border border-slate-200 px-3 py-2">
               <p className="text-sm text-slate-700 font-medium">
-                Table {selected.name} {selected.floor ? `- Floor ${selected.floor}` : ''} · {selected.capacity} seats{readyForTable(selected.id) ? <span className="ml-2 text-xs font-bold text-rose-600">Order ready</span> : null}
+                {t('restBar.table')} {selected.name} {selected.floor ? `- ${t('restBar.floor')} ${selected.floor}` : ''} · {selected.capacity} {t('restBar.seats')}{readyForTable(selected.id) ? <span className="ml-2 text-xs font-bold text-rose-600">{t('restBar.orderReady')}</span> : null}
               </p>
-              {readyForTable(selected.id) && <GhostBtn onClick={() => { setReady((r) => r.filter((x) => x !== selected.id)) }} className="!py-1 !px-2 !text-xs">Acknowledge</GhostBtn>}
+              {readyForTable(selected.id) && <GhostBtn onClick={() => { setReady((r) => r.filter((x) => x !== selected.id)) }} className="!py-1 !px-2 !text-xs">{t('restBar.acknowledge')}</GhostBtn>}
             </div>
           )}
         </>

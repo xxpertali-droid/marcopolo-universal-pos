@@ -13,7 +13,7 @@ const timeAgo = (iso) => {
   return `${Math.floor(s / 86400)}d`
 }
 
-export default function NotificationBell() {
+export default function NotificationBell({ dark = false }) {
   const { t } = useLocale()
   const navigate = useNavigate()
   const [open, setOpen] = useState(false)
@@ -31,7 +31,7 @@ export default function NotificationBell() {
     <div className="relative" ref={panelRef}>
       <button
         onClick={() => { setOpen((o) => !o); if (!open) refresh() }}
-        className="relative rounded-lg p-2 text-slate-500 hover:bg-slate-100"
+        className={`relative rounded-lg p-2 transition ${dark ? 'text-slate-300 hover:bg-white/10 hover:text-white' : 'text-slate-500 hover:bg-slate-100'}`}
         aria-label={t('topbar.notifications')}
       >
         <Icon name="bell" className="h-5 w-5" />

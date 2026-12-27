@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useState } from 'react'
 import api from '../../api/client.js'
-import { Card, EmptyState, PrimaryBtn } from '../../components/ui.jsx'
+import { Card, EmptyState, PrimaryBtn, ErrorBanner, LoadingState } from '../../components/ui.jsx'
 import { ModuleHeader } from '../../components/admin/ModuleShell.jsx'
 import { Icon } from '../../icons.jsx'
 import { formatTime } from '../../utils/date.js'
+import { useLocale } from '../../i18n/LocaleContext.jsx'
 
 // The list endpoint may return a bare array or a paginated { items } envelope.
 const toList = (d) => (Array.isArray(d) ? d : (d?.items || []))
@@ -20,12 +21,13 @@ const tableLabel = (ticket) => {
 }
 
 export default function KitchenDisplayPage() {
+  const { t } = useLocale()
   const [tickets, setTickets] = useState([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [busyId, setBusyId] = useState(null)
-  // Local "item done" flags — there is no per-item endpoint yet, so marking an
-  // item done is a visual-only toggle on this screen.
+  // Local t("kitchenDisplay.itemDone") flags — there is no per-item endpoint yet, so marking an
+  // {t("kitchenDisplay.itemDone")} is a visual-only toggle on this screen.
   const [doneItems, setDoneItems] = useState({})
 
   const load = useCallback(async () => {
@@ -35,7 +37,7 @@ export default function KitchenDisplayPage() {
       setTickets(toList(r.data?.data))
       setError('')
     } catch (e) {
-      setError(e.response?.data?.message || 'Could not load kitchen tickets.')
+      setError(e.response?.data?.message || t("kitchenDisplay.couldNotLoadKitchenTickets"))
     } finally { setLoading(false) }
   }, [])
 
@@ -51,7 +53,7 @@ export default function KitchenDisplayPage() {
     try {
       await api.patch(`/kitchen/tickets/${ticket.id}/complete`)
       await load()
-    } catch (e) { setError(e.response?.data?.message || 'Could not complete the ticket.') } finally { setBusyId(null) }
+    } catch (e) { setError(e.response?.data?.message || t("kitchenDisplay.couldNotCompleteTicket")) } finally { setBusyId(null) }
   }
 
   const openTickets = tickets.filter((tk) => {
@@ -61,18 +63,18 @@ export default function KitchenDisplayPage() {
 
   return (
     <div className="p-6 max-w-7xl mx-auto space-y-6">
-      <ModuleHeader accent="restaurant" icon="orders" title="Kitchen Display" subtitle="In-progress orders as kitchen tickets.">
+      <ModuleHeader accent="restaurant" icon="orders" title={t("kitchenDisplay.kitchenDisplay")} subtitle={t("kitchenDisplay.progressOrdersAsKitchenTickets")}>
         <span className="inline-flex items-center gap-1.5 rounded-full bg-white/15 px-3 py-1 text-xs font-semibold text-white ring-1 ring-white/25">
           {openTickets.length} open ticket{openTickets.length === 1 ? '' : 's'}
         </span>
       </ModuleHeader>
 
-      {error && <div className="bg-crimson-50 text-crimson-700 rounded-xl px-4 py-3 text-sm">{error}</div>}
+      {error && <ErrorBanner message={error} />}
 
       {loading ? (
-        <Card className="grid place-items-center py-16 text-sm text-slate-400">Loading tickets…</Card>
+        <Card><LoadingState label={t("kitchenDisplay.loadingTickets")} /></Card>
       ) : openTickets.length === 0 ? (
-        <Card><EmptyState label="No open tickets. New orders will appear here." /></Card>
+        <Card><EmptyState label={t("kitchenDisplay.noOpenTicketsNewOrdersWillAppearHere")} /></Card>
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
           {openTickets.map((ticket) => {
@@ -98,12 +100,12 @@ export default function KitchenDisplayPage() {
                   <span className={`rounded-full px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide ${
                     allDone ? 'bg-emerald-100 text-emerald-700' : 'bg-amber-100 text-amber-700'
                   }`}>
-                    {allDone ? 'Ready' : 'Cooking'}
+                    {allDone ? t('kitchenDisplay.ready') : t('kitchenDisplay.cooking')}
                   </span>
                 </div>
 
                 <ul className="mt-3 flex-1 space-y-2">
-                  {items.length === 0 && <li className="text-sm text-slate-400">No items.</li>}
+                  {items.length === 0 && <li className="text-sm text-slate-400">{t("kitchenDisplay.noItems")}</li>}
                   {items.map((it, i) => {
                     const key = it.id ?? i
                     const done = !!doneItems[`${ticket.id}:${key}`]
@@ -131,14 +133,14 @@ export default function KitchenDisplayPage() {
 
                 <div className="mt-4 pt-3 border-t border-slate-100">
                   {!canComplete && (
-                    <p className="mb-2 text-center text-[11px] text-slate-400">Mark every item done to complete the order.</p>
+                    <p className="mb-2 text-center text-[11px] text-slate-400">{t("kitchenDisplay.markEveryItemDoneCompleteOrder")}</p>
                   )}
                   <PrimaryBtn
                     onClick={() => complete(ticket)}
                     disabled={busyId === ticket.id || !canComplete}
                     className="w-full"
                   >
-                    {busyId === ticket.id ? 'Completing…' : 'Complete Order'}
+                    {busyId === ticket.id ? t('kitchenDisplay.completing') : t("kitchenDisplay.completeOrder")}
                   </PrimaryBtn>
                 </div>
               </Card>

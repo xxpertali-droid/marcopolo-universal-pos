@@ -17,6 +17,7 @@ class Customer extends Model
         'phone',
         'email',
         'address',
+        'business_type',
         'balance',
         'group_id',
         'card_number',
@@ -35,6 +36,18 @@ class Customer extends Model
         'loyalty_points' => 'integer',
         'total_spent' => 'decimal:2',
     ];
+
+    /**
+     * Scope to customers of the ACTIVE business type. Untagged (legacy, shared
+     * customer-book) customers are treated as belonging — the documented "safe
+     * migration" behaviour. Only a customer explicitly tagged with a different
+     * business type is excluded, so business A can never reach business B's
+     * customer by ID.
+     */
+    public function scopeInActiveBusiness($query)
+    {
+        return $query->where(\App\Models\Setting::activeBusinessScope());
+    }
 
     public function orders(): HasMany
     {

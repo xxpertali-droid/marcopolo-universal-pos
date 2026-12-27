@@ -2,22 +2,29 @@
 
 namespace App\Http\Controllers\Api\V1;
 
+use App\Events\CashRegisterChanged;
 use App\Http\Controllers\Controller;
 use App\Models\CashRegister;
 use App\Models\CashRegisterEntry;
 use App\Models\Expense;
 use App\Models\PosOrder;
 use Illuminate\Http\Request;
-use Illuminate\Validation\ValidationException;
 
 class CashRegisterController extends Controller
 {
+    /**
+     * Upper bound for any single money value on a shift. Matches the widened
+     * decimal(12,2) columns (max 9,999,999,999.99); validation rejects anything
+     * larger with a 422 instead of letting MySQL fail with SQLSTATE[22003].
+     */
+    private const MAX_AMOUNT = 9999999999.99;
+
     /**
      * The authenticated user's currently-open register (null if none).
      */
     public function current(Request $request)
     {
-        $register = CashRegister::with('user:id,name')
+        $register = CashRegister::with('user:id,name', 'entries.user:id,name')
             ->where('user_id', $request->user()->id)
             ->where('status', 'open')
             ->latest('id')
@@ -37,7 +44,7 @@ class CashRegisterController extends Controller
     public function open(Request $request)
     {
         $data = $request->validate([
-            'opening_balance' => 'required|numeric|min:0',
+            'opening_balance' => 'required|numeric|min:0|max:'.self::MAX_AMOUNT,
             'notes' => 'nullable|string|max:500',
             'register_id' => 'nullable|integer|exists:registers,id',
         ]);
@@ -57,7 +64,7 @@ class CashRegisterController extends Controller
             'opened_at' => now(),
         ]);
 
-        \App\Events\CashRegisterChanged::dispatch($register, 'open', $request->user());
+        CashRegisterChanged::dispatch($register, 'open', $request->user());
 
         return response()->json([
             'success' => true,
@@ -124,7 +131,7 @@ class CashRegisterController extends Controller
         }
 
         $data = $request->validate([
-            'actual_balance' => 'required|numeric|min:0',
+            'actual_balance' => 'required|numeric|min:0|max:'.self::MAX_AMOUNT,
             'notes' => 'nullable|string|max:500',
         ]);
 
@@ -155,7 +162,7 @@ class CashRegisterController extends Controller
             'notes' => $data['notes'] ?? $cashRegister->notes,
         ]);
 
-        \App\Events\CashRegisterChanged::dispatch($cashRegister, 'close', $request->user());
+        CashRegisterChanged::dispatch($cashRegister, 'close', $request->user());
 
         $payload = $this->present($cashRegister->fresh('user:id,name', 'entries.user:id,name'));
         // New tender breakdown (additive; the frontend ignores unknown keys).
@@ -179,7 +186,7 @@ class CashRegisterController extends Controller
         }
 
         $data = $request->validate([
-            'amount' => 'required|numeric|gt:0',
+            'amount' => 'required|numeric|gt:0|max:'.self::MAX_AMOUNT,
             'reason' => 'nullable|string|max:300',
         ]);
 
@@ -209,7 +216,7 @@ class CashRegisterController extends Controller
      */
     private function authorizeRegister(Request $request, CashRegister $register): void
     {
-        abort_unless($request->user()->role === 'admin' || $register->user_id === $request->user()->id, 403);
+        abort_unless($request->user()->isAdmin() || $register->user_id === $request->user()->id, 403);
     }
 
     /**

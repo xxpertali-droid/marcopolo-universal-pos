@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import api from '../../api/client.js'
 import { useLocale } from '../../i18n/LocaleContext.jsx'
 import { formatDateTime } from '../../utils/date.js'
+import { ErrorBanner } from '../ui.jsx'
 
 const TYPE_KEY = { initial: 'stockHistory.initial', sale: 'stockHistory.sale', adjustment: 'stockHistory.adjustment', restock: 'stockHistory.restock' }
 const TYPE_STYLE = {
@@ -51,7 +52,7 @@ export default function StockHistoryTab() {
         </select>
       </div>
 
-      {error && <div className="bg-red-50 text-red-700 rounded-xl px-4 py-3 text-sm">{error}</div>}
+      {error && <ErrorBanner message={error} />}
 
       <div className="bg-white rounded-2xl shadow-sm ring-1 ring-slate-200/60 overflow-hidden">
         <div className="overflow-x-auto">

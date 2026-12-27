@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import api from '../../../api/client.js'
-import { Card, EmptyState, PrimaryBtn, inputCls, fmt } from '../../ui.jsx'
+import { Card, EmptyState, PrimaryBtn, inputCls, fmt, ErrorBanner, LoadingState } from '../../ui.jsx'
 import { ModuleTable } from '../ModuleShell.jsx'
 import { useLocale } from '../../../i18n/LocaleContext.jsx'
 
@@ -39,10 +39,10 @@ export default function PatientsTab() {
         <PrimaryBtn onClick={() => window.location.assign('/admin/customers')}>+ {t('medical.addPatient')}</PrimaryBtn>
       </div>
 
-      {error && <div className="bg-crimson-50 text-crimson-700 rounded-xl px-4 py-3 text-sm">{error}</div>}
+      {error && <ErrorBanner message={error} />}
 
       {loading ? (
-        <Card className="grid place-items-center py-16 text-sm text-slate-400">{t('common.loading')}…</Card>
+        <Card><LoadingState /></Card>
       ) : rows.length === 0 ? (
         <Card><EmptyState label={t('medical.noPatients')} /></Card>
       ) : (

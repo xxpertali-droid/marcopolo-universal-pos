@@ -19,7 +19,7 @@ return [
     |
     */
 
-    'enabled' => (bool) env('REALTIME_ENABLED', true),
+    'enabled' => (bool) env('REALTIME_ENABLED', ! app()->runningUnitTests()),
 
     // HTTP endpoint of the WebSocket fan-out server (publish + authorize).
     'ws_http_url' => env('REALTIME_WS_HTTP_URL', 'http://127.0.0.1:6001'),

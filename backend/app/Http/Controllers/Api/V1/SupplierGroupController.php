@@ -12,7 +12,7 @@ class SupplierGroupController extends Controller
     {
         $query = SupplierGroup::withCount('suppliers')->orderBy('name');
 
-        if ($request->user()->role !== 'admin') {
+        if (! $request->user()->isAdmin()) {
             $query->where('is_active', true);
         }
 

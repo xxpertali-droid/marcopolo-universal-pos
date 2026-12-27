@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Models\User;
 use App\Models\UserNotification;
+use App\Support\RoleHierarchy;
 
 /**
  * Centralized creation of in-app notifications triggered by real business
@@ -137,6 +138,10 @@ class NotificationService
 
     /**
      * Notify active admins (optionally scoped to a branch).
+     *
+     * Hierarchy-aware: any role that satisfies "admin or above" (admin,
+     * super_owner) is notified — the same definition User::isAdmin() uses, so a
+     * super_owner never silently misses admin notifications.
      */
     public static function notifyAdmins(
         string $type,
@@ -147,6 +152,6 @@ class NotificationService
         ?int $branchId = null,
         ?string $dedupeKey = null
     ): int {
-        return self::notifyRole(['admin'], $type, $title, $message, $data, $priority, $branchId, $dedupeKey);
+        return self::notifyRole(RoleHierarchy::rolesAtOrAbove('admin'), $type, $title, $message, $data, $priority, $branchId, $dedupeKey);
     }
 }

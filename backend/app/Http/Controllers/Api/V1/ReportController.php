@@ -8,6 +8,7 @@ use App\Models\Customer;
 use App\Models\CustomerLedgerEntry;
 use App\Models\PosOrder;
 use App\Models\Purchase;
+use App\Models\Setting;
 use App\Models\Supplier;
 use App\Models\SupplierLedgerEntry;
 use Illuminate\Http\Request;
@@ -57,6 +58,7 @@ class ReportController extends Controller
 
         $rows = SupplierLedgerEntry::with('supplier:id,name')
             ->where('type', 'purchase')
+            ->whereHas('supplier', fn ($q) => $q->where(Setting::activeBusinessScope()))
             ->whereBetween('created_at', [$from, $to])
             ->latest()
             ->limit(200)
@@ -92,7 +94,9 @@ class ReportController extends Controller
             ->where('status', 'paid')
             ->whereBetween('created_at', [$from, $to])
             ->sum('tax');
-        $input = (float) Purchase::whereBetween('created_at', [$from, $to])->sum('tax');
+        $input = (float) Purchase::inActiveBusiness()
+            ->whereBetween('created_at', [$from, $to])
+            ->sum('tax');
 
         // Monthly trend (output tax collected per month, for a table view).
         $monthly = PosOrder::inActiveBusiness()
@@ -205,7 +209,8 @@ class ReportController extends Controller
     {
         $asOf = $request->filled('as_of') ? Carbon::parse($request->string('as_of'))->endOfDay() : now();
 
-        $customerRows = Customer::with('ledgerEntries')
+        $customerRows = Customer::inActiveBusiness()
+            ->with('ledgerEntries')
             ->where('balance', '>', 0)
             ->get()
             ->map(fn (Customer $c) => $this->ageParty(
@@ -217,7 +222,8 @@ class ReportController extends Controller
                 $asOf,
             ));
 
-        $supplierRows = Supplier::with('ledgerEntries')
+        $supplierRows = Supplier::inActiveBusiness()
+            ->with('ledgerEntries')
             ->where('payable', '>', 0)
             ->get()
             ->map(fn (Supplier $s) => $this->ageParty(

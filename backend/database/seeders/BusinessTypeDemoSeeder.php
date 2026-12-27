@@ -639,6 +639,10 @@ class BusinessTypeDemoSeeder extends Seeder
                 'email' => 'customer'.$i.'-'.$this->type.self::DEMO_EMAIL,
                 'address' => 'House '.$i.', Block '.chr(64 + ($i % 8)).', Karachi',
                 'balance' => $i % 3 === 0 ? rand(1000, 15000) : 0,
+                // Tag the owning business. Untagged rows are treated as shared by
+                // Setting::activeBusinessScope(), which would leak every vertical's
+                // customers into every other vertical's list (the reported bug).
+                'business_type' => $this->type,
             ]);
         }
         for ($i = 1; $i <= 8; $i++) {
@@ -648,6 +652,7 @@ class BusinessTypeDemoSeeder extends Seeder
                 'email' => 'supplier'.$i.'-'.$this->type.self::DEMO_EMAIL,
                 'address' => 'Shop '.$i.', Karachi',
                 'payable' => $i % 2 === 0 ? rand(2000, 30000) : 0,
+                'business_type' => $this->type,
             ]);
         }
     }
@@ -659,8 +664,11 @@ class BusinessTypeDemoSeeder extends Seeder
     private function seedSales(): void
     {
         $products = Product::where('business_type', $this->type)->get();
-        $customers = Customer::all();
-        $users = User::whereIn('role', ['cashier', 'admin', 'staff'])->get();
+        // Only THIS vertical's customers — using Customer::all() attached sales to
+        // another vertical's customer and left that customer mistagged, so it
+        // then appeared in the wrong business's customer list.
+        $customers = Customer::where('business_type', $this->type)->get();
+        $users = User::where('business_type', $this->type)->whereIn('role', ['cashier', 'admin', 'staff'])->get();
         $waiters = $this->waiters();
         $tables = $this->isRestaurant ? DB::table('restaurant_tables')->get() : collect();
 
@@ -827,7 +835,7 @@ class BusinessTypeDemoSeeder extends Seeder
 
     private function seedPurchases(): void
     {
-        $suppliers = Supplier::all();
+        $suppliers = Supplier::where('business_type', $this->type)->get();
         $adminId = $this->adminId();
         $products = Product::where('business_type', $this->type)->get();
 
@@ -887,6 +895,9 @@ class BusinessTypeDemoSeeder extends Seeder
                 'amount' => rand(800, 25000),
                 'expense_date' => now()->subDays(rand(1, 30))->toDateString(),
                 'reference' => 'DEMO-EXP-'.$i,
+                // Tagged so the dashboard / P&L totals for one vertical never
+                // include another vertical's expenses.
+                'business_type' => $this->type,
             ]);
         }
     }
@@ -956,7 +967,7 @@ class BusinessTypeDemoSeeder extends Seeder
     {
         $adminId = $this->adminId();
         $products = Product::where('business_type', $this->type)->get();
-        $customers = Customer::all();
+        $customers = Customer::where('business_type', $this->type)->get();
 
         for ($i = 1; $i <= 6; $i++) {
             $picked = $products->random(rand(1, 2));
@@ -1008,7 +1019,7 @@ class BusinessTypeDemoSeeder extends Seeder
 
     private function seedLedgers(): void
     {
-        $customers = Customer::all();
+        $customers = Customer::where('business_type', $this->type)->get();
         foreach ($customers->take(6) as $c) {
             $amount = $c->balance > 0 ? $c->balance : rand(1500, 20000);
             CustomerLedgerEntry::create([
@@ -1022,7 +1033,7 @@ class BusinessTypeDemoSeeder extends Seeder
             $c->update(['balance' => $amount]);
         }
 
-        $suppliers = Supplier::all();
+        $suppliers = Supplier::where('business_type', $this->type)->get();
         foreach ($suppliers->take(6) as $s) {
             $amount = $s->payable > 0 ? $s->payable : rand(5000, 40000);
             SupplierLedgerEntry::create([

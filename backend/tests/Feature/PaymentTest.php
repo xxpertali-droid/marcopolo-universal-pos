@@ -98,6 +98,61 @@ class PaymentTest extends TestCase
         ])->assertStatus(422);
     }
 
+    /**
+     * The standalone payment endpoint posts the double-entry journal for the
+     * tenders (it does not rely on the order-creation path, which is not run for
+     * an already-created order). Debit cash/bank per tender, credit SALES.
+     */
+    public function test_standalone_payment_posts_balanced_ledger(): void
+    {
+        $m = $this->methods();
+        $order = $this->order(100.00);
+
+        Sanctum::actingAs($this->user('cashier'));
+        $this->postJson("/api/v1/orders/{$order->id}/payments", [
+            'payments' => [
+                ['method_id' => $m['cash'], 'amount' => 60],
+                ['method_id' => $m['card'], 'amount' => 40],
+            ],
+        ])->assertStatus(201);
+
+        // CASH debit 60 + BANK debit 40 = SALES credit 100 (balanced).
+        $tx = \App\Models\AccountTransaction::where('reference', $order->order_number)->get();
+        $byAccount = $tx->groupBy(fn ($t) => $t->account->code.'|'.$t->type)
+            ->map(fn ($g) => round($g->sum('amount'), 2));
+
+        $this->assertEquals(60, $byAccount['CASH|debit']);
+        $this->assertEquals(40, $byAccount['BANK|debit']);
+        $this->assertEquals(100, $byAccount['SALES|credit']);
+
+        $debits = $tx->where('type', 'debit')->sum('amount');
+        $credits = $tx->where('type', 'credit')->sum('amount');
+        $this->assertEquals($debits, $credits, 'Journal must balance');
+    }
+
+    /**
+     * Idempotency: an order whose sale was already posted to the ledger (the
+     * POST /orders path posts under the order number) must NOT be re-posted by
+     * the standalone payment endpoint — otherwise revenue is double-counted.
+     */
+    public function test_standalone_payment_does_not_double_post_an_already_journaled_order(): void
+    {
+        $m = $this->methods();
+        $order = $this->order(100.00);
+
+        // Simulate the sale already journaled at order creation.
+        \App\Services\AccountService::post('CASH', 'debit', 100, now()->toDateString(), 'Sale', $order->order_number);
+        \App\Services\AccountService::post('SALES', 'credit', 100, now()->toDateString(), 'Sale', $order->order_number);
+        $before = \App\Models\AccountTransaction::where('reference', $order->order_number)->count();
+
+        Sanctum::actingAs($this->user('cashier'));
+        $this->postJson("/api/v1/orders/{$order->id}/payments", [
+            'payments' => [['method_id' => $m['cash'], 'amount' => 100]],
+        ])->assertStatus(201);
+
+        $this->assertSame($before, \App\Models\AccountTransaction::where('reference', $order->order_number)->count());
+    }
+
     public function test_methods_endpoint(): void
     {
         $this->methods();

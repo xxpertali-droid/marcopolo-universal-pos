@@ -211,6 +211,74 @@ class CateringTest extends TestCase
         $this->assertDatabaseHas('catering_events', ['id' => $eventId, 'status' => 'confirmed']);
     }
 
+    public function test_convert_fails_gracefully_when_menu_product_was_soft_deleted(): void
+    {
+        $admin = $this->admin();
+        $biryani = $this->dish('Biryani', 'BIRY-DEL', 500, 50);
+
+        $eventId = $this->actingAs($admin, 'sanctum')
+            ->postJson('/api/v1/catering-events', [
+                'title' => 'Wedding', 'client_name' => 'Ahmed', 'event_date' => '2026-12-25',
+                'menu' => [['product_id' => $biryani->id, 'quantity' => 10]],
+            ])
+            ->assertStatus(201)
+            ->json('data.id');
+
+        // The dish is removed from the catalog after the event was booked.
+        $biryani->delete();
+
+        $this->actingAs($admin, 'sanctum')
+            ->postJson("/api/v1/catering-events/{$eventId}/convert")
+            ->assertStatus(422)
+            ->assertJsonValidationErrors('menu')
+            ->assertJsonPath('message', 'Biryani is no longer available. Edit the event menu to remove it.');
+    }
+
+    public function test_convert_fails_gracefully_when_menu_product_was_deactivated(): void
+    {
+        $admin = $this->admin();
+        $biryani = $this->dish('Biryani', 'BIRY-INACTIVE', 500, 50);
+
+        $eventId = $this->actingAs($admin, 'sanctum')
+            ->postJson('/api/v1/catering-events', [
+                'title' => 'Wedding', 'client_name' => 'Ahmed', 'event_date' => '2026-12-25',
+                'menu' => [['product_id' => $biryani->id, 'quantity' => 10]],
+            ])
+            ->assertStatus(201)
+            ->json('data.id');
+
+        // The dish is taken off the menu (deactivated) before conversion.
+        $biryani->update(['is_active' => false]);
+
+        $this->actingAs($admin, 'sanctum')
+            ->postJson("/api/v1/catering-events/{$eventId}/convert")
+            ->assertStatus(422)
+            ->assertJsonValidationErrors('menu')
+            ->assertJsonPath('message', 'Biryani is no longer available. Edit the event menu to remove it.');
+    }
+
+    public function test_menu_stores_product_names_for_view_and_error_display(): void
+    {
+        $admin = $this->admin();
+        $biryani = $this->dish('Zafrani Biryani', 'BIRY-NAME', 500, 50);
+
+        $resp = $this->actingAs($admin, 'sanctum')
+            ->postJson('/api/v1/catering-events', [
+                'title' => 'Wedding', 'client_name' => 'Ahmed', 'event_date' => '2026-12-25',
+                'menu' => [['product_id' => $biryani->id, 'quantity' => 10]],
+            ])
+            ->assertStatus(201);
+
+        // The menu snapshot carries the dish name, so the frontend can render it
+        // even after the product is deactivated or deleted.
+        $this->assertSame('Zafrani Biryani', $resp->json('data.menu.0.name'));
+
+        // The name is persisted, not just present in the response.
+        $this->assertDatabaseHas('catering_events', ['id' => $resp->json('data.id')]);
+        $stored = \App\Models\CateringEvent::find($resp->json('data.id'));
+        $this->assertSame('Zafrani Biryani', $stored->menu[0]['name']);
+    }
+
     public function test_cashier_cannot_create_event(): void
     {
         $this->actingAs($this->cashier(), 'sanctum')

@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Api\V1;
 
+use App\Http\Controllers\Concerns\GuardsBusinessType;
 use App\Http\Controllers\Controller;
 use App\Models\PosOrder;
 use App\Models\PosOrderDeal;
@@ -33,6 +34,8 @@ use Illuminate\Validation\ValidationException;
  */
 class RestaurantOrderController extends Controller
 {
+    use GuardsBusinessType;
+
     public function __construct(
         private RestaurantService $restaurant,
         private SaleLineService $lines,
@@ -56,6 +59,18 @@ class RestaurantOrderController extends Controller
             'waiter_id' => 'nullable|integer|exists:users,id',
             'order_type' => 'nullable|in:dine_in,takeaway,delivery',
         ]);
+
+        // M2 (security-reviewer, 2026-12-15): a waiter (user) tagged with another
+        // business type can never be assigned to this vertical's open order.
+        if (! empty($data['waiter_id'])) {
+            $waiterType = User::whereKey($data['waiter_id'])->value('business_type');
+            if (! $this->belongsToActiveBusiness($waiterType)) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'This waiter belongs to another business type.',
+                ], 422);
+            }
+        }
 
         // A table can only host ONE open (pending) tab. Re-selecting an occupied
         // table returns its existing tab so the POS can keep adding items.
@@ -124,6 +139,8 @@ class RestaurantOrderController extends Controller
      */
     public function addItems(Request $request, PosOrder $order)
     {
+        $this->assertInActiveBusiness($order);
+
         $data = $request->validate([
             'items' => 'required|array|min:1',
             'items.*.product_id' => 'required|integer|exists:products,id',
@@ -162,6 +179,8 @@ class RestaurantOrderController extends Controller
      */
     public function settle(Request $request, PosOrder $order)
     {
+        $this->assertInActiveBusiness($order);
+
         $data = $request->validate([
             'method' => 'nullable|string|max:30',
             'paid_amount' => 'nullable|numeric|min:0',

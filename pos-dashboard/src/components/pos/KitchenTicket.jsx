@@ -1,5 +1,6 @@
 import { Icon } from '../../icons.jsx'
 import { formatDateTime } from '../../utils/date.js'
+import { useLocale } from '../../i18n/LocaleContext.jsx'
 
 /**
  * Kitchen Order Ticket (KOT) — a kitchen-facing printout for restaurant and
@@ -15,6 +16,7 @@ export default function KitchenTicket({
   onClose,
   onPrint,
 }) {
+  const { t } = useLocale()
   if (!open || !order) return null
 
   const d = order.created_at ? new Date(order.created_at) : new Date()
@@ -33,25 +35,25 @@ export default function KitchenTicket({
         {/* KOT print area */}
         <div id="kot-print" className="print-area bg-white p-4 text-slate-900 font-mono text-[12px] leading-relaxed">
           <div className="text-center border-b-2 border-slate-900 pb-2 mb-3">
-            <p className="text-base font-bold font-sans">{businessName || 'Kitchen'}</p>
-            <p className="mt-0.5 tracking-widest font-sans font-bold">KITCHEN ORDER TICKET</p>
+            <p className="text-base font-bold font-sans">{businessName || t('kitchenTicket.kitchen')}</p>
+            <p className="mt-0.5 tracking-widest font-sans font-bold">{t('kitchenTicket.title')}</p>
           </div>
 
           <div className="flex justify-between mb-1">
-            <span>Ticket</span>
+            <span>{t('kitchenTicket.ticket')}</span>
             <span className="font-bold">{order.order_number}</span>
           </div>
           <div className="flex justify-between mb-1">
-            <span>Table</span>
+            <span>{t('kitchenTicket.table')}</span>
             <span className="font-bold">{table}</span>
           </div>
           <div className="flex justify-between mb-1">
-            <span>Time</span>
+            <span>{t('kitchenTicket.time')}</span>
             <span>{timeStr}</span>
           </div>
 
           <div className="border-t border-dashed border-slate-400 my-2" />
-          <div className="font-bold mb-1">Items:</div>
+          <div className="font-bold mb-1">{t('kitchenTicket.items')}</div>
           <ol className="list-decimal list-inside space-y-0.5">
             {items.map((it, idx) => (
               <li key={it.id || idx}>
@@ -60,10 +62,10 @@ export default function KitchenTicket({
               </li>
             ))}
           </ol>
-          {items.length === 0 && <p className="text-slate-500">No items</p>}
+          {items.length === 0 && <p className="text-slate-500">{t('kitchenTicket.noItems')}</p>}
 
           <div className="border-t border-dashed border-slate-400 mt-3 pt-2 text-center text-[10px] text-slate-500">
-            <p>Please prepare the items above.</p>
+            <p>{t('kitchenTicket.prepareNote')}</p>
           </div>
         </div>
 
@@ -73,13 +75,13 @@ export default function KitchenTicket({
             onClick={onClose}
             className="flex-1 rounded-xl bg-white py-3 text-sm font-medium text-slate-600 ring-1 ring-slate-200 hover:bg-slate-50"
           >
-            Close
+            {t('common.close')}
           </button>
           <button
             onClick={onPrint}
             className="flex flex-1 items-center justify-center gap-2 rounded-xl bg-navy py-3 text-sm font-semibold text-white hover:bg-navy-700"
           >
-            <Icon name="print" className="h-4 w-4" /> Print KOT
+            <Icon name="print" className="h-4 w-4" /> {t('kitchenTicket.printKot')}
           </button>
         </div>
       </div>

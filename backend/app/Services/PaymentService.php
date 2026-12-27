@@ -5,6 +5,7 @@ namespace App\Services;
 use App\Models\Payment;
 use App\Models\PaymentMethod;
 use App\Models\PosOrder;
+use App\Services\AccountService;
 use Illuminate\Validation\ValidationException;
 
 /**
@@ -20,9 +21,16 @@ class PaymentService
      * transaction; throws ValidationException (rolling back) when the lines do
      * not settle the order.
      *
+     * $postLedger: when true (standalone POST /orders/{id}/payments), the
+     * double-entry journal is posted for the tenders being recorded — one debit
+     * per method bucket (cash → CASH, card/transfer/mobile → BANK, credit → AR)
+     * and a single SALES credit. The order-creation path already posts the GL
+     * itself from paid/credit totals, so it leaves this false to avoid
+     * double-posting.
+     *
      * @param  array<int, array{method_code?: string, method_id?: int, amount: float, change?: float, reference?: string}>  $lines
      */
-    public function recordForOrder(PosOrder $order, array $lines, ?int $cashRegisterId = null, ?int $userId = null): array
+    public function recordForOrder(PosOrder $order, array $lines, ?int $cashRegisterId = null, ?int $userId = null, bool $postLedger = false): array
     {
         $total = (float) $order->total;
 
@@ -107,7 +115,51 @@ class PaymentService
             'credit_amount' => round($creditTotal, 2),
         ]);
 
+        if ($postLedger) {
+            $this->postTenderLedger($order, $lines, $userId);
+        }
+
         return $payments;
+    }
+
+    /**
+     * Post the double-entry journal for the tenders just recorded. The lines
+     * settle the order total exactly (validated by the caller), so the entry is
+     * balanced: debit each tender's account (cash → CASH, credit → AR, else
+     * BANK) for its net, and credit SALES for the order total. Mirrors
+     * OrderController::postSplitSaleToLedger so a standalone payment records
+     * the same accounts a sale created via POST /orders would.
+     *
+     * Idempotent against the order-creation path: if the sale was already
+     * posted to the ledger under this order's number (POST /orders), this does
+     * nothing — re-posting would double-count revenue. Only an order that was
+     * never journaled gets the sale entry from here.
+     *
+     * @param  array<int, array{amount: float, change?: float}>  $lines
+     */
+    private function postTenderLedger(PosOrder $order, array $lines, ?int $userId): void
+    {
+        AccountService::ensureSystemAccounts();
+
+        $alreadyPosted = \App\Models\AccountTransaction::where('reference', $order->order_number)->exists();
+        if ($alreadyPosted) {
+            return;
+        }
+
+        $date = now()->toDateString();
+        $desc = 'Sale '.$order->order_number;
+
+        foreach ($lines as $line) {
+            $method = $this->resolveMethod($line);
+            $net = round((float) ($line['amount'] ?? 0) - (float) ($line['change'] ?? 0), 2);
+            if ($net <= 0) {
+                continue;
+            }
+            $account = $method->code === 'credit' ? 'AR' : ($method->is_cash ? 'CASH' : 'BANK');
+            AccountService::post($account, 'debit', $net, $date, $desc, $order->order_number, $userId);
+        }
+
+        AccountService::post('SALES', 'credit', (float) $order->total, $date, $desc, $order->order_number, $userId);
     }
 
     /**

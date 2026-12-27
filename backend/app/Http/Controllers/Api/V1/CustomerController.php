@@ -2,21 +2,29 @@
 
 namespace App\Http\Controllers\Api\V1;
 
+use App\Http\Controllers\Concerns\GuardsBusinessType;
+use App\Http\Controllers\Concerns\HandlesBulkActions;
 use App\Http\Controllers\Controller;
 use App\Models\Customer;
 use App\Models\PosOrder;
+use App\Models\Setting;
 use App\Services\AccountService;
 use Illuminate\Http\Request;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
 class CustomerController extends Controller
 {
+    use GuardsBusinessType;
+    use HandlesBulkActions;
+
     public function index(Request $request)
     {
         $per = min(max((int) $request->input('per_page', 10), 1), 100);
 
         $query = Customer::withSum('orders', 'total')
+            ->inActiveBusiness()
             ->when($request->filled('q'), function ($q) use ($request) {
                 $s = $request->string('q');
                 $q->where(fn ($w) => $w->where('name', 'like', "%{$s}%")
@@ -71,13 +79,21 @@ class CustomerController extends Controller
             'credit_limit' => 'nullable|numeric|min:0',
         ]);
 
-        $customer = Customer::create($data);
+        $customer = Customer::create([
+            ...$data,
+            // Ownership: a customer created under this business is tagged with
+            // the active business type so another vertical can never reference
+            // it. (A customer with no orders is otherwise adoptable by any scope.)
+            'business_type' => Setting::activeBusinessType(),
+        ]);
 
         return response()->json(['success' => true, 'message' => 'Customer created', 'data' => $customer], 201);
     }
 
     public function show(Customer $customer)
     {
+        $this->assertCustomerInActiveBusiness($customer);
+
         return response()->json([
             'success' => true,
             'message' => 'Customer retrieved',
@@ -92,6 +108,8 @@ class CustomerController extends Controller
 
     public function update(Request $request, Customer $customer)
     {
+        $this->assertCustomerInActiveBusiness($customer);
+
         $data = $request->validate([
             'name' => 'required|string|max:255',
             'phone' => 'nullable|string|max:20|unique:customers,phone,'.$customer->id,
@@ -114,9 +132,79 @@ class CustomerController extends Controller
 
     public function destroy(Customer $customer)
     {
+        $this->assertCustomerInActiveBusiness($customer);
+
         $customer->delete();
 
         return response()->json(['success' => true, 'message' => 'Customer deleted']);
+    }
+
+    /**
+     * Bulk customer actions (admin only). Scoped to the active business type so
+     * selected customers from another vertical can never be processed together.
+     *
+     * Supported actions (whitelisted):
+     *   - delete     hard delete (customers carry their own ledger; no soft deletes)
+     *   - activate   is_active = true (customers have no is_active column; kept
+     *                for API symmetry but not offered in the UI)
+     */
+    public function bulk(Request $request)
+    {
+        return $this->bulkAction($request, Customer::query(), [
+            'delete' => fn (Collection $rows) => $this->bulkDelete($rows),
+        ], 'customers');
+    }
+
+    /**
+     * Bulk payment collection from selected customers (reduces each balance).
+     *
+     * Modes:
+     *   - full    : collect the entire outstanding balance for each customer
+     *   - partial : collect a fixed amount per customer (validated against balance)
+     *
+     * Each customer is processed independently inside the shared transaction, so
+     * one customer with a zero balance is skipped rather than failing the batch.
+     * The whole batch is scoped to the active business type.
+     */
+    public function bulkCollect(Request $request)
+    {
+        return $this->bulkFinancialAction(
+            $request,
+            Customer::query(),
+            [
+                'mode' => 'required|in:full,partial',
+                'amount' => 'required_if:mode,partial|numeric|min:0.01',
+                'description' => 'nullable|string|max:255',
+            ],
+            function (Customer $customer, array $data) use ($request) {
+                $balance = (float) $customer->balance;
+                if ($balance <= 0) {
+                    return ['status' => 'skipped', 'message' => 'No outstanding balance.'];
+                }
+
+                $amount = $data['mode'] === 'full'
+                    ? $balance
+                    : min((float) $data['amount'], $balance);
+
+                if ($amount <= 0) {
+                    return ['status' => 'skipped', 'message' => 'Amount is zero.'];
+                }
+
+                $ref = 'PAY-C-'.$customer->id.'-'.now()->format('ymdHis');
+                $customer->receivePayment($amount, $ref, $data['description'] ?? 'Bulk customer collection', $request->user()->id);
+
+                // Double entry, identical to the single-collection endpoint: the
+                // ledger row alone is not enough — without these posts the general
+                // ledger drifts from AR on every bulk collection.
+                AccountService::post('CASH', 'debit', $amount, now()->toDateString(), 'Payment from '.$customer->name, $ref, $request->user()->id);
+                AccountService::post('AR', 'credit', $amount, now()->toDateString(), 'Payment from '.$customer->name, $ref, $request->user()->id);
+
+                \App\Events\PaymentReceived::dispatch('customer', $customer, (float) $amount, $request->user());
+
+                return ['status' => 'paid', 'amount' => $amount];
+            },
+            'customer collections'
+        );
     }
 
     /**
@@ -219,7 +307,11 @@ class CustomerController extends Controller
         }
 
         $entry = DB::transaction(function () use ($customer, $amount, $request) {
-            $customer = $customer->lockForUpdate()->first();
+            // Lock the route-bound row by its primary key. Calling
+            // lockForUpdate() on a model INSTANCE drops the where-clause (it
+            // becomes `select * from customers for update`), so we re-query
+            // by key here.
+            $customer = Customer::whereKey($customer->getKey())->lockForUpdate()->firstOrFail();
             $ref = 'PAY-C-'.$customer->id.'-'.now()->format('ymdHis');
 
             $entry = $customer->receivePayment($amount, $ref, $request->input('description', 'Payment received'), $request->user()->id);

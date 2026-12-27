@@ -2,17 +2,21 @@
 
 namespace App\Http\Controllers\Api\V1;
 
+use App\Http\Controllers\Concerns\HandlesBulkActions;
 use App\Http\Controllers\Controller;
 use App\Models\Branch;
 use App\Models\Product;
 use App\Models\Setting;
 use App\Models\StockTransfer;
 use Illuminate\Http\Request;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
 class StockTransferController extends Controller
 {
+    use HandlesBulkActions;
+
     /**
      * Transfer history (newest first) with product / branch / user names.
      */
@@ -21,6 +25,7 @@ class StockTransferController extends Controller
         $per = min(max((int) $request->input('per_page', 20), 1), 100);
 
         $transfers = StockTransfer::with('product:id,name,sku', 'fromBranch:id,name,code', 'toBranch:id,name,code', 'user:id,name')
+            ->whereHas('product', fn ($q) => $q->where(Setting::activeBusinessScope()))
             ->latest()
             ->paginate($per)
             ->withQueryString();
@@ -79,12 +84,16 @@ class StockTransferController extends Controller
                     $product->addToBranchStock($data['to_branch_id'], $data['quantity']);
                 } else {
                     // Warehouse → branch: draw from the undivided global pool.
+                    // `warehouseAt()` is DERIVED as stock_quantity - sum(branch_stock),
+                    // so moving units into a branch allocation already reduces the
+                    // pool. Calling adjustStock(-qty) here as well would reduce the
+                    // pool by 2×qty — so only the branch allocation is created and
+                    // the global total stays conserved.
                     if ($product->warehouseAt() < $data['quantity']) {
                         throw ValidationException::withMessages([
                             'quantity' => "Insufficient warehouse stock (available: {$product->warehouseAt()}).",
                         ]);
                     }
-                    $product->adjustStock(-$data['quantity'], 'transfer', "Transfer to {$toBranch->name}", $request->user()->id);
                     $product->addToBranchStock($data['to_branch_id'], $data['quantity']);
                 }
 
@@ -119,5 +128,20 @@ class StockTransferController extends Controller
     private function belongsToActiveBusiness(?string $businessType): bool
     {
         return $businessType === null || $businessType === Setting::activeBusinessType();
+    }
+
+    /**
+     * Bulk stock-transfer actions (admin only). Scoped to the active business
+     * type by HandlesBulkActions (via the product's business tag).
+     *
+     * Supported actions (whitelisted):
+     *   - delete     remove historical transfer rows (history only — does NOT
+     *                reverse the stock movement; use a manual adjustment instead)
+     */
+    public function bulk(Request $request)
+    {
+        return $this->bulkAction($request, StockTransfer::query(), [
+            'delete' => fn (Collection $rows) => $this->bulkDelete($rows),
+        ], 'stock transfers');
     }
 }

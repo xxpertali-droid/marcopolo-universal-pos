@@ -2,15 +2,20 @@
 
 namespace App\Http\Controllers\Api\V1;
 
+use App\Http\Controllers\Concerns\GuardsBusinessType;
+use App\Http\Controllers\Concerns\HandlesBulkActions;
 use App\Http\Controllers\Controller;
 use App\Models\Category;
 use App\Models\Setting;
 use Illuminate\Http\Request;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 
 class CategoryController extends Controller
 {
+    use GuardsBusinessType;
+    use HandlesBulkActions;
     public function index(Request $request)
     {
         $categories = Category::withCount('products')
@@ -104,6 +109,30 @@ class CategoryController extends Controller
             'success' => true,
             'message' => 'Category deleted successfully',
         ]);
+    }
+
+    /**
+     * Bulk category actions (admin only). Scoped to the active business type.
+     * Supported actions: delete (only categories with no products).
+     */
+    public function bulk(Request $request)
+    {
+        return $this->bulkAction($request, Category::query(), [
+            'delete' => function (Collection $rows) {
+                $deleted = 0;
+                $skipped = [];
+                foreach ($rows as $row) {
+                    if ($row->products()->exists()) {
+                        $skipped[] = $row->id;
+                        continue;
+                    }
+                    $row->delete();
+                    $deleted++;
+                }
+
+                return ['processed' => $deleted, 'skipped' => $skipped];
+            },
+        ], 'categories');
     }
 
     /**

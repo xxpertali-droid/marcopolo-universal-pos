@@ -1,9 +1,14 @@
 import { useCallback, useEffect, useState } from 'react'
 import api from '../../api/client.js'
-import { PageHeader, TableShell, EmptyState, Card, fmt, thCls, tdCls, inputCls, labelCls, PrimaryBtn } from '../../components/ui.jsx'
+import { PageHeader, TableShell, EmptyState, Card, fmt, thCls, tdCls, inputCls, labelCls, PrimaryBtn, ErrorBanner } from '../../components/ui.jsx'
 import { Icon } from '../../icons.jsx'
 import { useLocale } from '../../i18n/LocaleContext.jsx'
 import { useCurrency } from '../../utils/currency.js'
+import { useSelectableTable } from '../../hooks/useSelectableTable.js'
+import { SelectionCheckbox } from '../../components/SelectionCheckbox.jsx'
+import { BulkSelectionToolbar } from '../../components/BulkSelectionToolbar.jsx'
+import { BulkConfirmModal } from '../../components/BulkConfirmModal.jsx'
+import { bulk } from '../../utils/bulkApi.js'
 
 const emptyForm = { name: '', phone: '', email: '', address: '' }
 
@@ -34,7 +39,7 @@ function Modal({ title, supplier, mode, onClose, onDone }) {
         <input type="number" step="0.01" min="0.01" value={amount} onChange={(e) => setAmount(e.target.value)} required autoFocus className={inputCls + ' mb-3'} placeholder="0.00" />
         <label className={labelCls}>{t('suppliers.reference')}</label>
         <input value={note} onChange={(e) => setNote(e.target.value)} className={inputCls + ' mb-3'} placeholder={isPurchase ? t('suppliers.purchasePlaceholder') : t('suppliers.paymentPlaceholder')} />
-        {err && <p className="text-sm text-crimson-600 bg-crimson-50 rounded-lg px-3 py-2 mb-3">{err}</p>}
+        {err && <ErrorBanner message={err} className="mb-3" />}
         <PrimaryBtn type="submit" disabled={busy} className="w-full">{busy ? t('suppliers.saving') : t('common.save')}</PrimaryBtn>
       </form>
     </div>
@@ -52,6 +57,11 @@ export default function SuppliersPage() {
   const [busy, setBusy] = useState(false)
   const [modal, setModal] = useState(null) // {supplier, mode}
   const [confirmDelete, setConfirmDelete] = useState(null)
+  const [confirmBulk, setConfirmBulk] = useState(false)
+  const [bulkBusy, setBulkBusy] = useState(false)
+
+  const filtered = rows.filter((s) => String(s.name || '').toLowerCase().includes(q.toLowerCase()) || String(s.phone || '').includes(q))
+  const sel = useSelectableTable({ rows: filtered, getId: (s) => s.id })
 
   const load = useCallback(async () => {
     try {
@@ -80,7 +90,15 @@ export default function SuppliersPage() {
     catch (e) { setError(e.response?.data?.message || t('suppliers.deleteError')) }
   }
 
-  const filtered = rows.filter((s) => String(s.name || '').toLowerCase().includes(q.toLowerCase()) || String(s.phone || '').includes(q))
+  const runBulk = async () => {
+    setBulkBusy(true); setError('')
+    try {
+      await bulk('suppliers', sel.selectedIds, 'delete')
+      sel.clear(); setConfirmBulk(false); await load()
+    } catch (e) {
+      setError(e.response?.data?.message || t('bulk.error')); setConfirmBulk(false)
+    } finally { setBulkBusy(false) }
+  }
 
   return (
     <div className="space-y-6">
@@ -92,7 +110,14 @@ export default function SuppliersPage() {
         <PrimaryBtn onClick={() => setShowForm((s) => !s)}>{showForm ? t('common.cancel') : `+ ${t('suppliers.add')}`}</PrimaryBtn>
       </PageHeader>
 
-      {error && <div className="bg-crimson-50 text-crimson-700 rounded-xl px-4 py-3 text-sm">{error}</div>}
+      {error && <ErrorBanner message={error} />}
+
+      <BulkSelectionToolbar
+        {...sel.toolbarProps}
+        actions={[
+          { key: 'delete', label: t('bulk.delete'), icon: 'trash', tone: 'danger', onClick: () => setConfirmBulk(true) },
+        ]}
+      />
 
       {showForm && (
         <form onSubmit={create} className="bg-white rounded-2xl p-5 shadow-sm ring-1 ring-slate-200/60 grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -107,6 +132,7 @@ export default function SuppliersPage() {
       <TableShell>
         <thead>
           <tr className="border-b border-slate-100 bg-slate-50/60">
+            <th className={`${thCls} w-10`}><SelectionCheckbox {...sel.headerProps} label={t('bulk.selectAll')} /></th>
             <th className={thCls}>{t('common.name')}</th>
             <th className={thCls}>{t('common.phone')}</th>
             <th className={thCls}>{t('common.email')}</th>
@@ -116,7 +142,8 @@ export default function SuppliersPage() {
         </thead>
         <tbody className="divide-y divide-slate-100">
           {filtered.map((s) => (
-            <tr key={s.id} className="hover:bg-slate-50">
+            <tr key={s.id} className={`hover:bg-slate-50 ${sel.isSelected(s.id) ? 'bg-navy-50/60' : ''}`}>
+              <td className={tdCls}><SelectionCheckbox checked={sel.isSelected(s.id)} onChange={() => sel.toggle(s.id)} /></td>
               <td className={`${tdCls} font-semibold text-slate-900`}>{s.name}</td>
               <td className={`${tdCls} text-slate-500`}>{s.phone || '—'}</td>
               <td className={`${tdCls} text-slate-500`}>{s.email || '—'}</td>
@@ -148,6 +175,14 @@ export default function SuppliersPage() {
           onDone={() => { setModal(null); load() }}
         />
       )}
+      <BulkConfirmModal
+        open={confirmBulk}
+        count={sel.selectedCount}
+        message={t('bulk.confirmDelete').replace('{count}', sel.selectedCount)}
+        busy={bulkBusy}
+        onCancel={() => setConfirmBulk(false)}
+        onConfirm={runBulk}
+      />
     </div>
   )
 }

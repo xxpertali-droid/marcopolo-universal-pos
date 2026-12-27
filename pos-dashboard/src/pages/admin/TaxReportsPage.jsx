@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import api from '../../api/client.js'
-import { Card, PageHeader, fmt, EmptyState } from '../../components/ui.jsx'
+import { Card, PageHeader, fmt, EmptyState, ErrorBanner, LoadingState } from '../../components/ui.jsx'
 import ReportToolbar from '../../components/admin/ReportToolbar.jsx'
 import { useLocale } from '../../i18n/LocaleContext.jsx'
 import { useCurrency } from '../../utils/currency.js'
@@ -48,7 +48,7 @@ export default function TaxReportsPage() {
   return (
     <div className="space-y-6">
       <PageHeader title={t('nav.taxReports')} subtitle={t('taxReports.subtitle')} />
-      {error && <div className="bg-crimson-50 text-crimson-700 rounded-xl px-4 py-3 text-sm">{error}</div>}
+      {error && <ErrorBanner message={error} />}
 
       <ReportToolbar
         from={from} to={to}
@@ -77,7 +77,7 @@ export default function TaxReportsPage() {
           <h2 className="font-semibold text-slate-800">{t('taxReports.monthlyTrend')}</h2>
         </div>
         {loading ? (
-          <div className="grid place-items-center py-16 text-sm text-slate-400">Loading…</div>
+          <LoadingState />
         ) : rows.length === 0 ? (
           <EmptyState label={t('taxReports.empty')} />
         ) : (

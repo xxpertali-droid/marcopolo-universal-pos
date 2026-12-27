@@ -82,6 +82,15 @@ class Product extends Model
 
     protected $saleBranchId = null;
 
+    /**
+     * Serialized "effectively unlimited" availability for a non-inventory
+     * service. `availableAt()` returns PHP_INT_MAX so validation never refuses a
+     * service; this smaller sentinel is what actually reaches clients, so it is
+     * a safe JS number (Number.MAX_SAFE_INTEGER ~ 9e15) and can never render as
+     * a precision-mangled huge digit string in the catalog.
+     */
+    public const UNLIMITED_AVAILABLE_STOCK = 999999;
+
     public function category(): BelongsTo
     {
         return $this->belongsTo(Category::class);
@@ -263,7 +272,10 @@ class Product extends Model
     public function availableAt(?int $branchId): float
     {
         if (! $this->tracksStock()) {
-            return PHP_INT_MAX;
+            // A service has no countable on-hand stock; report a large-but-safe
+            // number so validation never refuses it yet the value survives JSON
+            // round-trips and JS parsing without precision loss.
+            return self::UNLIMITED_AVAILABLE_STOCK;
         }
 
         if (! $branchId) {

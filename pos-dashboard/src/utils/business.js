@@ -127,7 +127,7 @@ export function modulesForBusinessType(value) {
 // barcode, unit, prices, stock, low-stock threshold, active) are always on.
 export const PRODUCT_ATTRIBUTES = {
   retail: ['discount_percent', 'loyalty_points', 'wholesale_price'],
-  grocery: ['discount_percent', 'is_weighable', 'weight_value', 'perishable', 'expiry_date'],
+  grocery: ['discount_percent', 'is_weighable', 'weight_value', 'perishable', 'expiry_date', 'min_order_qty'],
   restaurant: ['discount_percent'],
   bakery: ['discount_percent', 'is_weighable', 'weight_value', 'perishable', 'expiry_date'],
   medical: ['perishable', 'expiry_date', 'generic_name', 'dosage_strength'],
@@ -136,7 +136,12 @@ export const PRODUCT_ATTRIBUTES = {
   wholesale: ['discount_percent', 'wholesale_price', 'min_order_qty'],
   electronics: ['discount_percent'],
   garments: ['discount_percent', 'loyalty_points'],
-  general: ['discount_percent'],
+  // General is the universal vertical: it surfaces the base fields plus the
+  // universal business attributes (wholesale pricing, min order qty, weighing,
+  // perishable/expiry tracking, loyalty) so a general-purpose store can use any
+  // of them. Pharmacy-only fields (generic_name, dosage_strength) stay isolated
+  // to the medical type (mirrors backend BusinessType::verticalProductAttributes).
+  general: ['discount_percent', 'wholesale_price', 'min_order_qty', 'is_weighable', 'weight_value', 'perishable', 'expiry_date', 'loyalty_points'],
 }
 
 // Human labels for each business-specific product attribute.

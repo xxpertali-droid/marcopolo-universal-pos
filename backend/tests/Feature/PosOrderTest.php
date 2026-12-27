@@ -256,4 +256,69 @@ class PosOrderTest extends TestCase
         $this->assertSame(8, (int) $product->fresh()->stock_quantity);
         $this->assertDatabaseCount('pos_order_items', 1);
     }
+
+    /**
+     * M4/M6: a sale that fails validation (here: requesting more stock than the
+     * product has) must leave BOTH inventory and the financial ledger untouched —
+     * the whole unit of work rolls back. No order, no stock adjustment, no
+     * account transaction, no variant decrement.
+     */
+    public function test_failed_sale_does_not_modify_inventory_or_financials(): void
+    {
+        Setting::set('tax_rate', (string) Setting::DEFAULT_TAX_RATE);
+        $cashier = $this->makeUser('cashier');
+        $product = $this->makeProduct(price: 10, stock: 3); // only 3 in stock
+        Sanctum::actingAs($cashier);
+
+        $before = \App\Models\StockAdjustment::count();
+        $beforeTx = \App\Models\AccountTransaction::count();
+
+        // Request 5 units when only 3 exist -> 422.
+        $this->postJson('/api/v1/orders', [
+            'items' => [['product_id' => $product->id, 'quantity' => 5]],
+            'payment_method' => 'card',
+        ])->assertStatus(422);
+
+        // Stock unchanged, no order, no stock-adjustment, no ledger entry.
+        $this->assertDatabaseHas('products', ['id' => $product->id, 'stock_quantity' => 3]);
+        $this->assertSame(0, PosOrder::count());
+        $this->assertSame($before, \App\Models\StockAdjustment::count());
+        $this->assertSame($beforeTx, \App\Models\AccountTransaction::count());
+    }
+
+    /**
+     * M6: quantity/weight caps are enforced at the request boundary, so a
+     * malformed client cannot post an absurd total (which would inflate loyalty,
+     * AR and stock deductions). Over-cap is refused before any write.
+     */
+    public function test_order_rejects_quantity_over_cap(): void
+    {
+        $cashier = $this->makeUser('cashier');
+        $product = $this->makeProduct(price: 10, stock: 9999999);
+        Sanctum::actingAs($cashier);
+
+        // 1,000,001 > the 1,000,000 cap in StoreOrderRequest.
+        $this->postJson('/api/v1/orders', [
+            'items' => [['product_id' => $product->id, 'quantity' => 1000001]],
+            'payment_method' => 'card',
+        ])->assertStatus(422);
+
+        $this->assertSame(0, PosOrder::count());
+        $this->assertDatabaseHas('products', ['id' => $product->id, 'stock_quantity' => 9999999]);
+    }
+
+    public function test_order_rejects_weight_over_cap(): void
+    {
+        $cashier = $this->makeUser('cashier');
+        $product = $this->makeProduct(price: 10, stock: 9999999);
+        Sanctum::actingAs($cashier);
+
+        // 1,000,001 kg > the 1,000,000 cap on weight.
+        $this->postJson('/api/v1/orders', [
+            'items' => [['product_id' => $product->id, 'quantity' => 1, 'weight' => 1000001]],
+            'payment_method' => 'card',
+        ])->assertStatus(422);
+
+        $this->assertSame(0, PosOrder::count());
+    }
 }

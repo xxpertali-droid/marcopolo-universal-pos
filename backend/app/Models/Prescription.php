@@ -12,7 +12,7 @@ class Prescription extends Model
 
     protected $fillable = [
         'patient_name', 'patient_phone', 'patient_age', 'doctor_name', 'doctor_id',
-        'note', 'items', 'total', 'user_id', 'pos_order_id', 'status',
+        'note', 'items', 'total', 'user_id', 'pos_order_id', 'status', 'business_type',
     ];
 
     protected $casts = [

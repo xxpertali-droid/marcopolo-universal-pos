@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import api from '../../api/client.js'
-import { Card, PageHeader, EmptyState, inputCls, labelCls, PrimaryBtn, GhostBtn, fmt } from '../../components/ui.jsx'
+import { Card, PageHeader, EmptyState, inputCls, labelCls, PrimaryBtn, GhostBtn, fmt, ErrorBanner, LoadingState } from '../../components/ui.jsx'
 import { Icon } from '../../icons.jsx'
 import { useLocale } from '../../i18n/LocaleContext.jsx'
 import { useCurrency } from '../../utils/currency.js'
@@ -60,7 +60,7 @@ export default function StaffPage() {
       setLoading(true); setError('')
       try {
         await Promise.all([loadRoster(), loadShifts(), loadAttendance(), loadCommission(), loadLookups()])
-      } catch (e) { setError(e.response?.data?.message || 'Could not load staff data.') } finally { setLoading(false) }
+      } catch (e) { setError(e.response?.data?.message || t('staff.couldNotLoadStaff')) } finally { setLoading(false) }
     })()
   }, [loadRoster, loadShifts, loadAttendance, loadCommission, loadLookups])
 
@@ -97,13 +97,13 @@ export default function StaffPage() {
   const setShiftStatus = async (s, status) => {
     setBusy(true); setError('')
     try { await api.patch(`/employee-shifts/${s.id}/status`, { status }); await loadShifts() }
-    catch (e) { setError(e.response?.data?.message || 'Could not update the shift.') } finally { setBusy(false) }
+    catch (e) { setError(e.response?.data?.message || t('staff.couldNotUpdateShift')) } finally { setBusy(false) }
   }
 
   const deleteShift = async (id) => {
     setBusy(true); setError('')
     try { await api.delete(`/employee-shifts/${id}`); setConfirmDeleteShift(null); await loadShifts() }
-    catch (e) { setError(e.response?.data?.message || 'Could not delete the shift.') } finally { setBusy(false) }
+    catch (e) { setError(e.response?.data?.message || t('staff.couldNotDeleteShift')) } finally { setBusy(false) }
   }
 
   const openEditEmp = (u) => {
@@ -144,7 +144,7 @@ export default function StaffPage() {
   return (
     <div className="space-y-6">
       <PageHeader title={t('nav.staff')} subtitle={t('staff.subtitle')} />
-      {error && <div className="bg-crimson-50 text-crimson-700 rounded-xl px-4 py-3 text-sm">{error}</div>}
+      {error && <ErrorBanner message={error} />}
 
       <div className="flex gap-2 border-b border-slate-200">
         {tabs.map((x) => (
@@ -159,7 +159,7 @@ export default function StaffPage() {
       </div>
 
       {loading ? (
-        <Card className="grid place-items-center py-16 text-sm text-slate-400">Loading…</Card>
+        <Card><LoadingState /></Card>
       ) : tab === 'roster' ? (
         <Card className="overflow-hidden">
           <div className="overflow-x-auto">
@@ -250,7 +250,7 @@ export default function StaffPage() {
                             </button>
                             {confirmDeleteShift === s.id ? (
                               <>
-                                <button onClick={() => deleteShift(s.id)} disabled={busy} className="rounded-lg bg-crimson-600 px-2 py-1.5 text-xs font-semibold text-white">OK</button>
+                                <button onClick={() => deleteShift(s.id)} disabled={busy} className="rounded-lg bg-crimson-600 px-2 py-1.5 text-xs font-semibold text-white">{t('common.ok')}</button>
                                 <button onClick={() => setConfirmDeleteShift(null)} className="rounded-lg bg-white px-2 py-1.5 text-xs text-slate-500 ring-1 ring-slate-200">✕</button>
                               </>
                             ) : (
@@ -395,7 +395,7 @@ export default function StaffPage() {
                 <input value={shiftForm.notes} onChange={(e) => setF('notes', e.target.value)} className={inputCls} placeholder={t('staff.notesPlaceholder')} />
               </div>
             </div>
-            {error && <p className="text-sm text-crimson-600 bg-crimson-50 rounded-lg px-3 py-2 mt-3">{error}</p>}
+            {error && <ErrorBanner message={error} className="mt-3" />}
             <div className="flex justify-end gap-2 mt-5">
               <GhostBtn type="button" onClick={() => setEditingShift(null)}>{t('common.cancel')}</GhostBtn>
               <PrimaryBtn type="submit" disabled={busy}>{busy ? t('common.saving') : t('staff.saveShift')}</PrimaryBtn>
@@ -437,7 +437,7 @@ export default function StaffPage() {
                 <input type="number" min="0" max="100" step="0.01" value={empForm.commission_rate} onChange={(e) => setEmpForm((f) => ({ ...f, commission_rate: e.target.value }))} className={inputCls} />
               </div>
             </div>
-            {error && <p className="text-sm text-crimson-600 bg-crimson-50 rounded-lg px-3 py-2 mt-3">{error}</p>}
+            {error && <ErrorBanner message={error} className="mt-3" />}
             <div className="flex justify-end gap-2 mt-5">
               <GhostBtn type="button" onClick={() => setEditingEmp(null)}>{t('common.cancel')}</GhostBtn>
               <PrimaryBtn type="submit" disabled={busy}>{busy ? t('common.saving') : t('common.save')}</PrimaryBtn>

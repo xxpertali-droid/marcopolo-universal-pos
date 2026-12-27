@@ -3,19 +3,23 @@
 namespace App\Http\Controllers\Api\V1;
 
 use App\Http\Controllers\Controller;
+use App\Http\Controllers\Concerns\HandlesBulkActions;
 use App\Http\Requests\Api\V1\StoreUserRequest;
 use App\Http\Requests\Api\V1\UpdateUserRequest;
 use App\Models\User;
 use App\Services\AuditService;
 use App\Support\RoleHierarchy;
 use Illuminate\Http\Request;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Hash;
 
 class UserController extends Controller
 {
+    use HandlesBulkActions;
     public function index()
     {
         $users = User::select('id', 'name', 'email', 'phone', 'role', 'status', 'branch_id', 'created_at')
+            ->where(\App\Models\Setting::activeBusinessScope())
             ->orderBy('name')
             ->get();
 
@@ -49,6 +53,7 @@ class UserController extends Controller
             'role' => $role,
             'status' => $request->input('status', 'active'),
             'branch_id' => $request->input('branch_id'),
+            'business_type' => \App\Models\Setting::activeBusinessType(),
         ]);
 
         \App\Events\UserAccountChanged::dispatch($user, 'created', $request->user());
@@ -64,6 +69,8 @@ class UserController extends Controller
     public function update(UpdateUserRequest $request, User $user)
     {
         $data = $request->only(['name', 'email', 'phone', 'role', 'status', 'branch_id']);
+        // New/edited users always belong to the active business vertical.
+        $data['business_type'] = \App\Models\Setting::activeBusinessType();
         if ($request->filled('password')) {
             $data['password'] = Hash::make($request->password);
         }
@@ -168,5 +175,21 @@ class UserController extends Controller
             'success' => true,
             'message' => 'User deleted successfully',
         ]);
+    }
+
+    /**
+     * Bulk user actions (admin only). Scoped to the active business type.
+     * Supported actions: activate, deactivate.
+     *
+     * Bulk DELETE is intentionally NOT offered: user deletion has role-hierarchy
+     * safeguards (last admin/super owner, self-delete) that a bulk endpoint must
+     * not bypass. Use the per-row delete for those cases.
+     */
+    public function bulk(Request $request)
+    {
+        return $this->bulkAction($request, User::query(), [
+            'activate' => fn (Collection $rows) => $rows->each->update(['status' => 'active'])->count(),
+            'deactivate' => fn (Collection $rows) => $rows->each->update(['status' => 'inactive'])->count(),
+        ], 'users');
     }
 }

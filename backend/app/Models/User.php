@@ -32,6 +32,7 @@ class User extends Authenticatable
         'role',
         'status',
         'branch_id',
+        'business_type',
         'locale',
         'avatar',
         'notification_prefs',

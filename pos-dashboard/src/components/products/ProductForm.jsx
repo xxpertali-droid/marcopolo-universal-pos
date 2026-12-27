@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import api from '../../api/client.js'
 import ProductVariantsEditor from './ProductVariantsEditor.jsx'
 import { useLocale } from '../../i18n/LocaleContext.jsx'
+import { ErrorBanner } from '../ui.jsx'
 import { useBusiness } from '../../context/BusinessContext.jsx'
 import { productAttributesForBusinessType, PRODUCT_ATTRIBUTE_LABELS, normalizeBusinessType, businessTypeLabel } from '../../utils/business.js'
 
@@ -114,15 +115,28 @@ export default function ProductForm({ open, product, categories, onClose, onSave
     setBusy(true)
     setError('')
     try {
+      // Build the payload explicitly — NEVER spread `...form` here. The form
+      // state carries every business-specific attribute key (so fields hidden
+      // for the active vertical keep their value in state), and spreading it
+      // would send irrelevant fields (e.g. `min_order_qty: 0` or
+      // `is_weighable: false`) to a vertical that does not support them, which
+      // the backend then rejects with a per-vertical validation error. Base
+      // fields are always included; business attributes are added only when
+      // the active vertical surfaces them (mirrors StoreProductRequest).
       const payload = {
-        ...form,
+        name: form.name,
         category_id: Number(form.category_id),
         brand_id: form.brand_id ? Number(form.brand_id) : null,
         unit_id: form.unit_id ? Number(form.unit_id) : null,
+        sku: form.sku || null,
+        barcode: form.barcode || null,
+        emoji: form.emoji || null,
+        description: form.description || null,
         purchase_price: Number(form.purchase_price || 0),
         selling_price: Number(form.selling_price || 0),
         stock_quantity: Number(form.stock_quantity || 0),
         low_stock_threshold: Number(form.low_stock_threshold || 0),
+        is_active: form.is_active,
         // Business-specific attributes: only those relevant to the active
         // vertical are sent (empty values are omitted so legacy records are
         // never overwritten with blanks). The backend enforces the same
@@ -175,7 +189,7 @@ export default function ProductForm({ open, product, categories, onClose, onSave
           <button type="button" onClick={onClose} className="text-slate-400 hover:text-slate-600">✕</button>
         </div>
 
-        {error && <div className="mb-4 bg-red-50 text-red-700 rounded-xl px-3 py-2 text-sm">{error}</div>}
+        {error && <ErrorBanner message={error} className="mb-4" />}
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <div className="sm:col-span-2">

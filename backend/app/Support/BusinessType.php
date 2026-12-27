@@ -367,7 +367,7 @@ class BusinessType
     {
         return [
             self::RETAIL => ['discount_percent', 'loyalty_points', 'wholesale_price'],
-            self::GROCERY => ['discount_percent', 'is_weighable', 'weight_value', 'perishable', 'expiry_date'],
+            self::GROCERY => ['discount_percent', 'is_weighable', 'weight_value', 'perishable', 'expiry_date', 'min_order_qty'],
             self::RESTAURANT => ['discount_percent'],
             self::BAKERY => ['discount_percent', 'is_weighable', 'weight_value', 'perishable', 'expiry_date'],
             self::MEDICAL => ['perishable', 'expiry_date', 'generic_name', 'dosage_strength'],
@@ -376,7 +376,16 @@ class BusinessType
             self::WHOLESALE => ['discount_percent', 'wholesale_price', 'min_order_qty'],
             self::ELECTRONICS => ['discount_percent'],
             self::GARMENTS => ['discount_percent', 'loyalty_points'],
-            self::GENERAL => ['discount_percent'],
+            // General is the universal vertical: it surfaces the base product
+            // fields plus the universal business attributes (wholesale pricing,
+            // min order qty, weighing, perishable/expiry tracking, loyalty) so a
+            // general-purpose store can use any of them. Pharmacy-only fields
+            // (generic_name, dosage_strength) stay isolated to the medical type.
+            self::GENERAL => [
+                'discount_percent', 'wholesale_price', 'min_order_qty',
+                'is_weighable', 'weight_value', 'perishable', 'expiry_date',
+                'loyalty_points',
+            ],
         ];
     }
 

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import api from '../../../api/client.js'
-import { Card, EmptyState, PrimaryBtn, GhostBtn, StatusBadge, fmt, inputCls, labelCls } from '../../../components/ui.jsx'
+import { Card, EmptyState, PrimaryBtn, GhostBtn, StatusBadge, fmt, inputCls, labelCls, ErrorBanner, LoadingState } from '../../../components/ui.jsx'
 import { useLocale } from '../../../i18n/LocaleContext.jsx'
 import { Icon } from '../../../icons.jsx'
 
@@ -133,10 +133,10 @@ export default function EnquiriesPage() {
         <PrimaryBtn onClick={openNew}>+ {t('catering.enqNew')}</PrimaryBtn>
       </div>
 
-      {error && <div className="bg-crimson-50 text-crimson-700 rounded-xl px-4 py-3 text-sm">{error}</div>}
+      {error && <ErrorBanner message={error} />}
 
       {loading ? (
-        <Card className="grid place-items-center py-16 text-sm text-slate-400">{t('common.loading')}…</Card>
+        <Card><LoadingState /></Card>
       ) : rows.length === 0 ? (
         <Card><EmptyState label={t('catering.enqEmpty')} /></Card>
       ) : (
@@ -238,7 +238,7 @@ export default function EnquiriesPage() {
                 </select>
               </div>
             </div>
-            {error && <p className="text-sm text-crimson-600 bg-crimson-50 rounded-lg px-3 py-2 mt-3">{error}</p>}
+            {error && <ErrorBanner message={error} className="mt-3" />}
             <div className="flex justify-end gap-2 mt-5"><GhostBtn type="button" onClick={() => setEditing(null)}>{t('common.cancel')}</GhostBtn><PrimaryBtn type="submit" disabled={busy}>{busy ? t('common.saving') : t('catering.enqSave')}</PrimaryBtn></div>
           </div>
         </form>
@@ -278,7 +278,7 @@ export default function EnquiriesPage() {
           <div className="relative w-full max-w-sm rounded-2xl bg-white p-6 shadow-2xl">
             <h2 className="text-lg font-bold mb-1">{t('catering.enqConvert')}</h2>
             <p className="text-sm text-slate-500 mb-4">{t('catering.enqConvertDesc')}</p>
-            {error && <p className="text-sm text-crimson-600 bg-crimson-50 rounded-lg px-3 py-2 mt-3">{error}</p>}
+            {error && <ErrorBanner message={error} className="mt-3" />}
             <div className="flex justify-end gap-2 mt-5"><GhostBtn type="button" onClick={() => setConvertFor(null)}>{t('common.cancel')}</GhostBtn><PrimaryBtn type="submit" disabled={busy}>{busy ? t('common.saving') : t('catering.enqConvert')}</PrimaryBtn></div>
           </div>
         </form>

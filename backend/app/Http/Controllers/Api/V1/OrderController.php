@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Api\V1;
 
 use App\Http\Controllers\Concerns\GuardsBusinessType;
+use App\Http\Controllers\Concerns\HandlesBulkActions;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Api\V1\StoreOrderRequest;
 use App\Models\CashRegister;
@@ -31,6 +32,7 @@ use Illuminate\Validation\ValidationException;
 class OrderController extends Controller
 {
     use GuardsBusinessType;
+    use HandlesBulkActions;
 
     public const TAX_RATE = 0.0875;
 
@@ -105,8 +107,35 @@ class OrderController extends Controller
 
                 foreach ($order->items as $item) {
                     $product = Product::find($item->product_id);
+                    $baseQty = (int) $item->quantity;
                     if ($product) {
-                        $product->adjustStock((int) $item->quantity, 'refund', $reason, $request->user()->id, $order->branch_id);
+                        // Unit conversions mean the aggregate was decremented by the
+                        // BASE quantity while the line stores the SOLD quantity; the
+                        // refund must therefore add back the same base quantity the
+                        // sale removed (the serials/batches/variants below are per
+                        // sold unit, matching how the sale handled them).
+                        $restoreQty = $baseQty;
+                        $product->adjustStock($restoreQty, 'refund', $reason, $request->user()->id, $order->branch_id);
+                    }
+                    // Variant-tracked lines: the sale decremented the variant's own
+                    // stock in addition to the aggregate, so the refund must put it
+                    // back too — otherwise the variant stays permanently short.
+                    if (! empty($item->variant_id)) {
+                        $variant = ProductVariant::find($item->variant_id);
+                        if ($variant) {
+                            $variant->stock_quantity = (int) $variant->stock_quantity + (int) $item->quantity;
+                            $variant->save();
+                        }
+                    }
+                    // Batch-tracked lines: the sale drew from specific FEFO lots and
+                    // recorded which one on the line, so return the units to that
+                    // same lot — otherwise the batch stays permanently short.
+                    if (! empty($item->batch_id)) {
+                        $batch = ProductBatch::find($item->batch_id);
+                        if ($batch) {
+                            $batch->quantity = (int) $batch->quantity + (int) $item->quantity;
+                            $batch->save();
+                        }
                     }
                     // Serial-tracked items: the returned unit physically comes
                     // back to the store, so its serial is re-sellable again.
@@ -194,7 +223,10 @@ class OrderController extends Controller
     {
         $clientRef = $request->input('client_ref');
         if ($clientRef) {
-            $existing = PosOrder::where('client_ref', $clientRef)->first();
+            // M1 (security-reviewer, 2026-12-15): the idempotency lookup must be
+            // business-scoped. Without it, a client could send another business
+            // type's `client_ref` and read that order's data (cross-type leak).
+            $existing = PosOrder::inActiveBusiness()->where('client_ref', $clientRef)->first();
             if ($existing) {
                 return response()->json([
                     'success' => true,
@@ -219,6 +251,25 @@ class OrderController extends Controller
                 'message' => $e->getMessage(),
                 'errors' => $e->errors(),
             ], 422);
+        } catch (\Throwable $e) {
+            // L5 (security-reviewer, 2026-12-15): a client_ref idempotency race —
+            // two offline devices retry the same ref concurrently. The unique
+            // index lets only one insert win; the loser's insert violates
+            // client_ref uniqueness and the bounded retry exhausts itself. In
+            // that window the winning order is now committed, so resolve the
+            // conflict by returning the business-scoped existing order instead
+            // of surfacing a 500. No order is ever double-created (unique index).
+            if ($clientRef) {
+                $existing = PosOrder::inActiveBusiness()->where('client_ref', $clientRef)->first();
+                if ($existing) {
+                    return response()->json([
+                        'success' => true,
+                        'message' => "Order {$existing->order_number} already recorded",
+                        'data' => $existing->load('items'),
+                    ], 200);
+                }
+            }
+            throw $e;
         }
 
         // Real business event -> in-app notifications (post-commit).
@@ -252,9 +303,40 @@ class OrderController extends Controller
                 // Wholesale minimum-order enforcement (feature-flag gated).
                 $applyMinOrder = \App\Support\BusinessType::activeFlagEnabled('min_order_enabled');
                 // Resolve the customer early so price-level (Retail/Wholesale/
-                // Dealer) billing can pick the right price per line.
+                // Dealer) billing can pick the right price per line. Ownership:
+                // a customer explicitly tagged with another business type is
+                // rejected (an untagged/shared customer book belongs everywhere).
                 $customerId = $request->input('customer_id');
                 $customer = $customerId ? Customer::find($customerId) : null;
+                if ($customer && ! $this->belongsToActiveBusiness($customer->business_type)) {
+                    throw ValidationException::withMessages([
+                        'customer_id' => 'This customer belongs to another business type.',
+                    ]);
+                }
+                // M2 (security-reviewer, 2026-12-15): cross-business foreign refs.
+                // `waiter_id` (users) and `kitchen_station_id` (kitchen_stations)
+                // now carry a business_type column, so a client scoped to one
+                // vertical must never reference another vertical's waiter/station.
+                // restaurant_tables is a genuinely shared table (no column), so
+                // table ownership is enforced by the vertical gate itself.
+                $waiterId = $request->input('waiter_id');
+                if ($waiterId) {
+                    $waiterType = \App\Models\User::whereKey($waiterId)->value('business_type');
+                    if (! $this->belongsToActiveBusiness($waiterType)) {
+                        throw ValidationException::withMessages([
+                            'waiter_id' => 'This waiter belongs to another business type.',
+                        ]);
+                    }
+                }
+                $stationId = $request->input('kitchen_station_id');
+                if ($stationId) {
+                    $stationType = \App\Models\KitchenStation::whereKey($stationId)->value('business_type');
+                    if (! $this->belongsToActiveBusiness($stationType)) {
+                        throw ValidationException::withMessages([
+                            'kitchen_station_id' => 'This kitchen station belongs to another business type.',
+                        ]);
+                    }
+                }
                 $products = Product::whereIn('id', $lines->pluck('product_id'))
                     ->with('productUnits')
                     ->lockForUpdate()
@@ -297,10 +379,18 @@ class OrderController extends Controller
                 // Prescription items for the sale (if any), loaded once so the
                 // per-line prescription-required check below is not N+1. A
                 // prescription-only medicine must be covered by the supplied
-                // prescription to be dispensed.
+                // prescription to be dispensed. Ownership: a prescription whose
+                // items belong to another business type is rejected (derived
+                // from its line items' products — prescriptions carry no tag).
                 $prescriptionItems = [];
                 if ($request->filled('prescription_id')) {
-                    $prescriptionItems = (array) (\App\Models\Prescription::find($request->input('prescription_id'))?->items ?? []);
+                    $prescription = \App\Models\Prescription::find($request->input('prescription_id'));
+                    if ($prescription && ! $this->prescriptionBelongsToActiveBusiness($prescription)) {
+                        throw ValidationException::withMessages([
+                            'prescription_id' => 'This prescription belongs to another business type.',
+                        ]);
+                    }
+                    $prescriptionItems = (array) ($prescription?->items ?? []);
                 }
 
                 // Effective unit price for a line is resolved by linePricing()
@@ -419,6 +509,11 @@ class OrderController extends Controller
                             'redeem_points' => 'The selected customer no longer exists.',
                         ]);
                     }
+                    if (! $this->belongsToActiveBusiness($redeemCustomer->business_type)) {
+                        throw ValidationException::withMessages([
+                            'redeem_points' => 'This customer belongs to another business type.',
+                        ]);
+                    }
                     if ((int) $redeemCustomer->loyalty_points < $redeemPoints) {
                         throw ValidationException::withMessages([
                             'redeem_points' => 'The customer has only '.$redeemCustomer->loyalty_points.' points.',
@@ -473,7 +568,10 @@ class OrderController extends Controller
                 $resolvedDeals = [];
                 $dealLines = $request->input('deals');
                 if (! empty($dealLines) && is_array($dealLines)) {
-                    $deals = \App\Models\Deal::whereIn('id', collect($dealLines)->pluck('deal_id'))->get()->keyBy('id');
+                    $deals = \App\Models\Deal::whereIn('id', collect($dealLines)->pluck('deal_id'))
+                        ->where(\App\Models\Setting::activeBusinessScope())
+                        ->get()
+                        ->keyBy('id');
                     foreach ($dealLines as $d) {
                         $deal = $deals->get($d['deal_id']);
                         if (! $deal || ! $deal->isCurrentlyValid()) {
@@ -595,6 +693,11 @@ class OrderController extends Controller
                 if ($customerId && $total > 0) {
                     $customer = Customer::find($customerId);
                     if ($customer) {
+                        if (! $this->belongsToActiveBusiness($customer->business_type)) {
+                            throw ValidationException::withMessages([
+                                'customer_id' => 'This customer belongs to another business type.',
+                            ]);
+                        }
                         $customer->accrueLoyalty(
                             (float) $total,
                             $order->order_number,
@@ -690,9 +793,15 @@ class OrderController extends Controller
                             ]);
                         }
                     }
-                    // Remember the batch this line drew from (for the controlled
-                    // drug register) so the audit trail names the exact lot.
+                    // Remember the batch this line drew from — on the controlled
+                    // drug register (exact-lot audit trail) AND on the order line,
+                    // so a refund can return the units to that same lot instead of
+                    // leaving the batch permanently short.
                     $batchByItem[$item->id] = $batchUsed;
+                    if ($batchUsed !== null) {
+                        $item->batch_id = $batchUsed;
+                        $item->save();
+                    }
 
                     // Serial-tracked products: mark the named serials as sold.
                     if (! empty($line['serial_numbers'])) {
@@ -750,10 +859,11 @@ class OrderController extends Controller
                 // Link the dispensed prescription to this sale so the history is
                 // searchable and the dispensed quantities are auditable. (A
                 // prescription is inherently scoped to the active business — its
-                // items were validated against it at creation.)
+                // items were validated against it at creation and re-validated
+                // above, so a foreign prescription is never linked.)
                 if ($prescriptionId = $request->input('prescription_id')) {
                     $prescription = \App\Models\Prescription::find($prescriptionId);
-                    if ($prescription) {
+                    if ($prescription && $this->prescriptionBelongsToActiveBusiness($prescription)) {
                         $prescription->update(['pos_order_id' => $order->id, 'status' => 'dispensed']);
                     }
                 }
@@ -822,6 +932,12 @@ class OrderController extends Controller
                 if ($creditAmount > 0 && $customerId) {
                     $customer = Customer::find($customerId);
 
+                    if (! $customer || ! $this->belongsToActiveBusiness($customer->business_type)) {
+                        throw ValidationException::withMessages([
+                            'customer_id' => 'This customer belongs to another business type.',
+                        ]);
+                    }
+
                     // Credit-limit gate: block a credit sale that would push the
                     // customer over their limit unless an admin explicitly
                     // overrides (audited as a permissioned action).
@@ -863,18 +979,6 @@ class OrderController extends Controller
 
                 return $order;
             });
-    }
-
-    /**
-     * Real business event -> in-app notifications (post-commit).
-        \App\Events\SaleCompleted::dispatch($order, $request->user());
-        app(AuditService::class)->log('order.created', $request->user()->id, ['order_number' => $order->order_number, 'total' => $order->total, 'method' => $order->payment_method], 'Sale completed', PosOrder::class, $order->id);
-
-        return response()->json([
-            'success' => true,
-            'message' => "Order {$order->order_number} completed successfully",
-            'data' => $order->load('items'),
-        ], 201);
     }
 
     /**

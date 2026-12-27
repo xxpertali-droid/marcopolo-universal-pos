@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { Icon } from '../../icons.jsx'
-import { payLabel } from '../ui.jsx'
+import { payMethodLabel } from '../ui.jsx'
 import { formatWithSnapshot, useCurrency } from '../../utils/currency.js'
 import { useBusiness } from '../../context/BusinessContext.jsx'
 import { useLocale } from '../../i18n/LocaleContext.jsx'
@@ -160,7 +160,7 @@ export default function ReceiptModal({
               )}
               <div className="flex justify-between"><span>{t('receipt.tax')}</span><span>{amt(tax)}</span></div>
               <div className={`flex justify-between font-bold ${small ? 'text-sm' : 'text-base'}`}><span>{t('receipt.total')}</span><span>{amt(total)}</span></div>
-              <div className="flex justify-between mt-1"><span>{t('receipt.paid')} ({payLabel[order.payment_method] || order.payment_method})</span><span>{amt(paid)}</span></div>
+              <div className="flex justify-between mt-1"><span>{t('receipt.paid')} ({payMethodLabel(t, order.payment_method)})</span><span>{amt(paid)}</span></div>
               {credit > 0 && (
                 <div className="flex justify-between text-crimson-600"><span>{t('receipt.credit')}</span><span>{amt(credit)}</span></div>
               )}

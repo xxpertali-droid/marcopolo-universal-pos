@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import api from '../../api/client.js'
-import { Card, PageHeader, inputCls, labelCls, PrimaryBtn } from '../../components/ui.jsx'
+import { Card, PageHeader, inputCls, labelCls, PrimaryBtn, ErrorBanner } from '../../components/ui.jsx'
 import { CURRENCIES, applyCurrencyConfig } from '../../utils/currency.js'
 import { BUSINESS_FLAG_LABELS, businessTypeLabel } from '../../utils/business.js'
 import { useBusiness } from '../../context/BusinessContext.jsx'
@@ -80,6 +80,18 @@ export default function SettingsPage() {
         if (form.exchange_rates[c] !== '' && Number(form.exchange_rates[c]) > 0) rates[c] = Number(form.exchange_rates[c])
       }
       const cfg = form.currency_config || {}
+      // Resolve the symbol to send. The override follows the ACTIVE currency:
+      //  - a symbol the admin typed that differs from BOTH the active currency's
+      //    default and the previously-loaded currency's symbol is a genuine
+      //    custom override for the active currency → keep it;
+      //  - anything else (stale old-currency symbol, or equal to the default) →
+      //    send the active currency's intrinsic symbol, so the backend stores no
+      //    cross-currency override.
+      const activeMeta = CURRENCIES[form.currency] || CURRENCIES[cfg.code] || CURRENCIES.PKR
+      const prevMeta = CURRENCIES[cfg.code] || activeMeta
+      const typed = form.currency_symbol
+      const isCustom = !!typed && typed !== activeMeta.symbol && typed !== prevMeta.symbol
+      const symbolOverride = isCustom ? typed : activeMeta.symbol
       const payload = {
         business_name: form.business_name, business_address: form.business_address,
         business_phone: form.business_phone, business_email: form.business_email,
@@ -89,7 +101,13 @@ export default function SettingsPage() {
         receipt_width: form.receipt_width, print_receipt: form.print_receipt === '1' || form.print_receipt === true,
         receipt_footer: form.receipt_footer, tax_rate_percent: form.tax_rate_percent,
         // Per-install display overrides (fall back to the currency's defaults).
-        currency_symbol: form.currency_symbol ?? cfg.symbol,
+        // The symbol override must follow the ACTIVE currency. On a currency
+        // switch the form still holds the OLD currency's symbol (e.g. 'Rs' from
+        // PKR); sending it would render USD as 'Rs'. Keep only a symbol the admin
+        // explicitly typed for the CURRENTLY selected currency; otherwise send
+        // that currency's intrinsic symbol (the backend treats an equal-to-default
+        // symbol as "no override").
+        currency_symbol: symbolOverride,
         // Precision is a display invariant for all six supported currencies
         // (exactly 2 decimal places) — never overridable to another value.
         currency_precision: 2,
@@ -106,7 +124,22 @@ export default function SettingsPage() {
       if (currencyTouched) payload.currency = form.currency
       await api.put('/settings', payload)
       setMsg(t('settings.msgSaved'))
-      setForm((f) => ({ ...f, exchange_rates: rates }))
+      // The server has now persisted this base currency. Update the loaded
+      // snapshot so the "save the base first" guard on refreshRates() compares
+      // against the NEW persisted base — otherwise it keeps firing after a
+      // successful save (the guard exists to stop a refresh running against a
+      // base that has not been saved yet).
+      const savedCurrency = payload.currency ?? form.currency ?? cfg.code
+      setForm((f) => ({
+        ...f,
+        exchange_rates: rates,
+        currency_config: {
+          ...(f.currency_config || {}),
+          base_currency: form.base_currency,
+          code: savedCurrency,
+          symbol: symbolOverride,
+        },
+      }))
       // Apply the NEWLY chosen currency (form.currency), never the stale
       // currency_config.code that ...form would otherwise spread first — an
       // admin who switches PKR→USD would otherwise keep seeing PKR until reload.
@@ -117,6 +150,19 @@ export default function SettingsPage() {
   const refreshRates = async () => {
     setRefreshing(true); setErr(''); setMsg('')
     try {
+      // A provider refresh derives every rate from the PERSISTED base currency
+      // (CurrencyService::refreshFromProvider reads baseCurrency() from the DB).
+      // If the admin has changed the base in this form but not yet saved it, a
+      // refresh would return rates anchored to the OLD base and the table would
+      // show them under the NEW base heading (e.g. "GBP" with PKR-anchored
+      // numbers, PKR row = 1). Refuse and ask them to save first instead of
+      // displaying wrong rates.
+      const persistedBase = String(form?.currency_config?.base_currency || '').toUpperCase()
+      const formBase = String(form?.base_currency || '').toUpperCase()
+      if (persistedBase && formBase && formBase !== persistedBase) {
+        setErr(t('settings.refreshSaveBaseFirst', { base: formBase }))
+        return
+      }
       const r = await api.post('/settings/refresh-rates')
       const d = r.data.data || {}
       if (d.rates) setForm((f) => ({ ...f, exchange_rates: d.rates, exchange_rates_source: d.source, exchange_rates_updated_at: d.updated_at, exchange_rates_status: d.status || f.exchange_rates_status }))
@@ -174,7 +220,7 @@ export default function SettingsPage() {
     <div className="space-y-6">
       <PageHeader title={t('settings.title')} subtitle={t('settings.subtitle')} />
       {msg && <div className="bg-emerald-50 text-emerald-700 rounded-xl px-4 py-3 text-sm">{msg}</div>}
-      {err && <div className="bg-crimson-50 text-crimson-700 rounded-xl px-4 py-3 text-sm">{err}</div>}
+      {err && <ErrorBanner message={err} />}
 
       <div className="flex flex-wrap gap-1 bg-white rounded-xl p-1 ring-1 ring-slate-200 w-fit">
         {TABS.map(([k, l]) => (
@@ -243,8 +289,8 @@ export default function SettingsPage() {
         {tab === 'currency' && (
           <>
             <div>
-              <label className={labelCls}>{t('settings.baseCurrency')}</label>
-              <select value={base} onChange={(e) => setBase(e.target.value)} className={inputCls}>
+              <label htmlFor="settings-base-currency" className={labelCls}>{t('settings.baseCurrency')}</label>
+              <select id="settings-base-currency" value={base} onChange={(e) => setBase(e.target.value)} className={inputCls}>
                 {CURRENCY_OPTIONS.map((c) => <option key={c.code} value={c.code}>{c.label}</option>)}
               </select>
               <p className="text-xs text-slate-400 mt-1">{t('settings.baseCurrencyNote')}</p>
@@ -304,25 +350,25 @@ export default function SettingsPage() {
 
             {/* Exchange-rate table: Currency | Code | Symbol | Exchange Rate | Provider | Last Updated | Status */}
             <div className="overflow-x-auto rounded-xl border border-slate-200">
-              <table className="w-full text-sm">
+              <table className="w-full min-w-[720px] text-sm">
                 <thead>
                   <tr className="bg-slate-50 text-left text-xs uppercase tracking-wide text-slate-500">
-                    <th className="px-3 py-2 font-medium">{t('settings.thCurrency')}</th>
-                    <th className="px-3 py-2 font-medium">{t('settings.thCode')}</th>
-                    <th className="px-3 py-2 font-medium">{t('settings.thSymbol')}</th>
-                    <th className="px-3 py-2 font-medium">{t('settings.thRate')}</th>
-                    <th className="px-3 py-2 font-medium">{t('settings.thProvider')}</th>
-                    <th className="px-3 py-2 font-medium">{t('settings.thUpdated')}</th>
-                    <th className="px-3 py-2 font-medium">{t('settings.thStatus')}</th>
+                    <th className="whitespace-nowrap px-3 py-2 font-medium">{t('settings.thCurrency')}</th>
+                    <th className="whitespace-nowrap px-3 py-2 font-medium">{t('settings.thCode')}</th>
+                    <th className="whitespace-nowrap px-3 py-2 font-medium">{t('settings.thSymbol')}</th>
+                    <th className="whitespace-nowrap px-3 py-2 font-medium">{t('settings.thRate')}</th>
+                    <th className="whitespace-nowrap px-3 py-2 font-medium">{t('settings.thProvider')}</th>
+                    <th className="whitespace-nowrap px-3 py-2 font-medium">{t('settings.thUpdated')}</th>
+                    <th className="whitespace-nowrap px-3 py-2 font-medium">{t('settings.thStatus')}</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
                   {rows.map((c) => (
                     <tr key={c.code} className="hover:bg-slate-50/60">
-                      <td className="px-3 py-2 text-slate-700">{c.name || c.code}</td>
-                      <td className="px-3 py-2 font-medium text-slate-800">{c.code}</td>
-                      <td className="px-3 py-2 text-slate-500">{c.symbol.trim()}</td>
-                      <td className="px-3 py-2">
+                      <td className="whitespace-nowrap px-3 py-2 text-slate-700">{c.name || c.code}</td>
+                      <td className="whitespace-nowrap px-3 py-2 font-medium text-slate-800">{c.code}</td>
+                      <td className="whitespace-nowrap px-3 py-2 text-slate-500">{c.symbol.trim()}</td>
+                      <td className="whitespace-nowrap px-3 py-2">
                         {c.code === base ? (
                           <span className="text-slate-400">1 {c.code} = 1 {base}</span>
                         ) : (
@@ -336,18 +382,18 @@ export default function SettingsPage() {
                             type="number" step="any" min="0"
                             value={form.exchange_rates?.[c.code] ?? ''}
                             onChange={(e) => setRate(c.code, e.target.value)}
-                            className={inputCls + ' !py-1 !w-32'}
+                            className={inputCls + ' !py-1 !w-40'}
                             placeholder={t('settings.ratePlaceholder')}
                           />
                         )}
                       </td>
-                      <td className="px-3 py-2 text-slate-500">{c.code === base ? '—' : (form.exchange_rates_source || t('settings.none'))}</td>
-                      <td className="px-3 py-2 text-slate-500">
+                      <td className="whitespace-nowrap px-3 py-2 text-slate-500">{c.code === base ? '—' : (form.exchange_rates_source || t('settings.none'))}</td>
+                      <td className="whitespace-nowrap px-3 py-2 text-slate-500">
                         {c.code === base
                           ? '—'
                           : (form.exchange_rates_updated_at ? formatDateTime(form.exchange_rates_updated_at) : t('settings.never'))}
                       </td>
-                      <td className="px-3 py-2">
+                      <td className="whitespace-nowrap px-3 py-2">
                         {c.hasRate
                           ? <span className="inline-flex items-center gap-1 text-emerald-600 text-xs font-medium">{t('settings.available')}</span>
                           : <span className="inline-flex items-center gap-1 text-amber-600 text-xs font-medium">{t('settings.missing')}</span>}
@@ -488,7 +534,7 @@ function BusinessFlags() {
         {t('settings.bizOptionsNote')}
       </p>
       {msg && <div className="mt-3 bg-emerald-50 text-emerald-700 rounded-xl px-4 py-3 text-sm">{msg}</div>}
-      {err && <div className="mt-3 bg-crimson-50 text-crimson-700 rounded-xl px-4 py-3 text-sm">{err}</div>}
+      {err && <ErrorBanner message={err} className="mt-3" />}
       <div className="mt-4 space-y-3">
         {entries.map(([key, val]) => (
           <label key={key} className="flex items-center justify-between gap-3 rounded-xl border border-slate-200 px-4 py-3">

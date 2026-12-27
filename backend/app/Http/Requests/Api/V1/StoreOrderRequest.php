@@ -17,8 +17,11 @@ class StoreOrderRequest extends FormRequest
             'items' => 'required|array|min:1',
             'items.*.product_id' => 'required|integer|exists:products,id',
             'items.*.variant_id' => 'nullable|integer|exists:product_variants,id',
-            'items.*.quantity' => 'required|integer|min:1',
-            'items.*.weight' => 'nullable|numeric|gt:0',
+            // M6 (security-reviewer, 2026-12-15): cap quantity/weight so a
+            // malformed client cannot post an absurd total that inflates loyalty,
+            // AR and stock deductions. 1,000,000 is far beyond any real sale.
+            'items.*.quantity' => 'required|integer|min:1|max:1000000',
+            'items.*.weight' => 'nullable|numeric|gt:0|max:1000000',
             'items.*.product_unit_id' => 'nullable|integer|exists:product_units,id',
             'items.*.serial_numbers' => 'nullable|array',
             'items.*.serial_numbers.*' => 'string|max:128',

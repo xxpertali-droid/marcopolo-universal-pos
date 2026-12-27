@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import api from '../../api/client.js'
-import { Card, EmptyState, inputCls, labelCls, PrimaryBtn, GhostBtn } from '../../components/ui.jsx'
+import { Card, EmptyState, inputCls, labelCls, PrimaryBtn, GhostBtn, ErrorBanner, LoadingState } from '../../components/ui.jsx'
 import { ModuleHeader, ModuleTabs } from '../../components/admin/ModuleShell.jsx'
 import { Icon } from '../../icons.jsx'
 import { useLocale } from '../../i18n/LocaleContext.jsx'
@@ -48,7 +48,7 @@ export default function RestaurantTablesPage() {
       setReservations(toList(resv.data?.data))
       setError('')
     } catch (e) {
-      setError(e.response?.data?.message || 'Could not load data.')
+      setError(e.response?.data?.message || t('restTables.couldNotLoad'))
     } finally { setLoading(false) }
   }, [])
 
@@ -66,7 +66,7 @@ export default function RestaurantTablesPage() {
 
   const save = async (e) => {
     e.preventDefault()
-    if (!form.name.trim()) { setError('Please enter a table name or number.'); return }
+    if (!form.name.trim()) { setError(t('restTables.pleaseEnterName')); return }
     setBusy(true); setError('')
     try {
       const payload = { name: form.name.trim(), capacity: Number(form.capacity) || 0, status: form.status }
@@ -75,14 +75,14 @@ export default function RestaurantTablesPage() {
       setEditing(null)
       await load()
     } catch (err) {
-      setError(err.response?.data?.errors ? Object.values(err.response.data.errors).flat().join(' · ') : (err.response?.data?.message || 'Could not save the table.'))
+      setError(err.response?.data?.errors ? Object.values(err.response.data.errors).flat().join(' · ') : (err.response?.data?.message || t('restTables.couldNotSave')))
     } finally { setBusy(false) }
   }
 
   const destroy = async (id) => {
     setBusy(true); setError('')
     try { await api.delete(`/restaurant-tables/${id}`); setConfirmDelete(null); await load() }
-    catch (e) { setError(e.response?.data?.message || 'Could not delete the table.') } finally { setBusy(false) }
+    catch (e) { setError(e.response?.data?.message || t('restTables.couldNotDelete')) } finally { setBusy(false) }
   }
 
   const toggleStatus = async (row) => {
@@ -90,7 +90,7 @@ export default function RestaurantTablesPage() {
     const next = occupied ? 'available' : 'occupied'
     setBusy(true); setError('')
     try { await api.patch(`/restaurant-tables/${row.id}/status`, { status: next }); await load() }
-    catch (e) { setError(e.response?.data?.message || 'Could not update the table status.') } finally { setBusy(false) }
+    catch (e) { setError(e.response?.data?.message || t('restTables.couldNotUpdate')) } finally { setBusy(false) }
   }
 
   // ---- Reservations ----
@@ -125,26 +125,26 @@ export default function RestaurantTablesPage() {
       setEditingResv(null)
       await load()
     } catch (err) {
-      setError(err.response?.data?.errors ? Object.values(err.response.data.errors).flat().join(' · ') : (err.response?.data?.message || 'Could not save the reservation.'))
+      setError(err.response?.data?.errors ? Object.values(err.response.data.errors).flat().join(' · ') : (err.response?.data?.message || t('restResv.couldNotSave')))
     } finally { setBusy(false) }
   }
 
   const seatResv = async (r) => {
     setBusy(true); setError('')
     try { await api.patch(`/restaurant-reservations/${r.id}/seat`); await load() }
-    catch (e) { setError(e.response?.data?.message || 'Could not seat the guest.') } finally { setBusy(false) }
+    catch (e) { setError(e.response?.data?.message || t('restResv.couldNotSeat')) } finally { setBusy(false) }
   }
 
   const cancelResv = async (r) => {
     setBusy(true); setError('')
     try { await api.patch(`/restaurant-reservations/${r.id}/cancel`); await load() }
-    catch (e) { setError(e.response?.data?.message || 'Could not cancel the reservation.') } finally { setBusy(false) }
+    catch (e) { setError(e.response?.data?.message || t('restResv.couldNotCancel')) } finally { setBusy(false) }
   }
 
   const destroyResv = async (id) => {
     setBusy(true); setError('')
     try { await api.delete(`/restaurant-reservations/${id}`); setConfirmDeleteResv(null); await load() }
-    catch (e) { setError(e.response?.data?.message || 'Could not delete the reservation.') } finally { setBusy(false) }
+    catch (e) { setError(e.response?.data?.message || t('restResv.couldNotDelete')) } finally { setBusy(false) }
   }
 
   const occupiedCount = rows.filter((r) => isOccupied(r.status)).length
@@ -169,10 +169,10 @@ export default function RestaurantTablesPage() {
         accent="restaurant"
       />
 
-      {error && <div className="bg-crimson-50 text-crimson-700 rounded-xl px-4 py-3 text-sm">{error}</div>}
+      {error && <ErrorBanner message={error} />}
 
       {loading ? (
-        <Card className="grid place-items-center py-16 text-sm text-slate-400">Loading…</Card>
+        <Card><LoadingState label={t('restTables.loading')} /></Card>
       ) : tab === 'floor' ? (
         rows.length === 0 ? (
           <Card><EmptyState label={t('restTables.empty')} /></Card>
@@ -183,7 +183,7 @@ export default function RestaurantTablesPage() {
               const name = row.name || row.table_number || `Table #${row.id}`
               return (
                 <div key={row.id} className={`group relative rounded-2xl p-4 shadow-sm ring-1 transition ${occupied ? 'bg-crimson-50 ring-crimson-200 hover:bg-crimson-100' : 'bg-emerald-50 ring-emerald-200 hover:bg-emerald-100'}`}>
-                  <button onClick={() => toggleStatus(row)} disabled={busy} className="w-full text-start disabled:opacity-60" title={occupied ? 'Tap to release' : 'Tap to occupy'}>
+                  <button onClick={() => toggleStatus(row)} disabled={busy} className="w-full text-start disabled:opacity-60" title={occupied ? t('restTables.tapToRelease') : t('restTables.tapToOccupy')}>
                     <div className="flex items-start justify-between">
                       <div>
                         <p className={`text-sm font-bold ${occupied ? 'text-crimson-700' : 'text-emerald-700'}`}>{name}</p>
@@ -294,7 +294,7 @@ export default function RestaurantTablesPage() {
             <div className="space-y-3">
               <div>
                 <label className={labelCls}>{t('restTables.name')}</label>
-                <input value={form.name} onChange={(e) => setF('name', e.target.value)} className={inputCls} placeholder="e.g. T-01" autoFocus />
+                <input value={form.name} onChange={(e) => setF('name', e.target.value)} className={inputCls} placeholder={t('restTables.exampleName')} autoFocus />
               </div>
               <div>
                 <label className={labelCls}>{t('restTables.seats')}</label>
@@ -310,7 +310,7 @@ export default function RestaurantTablesPage() {
                 </select>
               </div>
             </div>
-            {error && <p className="text-sm text-crimson-600 bg-crimson-50 rounded-lg px-3 py-2 mt-3">{error}</p>}
+            {error && <ErrorBanner message={error} className="mt-3" />}
             <div className="flex justify-end gap-2 mt-5">
               <GhostBtn type="button" onClick={() => setEditing(null)}>{t('common.cancel')}</GhostBtn>
               <PrimaryBtn type="submit" disabled={busy}>{busy ? t('common.saving') : t('restTables.save')}</PrimaryBtn>
@@ -338,7 +338,7 @@ export default function RestaurantTablesPage() {
               </div>
               <div>
                 <label className={labelCls}>{t('restResv.guest')}</label>
-                <input value={resvForm.guest_name} onChange={(e) => setRF('guest_name', e.target.value)} className={inputCls} placeholder="Ali Khan" autoFocus />
+                <input value={resvForm.guest_name} onChange={(e) => setRF('guest_name', e.target.value)} className={inputCls} placeholder={t('restResv.guestPlaceholder')} autoFocus />
               </div>
               <div className="grid grid-cols-2 gap-3">
                 <div>
@@ -359,7 +359,7 @@ export default function RestaurantTablesPage() {
                 <textarea value={resvForm.notes} onChange={(e) => setRF('notes', e.target.value)} className={inputCls} rows={2} placeholder={t('restResv.notesPlaceholder')} />
               </div>
             </div>
-            {error && <p className="text-sm text-crimson-600 bg-crimson-50 rounded-lg px-3 py-2 mt-3">{error}</p>}
+            {error && <ErrorBanner message={error} className="mt-3" />}
             <div className="flex justify-end gap-2 mt-5">
               <GhostBtn type="button" onClick={() => setEditingResv(null)}>{t('common.cancel')}</GhostBtn>
               <PrimaryBtn type="submit" disabled={busy}>{busy ? t('common.saving') : t('restResv.save')}</PrimaryBtn>

@@ -16,7 +16,7 @@ class PaymentMethodController extends Controller
     {
         $query = PaymentMethod::query();
 
-        if ($request->user()->role !== 'admin') {
+        if (! $request->user()->isAdmin()) {
             $query->where('is_active', true);
         }
 

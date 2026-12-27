@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import api from '../api/client.js'
-import { PrimaryBtn, GhostBtn, fmt } from './ui.jsx'
+import { PrimaryBtn, GhostBtn, fmt, ErrorBanner } from './ui.jsx'
+import { useLocale } from '../i18n/LocaleContext.jsx'
 
 // Product option (modifier) picker shown when a cashier adds a product that has
 // modifier groups attached (e.g. required "Size"). Required groups must have a
@@ -9,6 +10,7 @@ import { PrimaryBtn, GhostBtn, fmt } from './ui.jsx'
 const toList = (d) => (Array.isArray(d) ? d : (d?.items || []))
 
 export default function ModifierModal({ product, onClose, onConfirm }) {
+  const { t } = useLocale()
   const [groups, setGroups] = useState([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
@@ -31,10 +33,10 @@ export default function ModifierModal({ product, onClose, onConfirm }) {
         setSel(initial)
         setError('')
       })
-      .catch((e) => { if (live) setError(e.response?.data?.message || 'Could not load options.') })
+      .catch((e) => { if (live) setError(e.response?.data?.message || t('modifierModal.couldNotLoadOptions')) })
       .finally(() => { if (live) setLoading(false) })
     return () => { live = false }
-  }, [product.id])
+  }, [product.id, t])
 
   const minFor = (g) => (g.is_required ? Math.max(1, Number(g.min_selections) || 1) : Number(g.min_selections) || 0)
   const maxFor = (g) => (g.max_selections === null || g.max_selections === '' ? null : Number(g.max_selections))
@@ -77,15 +79,15 @@ export default function ModifierModal({ product, onClose, onConfirm }) {
       <div className="relative w-full max-w-md rounded-2xl bg-white p-6 shadow-2xl max-h-[90vh] overflow-y-auto">
         <div className="flex items-center justify-between mb-4">
           <h2 className="text-lg font-bold">{product.name}</h2>
-          <button onClick={onClose} className="text-slate-400 hover:text-slate-600" aria-label="Close">✕</button>
+          <button onClick={onClose} className="text-slate-400 hover:text-slate-600" aria-label={t('common.close')}>✕</button>
         </div>
 
         {loading ? (
-          <p className="py-8 text-center text-sm text-slate-400">Loading options…</p>
+          <p className="py-8 text-center text-sm text-slate-400">{t('modifierModal.loading')}</p>
         ) : error ? (
-          <p className="text-sm text-crimson-600 bg-crimson-50 rounded-lg px-3 py-2">{error}</p>
+          <ErrorBanner message={error} />
         ) : groups.length === 0 ? (
-          <p className="py-8 text-center text-sm text-slate-400">No options configured.</p>
+          <p className="py-8 text-center text-sm text-slate-400">{t('modifierModal.noOptions')}</p>
         ) : (
           <div className="space-y-4">
             {groups.map((g) => (
@@ -93,10 +95,10 @@ export default function ModifierModal({ product, onClose, onConfirm }) {
                 <div className="flex items-center justify-between mb-1.5">
                   <p className="text-sm font-semibold">
                     {g.name}
-                    {g.is_required ? <span className="text-crimson-600"> *</span> : <span className="text-slate-400 text-xs"> (optional)</span>}
+                    {g.is_required ? <span className="text-crimson-600"> *</span> : <span className="text-slate-400 text-xs"> ({t('common.optional')})</span>}
                   </p>
                   <span className="text-[11px] text-slate-400">
-                    {countFor(g)}/{maxFor(g) ?? '∞'} selected
+                    {t('modifierModal.selectedCount', { count: countFor(g), max: maxFor(g) ?? '∞' })}
                   </span>
                 </div>
                 <div className="flex flex-wrap gap-2">
@@ -115,17 +117,17 @@ export default function ModifierModal({ product, onClose, onConfirm }) {
                   })}
                 </div>
                 {countFor(g) < minFor(g) && g.is_required && (
-                  <p className="mt-1 text-[11px] text-crimson-600">Required — select at least {minFor(g)}.</p>
+                  <p className="mt-1 text-[11px] text-crimson-600">{t('modifierModal.requiredSelect', { min: minFor(g) })}</p>
                 )}
               </div>
             ))}
           </div>
         )}
 
-        {!canAdd && !loading && !error && <p className="mt-4 text-sm text-crimson-600">Select a required option before adding.</p>}
+        {!canAdd && !loading && !error && <p className="mt-4 text-sm text-crimson-600">{t('modifierModal.selectRequired')}</p>}
         <div className="flex justify-end gap-2 mt-5">
-          <GhostBtn onClick={onClose}>Cancel</GhostBtn>
-          <PrimaryBtn onClick={confirm} disabled={!canAdd}>Add to Cart</PrimaryBtn>
+          <GhostBtn onClick={onClose}>{t('common.cancel')}</GhostBtn>
+          <PrimaryBtn onClick={confirm} disabled={!canAdd}>{t('modifierModal.addToCart')}</PrimaryBtn>
         </div>
       </div>
     </div>

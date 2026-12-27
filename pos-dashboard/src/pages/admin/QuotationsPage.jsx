@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import api from '../../api/client.js'
-import { Card, PageHeader, TableShell, EmptyState, fmt, thCls, tdCls, inputCls, labelCls, PrimaryBtn, GhostBtn, StatusBadge } from '../../components/ui.jsx'
+import { Card, PageHeader, TableShell, EmptyState, fmt, thCls, tdCls, inputCls, labelCls, PrimaryBtn, GhostBtn, StatusBadge, ErrorBanner } from '../../components/ui.jsx'
 import { Icon } from '../../icons.jsx'
 import { useLocale } from '../../i18n/LocaleContext.jsx'
 import { useCurrency } from '../../utils/currency.js'
@@ -193,7 +193,7 @@ export default function QuotationsPage() {
         <PrimaryBtn onClick={openNew}>+ {t('quotations.new')}</PrimaryBtn>
       </PageHeader>
 
-      {error && <div className="bg-crimson-50 text-crimson-700 rounded-xl px-4 py-3 text-sm">{error}</div>}
+      {error && <ErrorBanner message={error} />}
 
       <TableShell>
         <thead>
@@ -312,7 +312,7 @@ export default function QuotationsPage() {
               <div className="text-base font-bold text-navy">{fmt(total)}</div>
             </div>
 
-            {error && <p className="text-sm text-crimson-600 bg-crimson-50 rounded-lg px-3 py-2 mb-3">{error}</p>}
+            {error && <ErrorBanner message={error} className="mb-3" />}
             <div className="flex justify-end gap-2">
               <GhostBtn type="button" onClick={() => setEditing(null)}>{t('common.cancel')}</GhostBtn>
               <PrimaryBtn type="submit" disabled={busy}>{busy ? t('quotations.saving') : t('quotations.save')}</PrimaryBtn>
@@ -380,7 +380,7 @@ export default function QuotationsPage() {
                 <input type="number" step="0.01" min="0" value={convPay.paid_amount} onChange={(e) => setConvPay({ ...convPay, paid_amount: e.target.value })} className={inputCls + ' mb-3'} placeholder="0.00" />
               </>
             )}
-            {error && <p className="text-sm text-crimson-600 bg-crimson-50 rounded-lg px-3 py-2 mb-3">{error}</p>}
+            {error && <ErrorBanner message={error} className="mb-3" />}
             <div className="flex justify-end gap-2">
               <GhostBtn type="button" onClick={() => setConverting(null)}>{t('common.cancel')}</GhostBtn>
               <PrimaryBtn type="submit" disabled={busy}>{busy ? t('quotations.converting') : t('quotations.convertToOrder')}</PrimaryBtn>

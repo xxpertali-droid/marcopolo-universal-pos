@@ -9,11 +9,12 @@ import { useLocale } from '../i18n/LocaleContext.jsx'
 
 const fmt = formatMoney
 
-export default function SalesChart({ data }) {
+export default function SalesChart({ data, subtitle }) {
   useCurrency()
   const { t } = useLocale()
   const [hover, setHover] = useState(null)
   const hasData = Array.isArray(data) && data.length > 0 && data.some((d) => Number(d.value) > 0)
+  const caption = subtitle ?? t('salesChart.revenuePerDay')
 
   if (!hasData) {
     return (
@@ -21,7 +22,7 @@ export default function SalesChart({ data }) {
         <div className="flex items-center justify-between mb-5">
           <div>
             <h2 className="text-base font-bold tracking-tight text-slate-900">{t('salesChart.title')}</h2>
-            <p className="text-xs text-slate-500 mt-0.5">{t('salesChart.revenuePerDay')}</p>
+            <p className="text-xs text-slate-500 mt-0.5">{caption}</p>
           </div>
         </div>
         <div className="h-[180px] grid place-items-center text-sm text-slate-400">
@@ -57,11 +58,10 @@ export default function SalesChart({ data }) {
       <div className="flex items-center justify-between mb-5">
         <div>
           <h2 className="text-base font-bold tracking-tight text-slate-900">{t('salesChart.title')}</h2>
-          <p className="text-xs text-slate-500 mt-0.5">{t('salesChart.revenuePerDay')}</p>
+          <p className="text-xs text-slate-500 mt-0.5">{caption}</p>
         </div>
-        <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 px-2.5 py-1 text-[11px] font-semibold text-emerald-700 ring-1 ring-inset ring-emerald-200/60">
-          <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" aria-hidden="true" />
-          Live
+        <span className="inline-flex items-center gap-1.5 rounded-full bg-slate-100 px-2.5 py-1 text-[11px] font-semibold text-slate-600 ring-1 ring-inset ring-slate-200/70">
+          {t('salesChart.last7Days')}
         </span>
       </div>
 

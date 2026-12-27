@@ -1,13 +1,15 @@
 import { useState } from 'react'
 import api from '../../../api/client.js'
-import { inputCls, labelCls, PrimaryBtn, GhostBtn } from '../../../components/ui.jsx'
+import { inputCls, labelCls, PrimaryBtn, GhostBtn, ErrorBanner } from '../../../components/ui.jsx'
 import { Icon } from '../../../icons.jsx'
 import { backendError } from './helpers.js'
+import { useLocale } from '../../../i18n/LocaleContext.jsx'
 
 // Capture (or edit) the guest profile on a reservation and optionally upload an
-// ID image (CNIC / passport photo). Backed by POST /hotel-reservations/{id}/guest
+// {t("guestProfile.idImage")} (CNIC / passport photo). Backed by POST /hotel-reservations/{id}/guest
 // and POST /hotel-reservations/{id}/guest/id.
 export default function GuestProfileModal({ reservation, onClose, onSaved }) {
+  const { t } = useLocale()
   const [form, setForm] = useState({
     name: reservation.guest_name || '',
     phone: reservation.guest_phone || '',
@@ -27,7 +29,7 @@ export default function GuestProfileModal({ reservation, onClose, onSaved }) {
 
   const save = async (e) => {
     e.preventDefault()
-    if (!form.name.trim()) { setError('Enter the guest name.'); return }
+    if (!form.name.trim()) { setError(t("guestProfile.enterGuestName")); return }
     setBusy(true); setError('')
     try {
       const r = await api.post(`/hotel-reservations/${reservation.id}/guest`, {
@@ -66,40 +68,40 @@ export default function GuestProfileModal({ reservation, onClose, onSaved }) {
           <button type="button" onClick={onClose} className="text-slate-400 hover:text-slate-600"><Icon name="x" className="h-5 w-5" /></button>
         </div>
         <div className="space-y-3">
-          <div><label className={labelCls}>Name</label><input value={form.name} onChange={(e) => setF('name', e.target.value)} className={inputCls} autoFocus /></div>
+          <div><label className={labelCls}>{t('common.name')}</label><input value={form.name} onChange={(e) => setF('name', e.target.value)} className={inputCls} autoFocus /></div>
           <div className="grid grid-cols-2 gap-3">
-            <div><label className={labelCls}>Phone</label><input value={form.phone} onChange={(e) => setF('phone', e.target.value)} className={inputCls} /></div>
-            <div><label className={labelCls}>Email</label><input type="email" value={form.email} onChange={(e) => setF('email', e.target.value)} className={inputCls} /></div>
+            <div><label className={labelCls}>{t('common.phone')}</label><input value={form.phone} onChange={(e) => setF('phone', e.target.value)} className={inputCls} /></div>
+            <div><label className={labelCls}>{t('common.email')}</label><input type="email" value={form.email} onChange={(e) => setF('email', e.target.value)} className={inputCls} /></div>
           </div>
           <div className="grid grid-cols-2 gap-3">
             <div>
-              <label className={labelCls}>ID type</label>
+              <label className={labelCls}>{t("guestProfile.idType")}</label>
               <select value={form.id_type} onChange={(e) => setF('id_type', e.target.value)} className={inputCls}>
-                <option value="cnic">CNIC</option>
-                <option value="passport">Passport</option>
-                <option value="other">Other</option>
+                <option value="cnic">{t("guestProfile.cnic")}</option>
+                <option value="passport">{t("guestProfile.passport")}</option>
+                <option value="other">{t("guestProfile.other")}</option>
               </select>
             </div>
-            <div><label className={labelCls}>ID number</label><input value={form.id_number} onChange={(e) => setF('id_number', e.target.value)} className={inputCls} /></div>
+            <div><label className={labelCls}>{t("guestProfile.idNumber")}</label><input value={form.id_number} onChange={(e) => setF('id_number', e.target.value)} className={inputCls} /></div>
           </div>
-          <div><label className={labelCls}>Address</label><input value={form.address} onChange={(e) => setF('address', e.target.value)} className={inputCls} /></div>
-          <div><label className={labelCls}>Notes</label><textarea value={form.notes} onChange={(e) => setF('notes', e.target.value)} className={inputCls} rows={2} /></div>
+          <div><label className={labelCls}>{t('common.address')}</label><input value={form.address} onChange={(e) => setF('address', e.target.value)} className={inputCls} /></div>
+          <div><label className={labelCls}>{t('common.notes')}</label><textarea value={form.notes} onChange={(e) => setF('notes', e.target.value)} className={inputCls} rows={2} /></div>
 
-          {/* ID image upload */}
+          {/* {t("guestProfile.idImage")} upload */}
           <div>
-            <label className={labelCls}>ID image</label>
+            <label className={labelCls}>{t("guestProfile.idImage")}</label>
             <div className="flex items-center gap-3">
               <input type="file" accept="image/*" onChange={(e) => setIdFile(e.target.files?.[0] || null)} className="text-sm text-slate-600" />
-              {idFile && <GhostBtn type="button" onClick={uploadId} disabled={busy}>{busy ? 'Uploading…' : 'Upload'}</GhostBtn>}
+              {idFile && <GhostBtn type="button" onClick={uploadId} disabled={busy}>{busy ? t('common.uploading') : t('common.upload')}</GhostBtn>}
             </div>
-            {idImageUrl && <img src={idImageUrl} alt="Guest ID" className="mt-2 h-20 rounded-lg ring-1 ring-slate-200 object-cover" />}
+            {idImageUrl && <img src={idImageUrl} alt={t("guestProfile.guestId")} className="mt-2 h-20 rounded-lg ring-1 ring-slate-200 object-cover" />}
           </div>
         </div>
-        {error && <p className="text-sm text-crimson-600 bg-crimson-50 rounded-lg px-3 py-2 mt-3">{error}</p>}
-        {savedGuest && <p className="text-sm text-emerald-700 bg-emerald-50 rounded-lg px-3 py-2 mt-3">Guest profile saved.</p>}
+        {error && <ErrorBanner message={error} className="mt-3" />}
+        {savedGuest && <p className="text-sm text-emerald-700 bg-emerald-50 rounded-lg px-3 py-2 mt-3">{t("guestProfile.guestProfileSaved")}</p>}
         <div className="flex justify-end gap-2 mt-5">
-          <GhostBtn type="button" onClick={onClose}>Close</GhostBtn>
-          <PrimaryBtn type="submit" disabled={busy}>{busy ? 'Saving…' : 'Save Profile'}</PrimaryBtn>
+          <GhostBtn type="button" onClick={onClose}>{t('common.close')}</GhostBtn>
+          <PrimaryBtn type="submit" disabled={busy}>{busy ? t('common.saving') : t("guestProfile.saveProfile")}</PrimaryBtn>
         </div>
       </form>
     </div>

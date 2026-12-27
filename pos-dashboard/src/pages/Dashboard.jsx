@@ -7,6 +7,7 @@ import ProductGrid from '../components/ProductGrid.jsx'
 import CartPanel from '../components/CartPanel.jsx'
 import CheckoutModal from '../components/CheckoutModal.jsx'
 import RecentOrders from '../components/RecentOrders.jsx'
+import { ErrorBanner } from '../components/ui.jsx'
 import { useLocale } from '../i18n/LocaleContext.jsx'
 import { useBusiness } from '../context/BusinessContext.jsx'
 import { matchesBusinessType } from '../utils/business.js'
@@ -83,8 +84,10 @@ export default function Dashboard() {
     if (!p) return
     // Branch-aware sellable stock (see PosPage); fall back to global for
     // cached/legacy payloads so the frontend agrees with the backend check.
+    // A non-inventory service is always sellable regardless of its stock value.
     const avail = Number(p.available_stock ?? p.stock_quantity ?? 0)
-    if (avail <= (cart[id] || 0)) {
+    const unlimited = p.tracks_stock === false || avail >= Number.MAX_SAFE_INTEGER
+    if (!unlimited && avail <= (cart[id] || 0)) {
       setToast(t('dash.noStock').replace('{name}', p.name))
       return
     }
@@ -153,9 +156,7 @@ export default function Dashboard() {
   return (
     <div className="space-y-6">
       {error && (
-        <div className="bg-red-50 text-red-700 rounded-xl px-4 py-3 text-sm">
-          {error} <button className="underline" onClick={load}>{t('dash.retry')}</button>
-        </div>
+        <ErrorBanner message={error} onRetry={load} retryLabel={t('dash.retry')} />
       )}
 
       <StatsBar stats={statProps} />

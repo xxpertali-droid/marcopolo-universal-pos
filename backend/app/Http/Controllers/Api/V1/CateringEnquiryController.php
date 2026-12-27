@@ -71,6 +71,15 @@ class CateringEnquiryController extends Controller
         if (Schema::hasColumn('catering_enquiries', 'business_type')) {
             $data['business_type'] = Setting::activeBusinessType();
         }
+        if (! empty($data['assigned_user_id'])) {
+            $userType = \App\Models\User::whereKey($data['assigned_user_id'])->value('business_type');
+            if (! $this->belongsToActiveBusiness($userType)) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'The assigned staff member belongs to another business type.',
+                ], 422);
+            }
+        }
 
         $enquiry = CateringEnquiry::create($data);
 
@@ -86,6 +95,15 @@ class CateringEnquiryController extends Controller
         $this->assertInActiveBusiness($cateringEnquiry);
 
         $data = $this->validateEnquiry($request);
+        if (! empty($data['assigned_user_id'])) {
+            $userType = \App\Models\User::whereKey($data['assigned_user_id'])->value('business_type');
+            if (! $this->belongsToActiveBusiness($userType)) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'The assigned staff member belongs to another business type.',
+                ], 422);
+            }
+        }
         $cateringEnquiry->update($data);
 
         return response()->json([

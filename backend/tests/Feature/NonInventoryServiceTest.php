@@ -144,10 +144,12 @@ class NonInventoryServiceTest extends TestCase
         $data = $this->getJson('/api/v1/products')->assertOk()->json('data');
 
         $byId = collect($data)->keyBy('id');
-        $this->assertFalse($byId[$package->id]['tracks_stock'], 'service tracks_stock must be false');
-        $this->assertTrue($byId[$biryani->id]['tracks_stock'], 'physical product tracks_stock must be true');
-        // A service reports effectively unlimited availability so the POS never
-        // greys it out.
-        $this->assertTrue($byId[$package->id]['available_stock'] > 0, 'service available_stock must be effectively unlimited');
+        $this->assertTrue($byId[$package->id]['tracks_stock'] === false, 'service tracks_stock must be false');
+        $this->assertTrue($byId[$biryani->id]['tracks_stock'] === true, 'physical product tracks_stock must be true');
+        // A service reports an effectively-unlimited availability so the POS never
+        // greys it out. The sentinel must be a value JS can parse exactly (never
+        // PHP_INT_MAX, which loses precision and renders as a giant digit string).
+        $this->assertSame(Product::UNLIMITED_AVAILABLE_STOCK, (int) $byId[$package->id]['available_stock'], 'service available_stock must be the safe unlimited sentinel');
+        $this->assertLessThan(PHP_INT_MAX, (int) $byId[$package->id]['available_stock'], 'service sentinel must not be PHP_INT_MAX');
     }
 }

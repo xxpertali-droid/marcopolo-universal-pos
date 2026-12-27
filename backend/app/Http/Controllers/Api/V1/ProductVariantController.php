@@ -102,7 +102,9 @@ class ProductVariantController extends Controller
     private function rules(Product $product, ?int $exceptId = null): array
     {
         return [
-            'name' => 'required|string|max:255',
+            'name' => ['required', 'string', 'max:255', Rule::unique('product_variants', 'name')
+                ->where(fn ($q) => $q->where('product_id', $product->id))
+                ->ignore($exceptId)],
             'size' => 'nullable|string|max:20',
             'color' => 'nullable|string|max:40',
             'sku' => ['nullable', 'string', 'max:64', Rule::unique('product_variants', 'sku')

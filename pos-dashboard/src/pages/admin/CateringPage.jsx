@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import api from '../../api/client.js'
-import { Card, EmptyState, inputCls, labelCls, PrimaryBtn, GhostBtn, StatusBadge, fmt } from '../../components/ui.jsx'
+import { Card, EmptyState, inputCls, labelCls, PrimaryBtn, GhostBtn, StatusBadge, fmt, ErrorBanner, LoadingState } from '../../components/ui.jsx'
 import { Icon } from '../../icons.jsx'
 import { useBusiness } from '../../context/BusinessContext.jsx'
 import { matchesBusinessType } from '../../utils/business.js'
@@ -146,7 +146,9 @@ export default function CateringPage() {
     try {
       await api.post(`/catering-events/${convertFor.id}/convert`, { payment_method: payMethod })
       setConvertFor(null); setPayMethod('cash'); await load()
-    } catch (err) { setError(backendError(err) || t('catering.errConvert')) } finally { setBusy(false) }
+    } catch (err) {
+      setError(backendError(err) || t('catering.errConvert'))
+    } finally { setBusy(false) }
   }
 
   return (
@@ -155,10 +157,10 @@ export default function CateringPage() {
         <PrimaryBtn onClick={openNew} className="!bg-white !text-orange-700 hover:!bg-white/90">+ {t('catering.newEvent')}</PrimaryBtn>
       </div>
 
-      {error && <div className="bg-crimson-50 text-crimson-700 rounded-xl px-4 py-3 text-sm">{error}</div>}
+      {error && <ErrorBanner message={error} />}
 
       {loading ? (
-        <Card className="grid place-items-center py-16 text-sm text-slate-400">{t('common.loading')}…</Card>
+        <Card><LoadingState /></Card>
       ) : rows.length === 0 ? (
         <Card><EmptyState label={t('catering.empty')} /></Card>
       ) : (
@@ -320,7 +322,7 @@ export default function CateringPage() {
                 ))}
               </div>
             </div>
-            {error && <p className="text-sm text-crimson-600 bg-crimson-50 rounded-lg px-3 py-2 mt-3">{error}</p>}
+            {error && <ErrorBanner message={error} className="mt-3" />}
             <div className="flex justify-end gap-2 mt-5"><GhostBtn type="button" onClick={() => setEditing(null)}>{t('common.cancel')}</GhostBtn><PrimaryBtn type="submit" disabled={busy}>{busy ? t('common.saving') : t('catering.saveEvent')}</PrimaryBtn></div>
           </div>
         </form>
@@ -387,7 +389,7 @@ export default function CateringPage() {
             <p className="text-sm text-slate-500 mb-4">{t('catering.balanceDue', { amount: fmt(advanceFor.balance) })}</p>
             <label className={labelCls}>{t('catering.amount')}</label>
             <input type="number" min="0" step="any" value={advanceAmt} onChange={(e) => setAdvanceAmt(e.target.value)} className={inputCls} autoFocus />
-            {error && <p className="text-sm text-crimson-600 bg-crimson-50 rounded-lg px-3 py-2 mt-3">{error}</p>}
+            {error && <ErrorBanner message={error} className="mt-3" />}
             <div className="flex justify-end gap-2 mt-5"><GhostBtn type="button" onClick={() => setAdvanceFor(null)}>{t('common.cancel')}</GhostBtn><PrimaryBtn type="submit" disabled={busy}>{busy ? t('common.saving') : t('catering.recordAdvance')}</PrimaryBtn></div>
           </div>
         </form>
@@ -404,8 +406,20 @@ export default function CateringPage() {
             <select value={payMethod} onChange={(e) => setPayMethod(e.target.value)} className={inputCls}>
               {PAY_METHODS.map((m) => <option key={m} value={m}>{t(`catering.payMethod_${m}`)}</option>)}
             </select>
-            {error && <p className="text-sm text-crimson-600 bg-crimson-50 rounded-lg px-3 py-2 mt-3">{error}</p>}
-            <div className="flex justify-end gap-2 mt-5"><GhostBtn type="button" onClick={() => setConvertFor(null)}>{t('common.cancel')}</GhostBtn><PrimaryBtn type="submit" disabled={busy}>{busy ? t('catering.converting') : t('catering.convertOrder')}</PrimaryBtn></div>
+            {error && <ErrorBanner message={error} className="mt-3" />}
+            <div className="flex justify-end gap-2 mt-5">
+              <GhostBtn type="button" onClick={() => setConvertFor(null)}>{t('common.cancel')}</GhostBtn>
+              {error && (
+                <button
+                  type="button"
+                  onClick={() => { const row = convertFor; setConvertFor(null); openEdit(row) }}
+                  className="rounded-lg bg-amber-100 px-3 py-2 text-sm font-semibold text-amber-800 hover:bg-amber-200"
+                >
+                  {t('catering.editMenu')}
+                </button>
+              )}
+              <PrimaryBtn type="submit" disabled={busy}>{busy ? t('catering.converting') : t('catering.convertOrder')}</PrimaryBtn>
+            </div>
           </div>
         </form>
       )}

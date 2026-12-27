@@ -22,6 +22,9 @@ return Application::configure(basePath: dirname(__DIR__))
             'module' => \App\Http\Middleware\ModuleMiddleware::class,
             // `flag:<key>` → 403 unless the business option is enabled in Settings.
             'flag' => \App\Http\Middleware\FlagMiddleware::class,
+            // `set-locale` → app locale follows the signed-in user's language so
+            // API validation messages are translated (en / ur).
+            'set-locale' => \App\Http\Middleware\SetLocale::class,
         ]);
     })
     ->withExceptions(function (Exceptions $exceptions): void {

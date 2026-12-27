@@ -69,7 +69,7 @@ export default function ProductGrid({ products, categories, cart, onAdd, categor
         <div className="flex items-baseline gap-2">
           <h2 className="text-lg font-bold tracking-tight text-slate-900">{t('productGrid.menu')}</h2>
           {products.length > 0 && (
-            <span className="text-xs font-medium text-slate-400">{products.length} items</span>
+            <span className="text-xs font-medium text-slate-400">{t('productGrid.itemCount', { count: products.length })}</span>
           )}
         </div>
         <div className="flex flex-wrap gap-1.5">

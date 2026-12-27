@@ -15,6 +15,7 @@ class EmployeeShiftController extends Controller
         $per = min(max((int) $request->input('per_page', 20), 1), 100);
 
         $query = EmployeeShift::with(['employee:id,name,employee_code,designation', 'register:id,name'])
+            ->whereHas('employee', \App\Models\Setting::activeBusinessScope())
             ->latest('shift_date');
 
         if ($request->has('user_id')) {

@@ -1,6 +1,8 @@
 import { Navigate } from 'react-router-dom'
 import { useBusiness } from '../context/BusinessContext.jsx'
 import { isModuleActive } from './admin/nav.js'
+import { Spinner } from './ui.jsx'
+import { useLocale } from '../i18n/LocaleContext.jsx'
 
 /**
  * Guards a vertical route by module flag. Complements the backend ModuleMiddleware
@@ -14,12 +16,15 @@ import { isModuleActive } from './admin/nav.js'
  */
 export default function RequireModule({ module, children }) {
   const { activeModules, loading } = useBusiness()
+  const { t } = useLocale()
 
   // Wait for the business config to load so we never redirect on a stale default.
   if (loading) {
     return (
       <div className="min-h-[60vh] grid place-items-center">
-        <div className="text-slate-400 text-sm">Loading…</div>
+        <span className="inline-flex items-center gap-2 text-sm text-slate-400">
+          <Spinner className="h-4 w-4" /> {t('common.loading')}
+        </span>
       </div>
     )
   }

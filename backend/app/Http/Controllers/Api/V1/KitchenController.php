@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Api\V1;
 
+use App\Http\Controllers\Concerns\GuardsBusinessType;
 use App\Http\Controllers\Controller;
 use App\Models\KitchenStation;
 use App\Models\KitchenTicket;
@@ -14,6 +15,8 @@ use Illuminate\Validation\ValidationException;
 
 class KitchenController extends Controller
 {
+    use GuardsBusinessType;
+
     public function __construct(private RestaurantService $restaurant) {}
 
     /**
@@ -54,6 +57,8 @@ class KitchenController extends Controller
      */
     public function complete(PosOrder $order)
     {
+        $this->assertInActiveBusiness($order);
+
         if ($order->kitchen_status === 'served') {
             return response()->json([
                 'success' => true,
@@ -79,6 +84,8 @@ class KitchenController extends Controller
      */
     public function generateKot(Request $request, PosOrder $order)
     {
+        $this->assertInActiveBusiness($order);
+
         $data = $request->validate([
             'kitchen_station_id' => 'nullable|integer|exists:kitchen_stations,id',
             'notes' => 'nullable|string|max:1000',
@@ -122,6 +129,10 @@ class KitchenController extends Controller
      */
     public function reprintKot(KitchenTicket $ticket)
     {
+        if ($ticket->order) {
+            $this->assertInActiveBusiness($ticket->order);
+        }
+
         $this->restaurant->reprintKot($ticket, (int) request()->user()->id);
 
         app(AuditService::class)->log(
@@ -145,6 +156,10 @@ class KitchenController extends Controller
      */
     public function kotStatus(Request $request, KitchenTicket $ticket)
     {
+        if ($ticket->order) {
+            $this->assertInActiveBusiness($ticket->order);
+        }
+
         $data = $request->validate([
             'status' => 'required|in:'.implode(',', KitchenTicket::STATUSES),
         ]);
@@ -188,6 +203,8 @@ class KitchenController extends Controller
      */
     public function cancelItem(Request $request, PosOrder $order, PosOrderItem $item)
     {
+        $this->assertInActiveBusiness($order);
+
         if ((int) $item->pos_order_id !== (int) $order->id) {
             throw ValidationException::withMessages([
                 'item' => 'This item does not belong to the given order.',

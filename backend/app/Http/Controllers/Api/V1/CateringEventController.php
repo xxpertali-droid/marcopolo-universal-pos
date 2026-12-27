@@ -113,6 +113,7 @@ class CateringEventController extends Controller
     {
         $data = $this->validateEvent($request);
         $this->assertMenuProductsActive($data['menu'] ?? []);
+        $data['menu'] = $this->snapshotMenuNames($data['menu'] ?? []);
         $data['total'] = $this->resolveTotal($data);
         $data['advance_paid'] = $this->clampAdvance($data['total'], $data['advance_paid'] ?? 0);
         if (\Illuminate\Support\Facades\Schema::hasColumn('catering_events', 'business_type')) {
@@ -134,6 +135,7 @@ class CateringEventController extends Controller
 
         $data = $this->validateEvent($request);
         $this->assertMenuProductsActive($data['menu'] ?? []);
+        $data['menu'] = $this->snapshotMenuNames($data['menu'] ?? []);
         $data['total'] = $this->resolveTotal($data);
         $data['advance_paid'] = $this->clampAdvance($data['total'], $data['advance_paid'] ?? 0);
 
@@ -216,9 +218,13 @@ class CateringEventController extends Controller
             $lines = [];
 
             foreach ($menu as $item) {
-                $product = Product::where('id', $item['product_id'] ?? null)
-                    ->where('is_active', true)
-                    ->firstOrFail();
+                $product = Product::find($item['product_id'] ?? null);
+                if (! $product || ! $product->is_active) {
+                    $name = $item['name'] ?? ($product?->name ?? "Product #".($item['product_id'] ?? '?'));
+                    throw ValidationException::withMessages([
+                        'menu' => "{$name} is no longer available. Edit the event menu to remove it.",
+                    ]);
+                }
                 // Ownership: a converted order can only use the active business's products.
                 $this->assertProductInActiveBusiness($product);
 
@@ -376,6 +382,28 @@ class CateringEventController extends Controller
                 $this->assertProductIdInActiveBusiness((int) $item['product_id']);
             }
         }
+    }
+
+    /**
+     * Persist the product name alongside each menu line.
+     *
+     * The menu is stored as a JSON snapshot so the frontend can render dish
+     * names in the view/edit/convert modals even after a product is renamed,
+     * deactivated or soft-deleted. New lines are stamped with the live product
+     * name; existing lines keep their stored name so an edit does not silently
+     * overwrite a historical quote with a renamed dish.
+     */
+    private function snapshotMenuNames(array $menu): array
+    {
+        $ids = array_values(array_filter(array_map(fn ($i) => $i['product_id'] ?? null, $menu)));
+        $names = \App\Models\Product::whereIn('id', $ids)->pluck('name', 'id');
+
+        return array_map(function ($item) use ($names) {
+            $id = $item['product_id'] ?? null;
+            $item['name'] = $item['name'] ?? ($names[$id] ?? ("Product #{$id}"));
+
+            return $item;
+        }, $menu);
     }
 
     public function present(CateringEvent $e): array

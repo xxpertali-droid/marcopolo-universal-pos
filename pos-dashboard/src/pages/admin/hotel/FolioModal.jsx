@@ -1,13 +1,15 @@
 import { useCallback, useEffect, useState } from 'react'
 import api from '../../../api/client.js'
-import { Card, inputCls, labelCls, PrimaryBtn, GhostBtn, fmt } from '../../../components/ui.jsx'
+import { Card, inputCls, labelCls, PrimaryBtn, GhostBtn, fmt, ErrorBanner, LoadingState } from '../../../components/ui.jsx'
 import { Icon } from '../../../icons.jsx'
-import { FOLIO_CATEGORIES, CATEGORY_LABELS, backendError, fmtDate } from './helpers.js'
+import { FOLIO_CATEGORIES, CATEGORY_KEYS, backendError, fmtDate } from './helpers.js'
+import { useLocale } from '../../../i18n/LocaleContext.jsx'
 
 // The guest's running bill: room charge + posted extras (room service,
 // restaurant / charge-to-room, laundry, minibar), advance applied, and the
 // final settlement (optional split tender). Opened from a reservation row.
 export default function FolioModal({ reservation, onClose, onSettled }) {
+  const { t } = useLocale()
   const [folio, setFolio] = useState(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
@@ -27,14 +29,14 @@ export default function FolioModal({ reservation, onClose, onSettled }) {
     try {
       const r = await api.get(`/hotel-reservations/${reservation.id}/folio`)
       setFolio(r.data?.data); setError('')
-    } catch (e) { setError(e.response?.data?.message || 'Could not load the folio.') } finally { setLoading(false) }
+    } catch (e) { setError(e.response?.data?.message || t("folio.couldNotLoadFolio")) } finally { setLoading(false) }
   }, [reservation.id])
   useEffect(() => { load() }, [load])
 
   const setPost = (k, v) => setPostForm((f) => ({ ...f, [k]: v }))
   const postCharge = async (e) => {
     e.preventDefault()
-    if (!postForm.description.trim() || !postForm.rate) { setError('Enter a description and a rate.'); return }
+    if (!postForm.description.trim() || !postForm.rate) { setError(t("folio.enterDescriptionRate")); return }
     setBusy(true); setError('')
     try {
       await api.post(`/hotel-reservations/${reservation.id}/folio/items`, {
@@ -52,7 +54,7 @@ export default function FolioModal({ reservation, onClose, onSettled }) {
   const recordAdvance = async (e) => {
     e.preventDefault()
     const amt = Number(advanceAmount)
-    if (!(amt > 0)) { setError('Enter an amount.'); return }
+    if (!(amt > 0)) { setError(t("folio.enterAmount")); return }
     setBusy(true); setError('')
     try {
       await api.post(`/hotel-reservations/${reservation.id}/advance`, { amount: amt, type: 'advance' })
@@ -100,33 +102,33 @@ export default function FolioModal({ reservation, onClose, onSettled }) {
       <div className="relative w-full max-w-2xl max-h-[92vh] overflow-y-auto rounded-2xl bg-white p-6 shadow-2xl">
         <div className="flex items-center justify-between mb-4">
           <div>
-            <h2 className="text-lg font-bold">Folio · {folio?.guest_name || reservation.guest_name}</h2>
-            {folio && <p className="text-xs text-slate-500">Room {folio.room?.number || reservation.room_id} · {fmtDate(folio.check_in)} → {fmtDate(folio.check_out)} · {folio.nights} night{folio.nights === 1 ? '' : 's'}</p>}
+            <h2 className="text-lg font-bold">{t('folio.title')} · {folio?.guest_name || reservation.guest_name}</h2>
+            {folio && <p className="text-xs text-slate-500">{t('folio.room')} {folio.room?.number || reservation.room_id} · {fmtDate(folio.check_in)} → {fmtDate(folio.check_out)} · {t('folio.nights', { count: folio.nights })}</p>}
           </div>
           <button type="button" onClick={onClose} className="text-slate-400 hover:text-slate-600"><Icon name="x" className="h-5 w-5" /></button>
         </div>
 
-        {error && <div className="bg-crimson-50 text-crimson-700 rounded-xl px-4 py-3 text-sm mb-4">{error}</div>}
+        {error && <ErrorBanner message={error} className="mb-4" />}
 
         {loading ? (
-          <Card className="grid place-items-center py-16 text-sm text-slate-400">Loading folio…</Card>
+          <Card><LoadingState label={t('folio.loading')} /></Card>
         ) : !folio ? (
-          <Card className="grid place-items-center py-16 text-sm text-slate-400">No folio found.</Card>
+          <Card className="grid place-items-center py-16 text-sm text-slate-400">{t("folio.noFolioFound")}</Card>
         ) : (
           <div className="space-y-4">
             {/* Summary */}
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-              <SummaryTile label="Room charge" value={fmt(folio.room_charge)} />
-              <SummaryTile label="Extras" value={fmt(folio.extras_total)} />
-              <SummaryTile label="Grand total" value={fmt(folio.grand_total)} highlight />
-              <SummaryTile label="Balance due" value={fmt(folio.balance_due)} highlight={folio.status !== 'paid'} />
+              <SummaryTile label={t("folio.roomCharge")} value={fmt(folio.room_charge)} />
+              <SummaryTile label={t('folio.extras')} value={fmt(folio.extras_total)} />
+              <SummaryTile label={t("folio.grandTotal")} value={fmt(folio.grand_total)} highlight />
+              <SummaryTile label={t("folio.balanceDue")} value={fmt(folio.balance_due)} highlight={folio.status !== 'paid'} />
             </div>
 
             {Object.keys(folio.extras_by_category || {}).length > 0 && (
               <div className="flex flex-wrap gap-2">
                 {Object.entries(folio.extras_by_category).map(([cat, amt]) => (
                   <span key={cat} className="inline-flex items-center gap-1.5 rounded-full bg-slate-100 px-3 py-1 text-xs font-medium text-slate-600">
-                    {CATEGORY_LABELS[cat] || cat} · {fmt(amt)}
+                    {CATEGORY_KEYS[cat] ? t(CATEGORY_KEYS[cat]) : cat} · {fmt(amt)}
                   </span>
                 ))}
               </div>
@@ -137,17 +139,17 @@ export default function FolioModal({ reservation, onClose, onSettled }) {
               <table className="w-full text-sm">
                 <thead>
                   <tr className="bg-slate-50 text-left text-xs uppercase tracking-wide text-slate-500">
-                    <th className="px-4 py-2.5">Item</th>
-                    <th className="px-4 py-2.5">Category</th>
-                    <th className="px-4 py-2.5 text-right">Qty</th>
-                    <th className="px-4 py-2.5 text-right">Rate</th>
-                    <th className="px-4 py-2.5 text-right">Amount</th>
+                    <th className="px-4 py-2.5">{t('common.product')}</th>
+                    <th className="px-4 py-2.5">{t('common.category')}</th>
+                    <th className="px-4 py-2.5 text-right">{t('common.qty')}</th>
+                    <th className="px-4 py-2.5 text-right">{t('common.rate')}</th>
+                    <th className="px-4 py-2.5 text-right">{t('common.amount')}</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
                   <tr className="bg-slate-50/50">
-                    <td className="px-4 py-2.5 font-medium text-slate-700">Room charge ({folio.nights} × {fmt(folio.rate)})</td>
-                    <td className="px-4 py-2.5 text-slate-500">room</td>
+                    <td className="px-4 py-2.5 font-medium text-slate-700">{t("folio.roomCharge")} ({folio.nights} × {fmt(folio.rate)})</td>
+                    <td className="px-4 py-2.5 text-slate-500">{t('folio.room')}</td>
                     <td className="px-4 py-2.5 text-right text-slate-500">{folio.nights}</td>
                     <td className="px-4 py-2.5 text-right text-slate-500">{fmt(folio.rate)}</td>
                     <td className="px-4 py-2.5 text-right font-semibold text-slate-800">{fmt(folio.room_charge)}</td>
@@ -155,7 +157,7 @@ export default function FolioModal({ reservation, onClose, onSettled }) {
                   {(folio.items || []).map((it) => (
                     <tr key={it.id}>
                       <td className="px-4 py-2.5 text-slate-700">{it.description}</td>
-                      <td className="px-4 py-2.5 text-slate-500">{CATEGORY_LABELS[it.category] || it.category}</td>
+                      <td className="px-4 py-2.5 text-slate-500">{CATEGORY_KEYS[it.category] ? t(CATEGORY_KEYS[it.category]) : it.category}</td>
                       <td className="px-4 py-2.5 text-right text-slate-500">{Number(it.quantity)}</td>
                       <td className="px-4 py-2.5 text-right text-slate-500">{fmt(it.rate)}</td>
                       <td className="px-4 py-2.5 text-right font-semibold text-slate-800">{fmt(it.amount)}</td>
@@ -164,15 +166,15 @@ export default function FolioModal({ reservation, onClose, onSettled }) {
                 </tbody>
                 <tfoot>
                   <tr className="border-t border-slate-200">
-                    <td colSpan="4" className="px-4 py-2.5 text-right font-semibold text-slate-600">Grand total</td>
+                    <td colSpan="4" className="px-4 py-2.5 text-right font-semibold text-slate-600">{t("folio.grandTotal")}</td>
                     <td className="px-4 py-2.5 text-right font-bold text-slate-900">{fmt(folio.grand_total)}</td>
                   </tr>
                   <tr>
-                    <td colSpan="4" className="px-4 py-2 text-right text-slate-500">Advance paid</td>
+                    <td colSpan="4" className="px-4 py-2 text-right text-slate-500">{t("folio.advancePaid")}</td>
                     <td className="px-4 py-2 text-right text-slate-600">−{fmt(folio.advance_paid)}</td>
                   </tr>
                   <tr>
-                    <td colSpan="4" className="px-4 py-2 text-right font-semibold text-slate-700">{folio.status === 'paid' ? 'Paid' : 'Balance due'}</td>
+                    <td colSpan="4" className="px-4 py-2 text-right font-semibold text-slate-700">{folio.status === 'paid' ? t('folio.paid') : t("folio.balanceDue")}</td>
                     <td className="px-4 py-2 text-right font-bold text-navy">{fmt(folio.balance_due)}</td>
                   </tr>
                 </tfoot>
@@ -182,24 +184,24 @@ export default function FolioModal({ reservation, onClose, onSettled }) {
             {/* Status + actions */}
             <div className="flex items-center justify-between flex-wrap gap-2 pt-1">
               <span className={`rounded-full px-3 py-1 text-xs font-bold uppercase tracking-wide ${folio.status === 'paid' ? 'bg-emerald-100 text-emerald-700' : 'bg-amber-100 text-amber-700'}`}>
-                {folio.status === 'paid' ? 'Settled' : 'Open'}
+                {folio.status === 'paid' ? t('folio.settled') : t('folio.open')}
               </span>
               <div className="flex flex-wrap gap-2">
-                <GhostBtn type="button" onClick={() => setShowPost((v) => !v)} disabled={folio.status === 'paid'}>+ Post Charge</GhostBtn>
-                <GhostBtn type="button" onClick={() => setShowAdvance((v) => !v)} disabled={folio.status === 'paid'}>Advance</GhostBtn>
-                <GhostBtn type="button" onClick={openInvoice} disabled={busy}>Invoice</GhostBtn>
-                {folio.status !== 'paid' && <PrimaryBtn type="button" onClick={() => { setShowSettle(true); setSettlePayments([{ method_code: 'cash', amount: String(balanceDue || '') }]) }}>Settle</PrimaryBtn>}
+                <GhostBtn type="button" onClick={() => setShowPost((v) => !v)} disabled={folio.status === 'paid'}>+ {t("folio.postCharge")}</GhostBtn>
+                <GhostBtn type="button" onClick={() => setShowAdvance((v) => !v)} disabled={folio.status === 'paid'}>{t('folio.advance')}</GhostBtn>
+                <GhostBtn type="button" onClick={openInvoice} disabled={busy}>{t('folio.invoice')}</GhostBtn>
+                {folio.status !== 'paid' && <PrimaryBtn type="button" onClick={() => { setShowSettle(true); setSettlePayments([{ method_code: 'cash', amount: String(balanceDue || '') }]) }}>{t('folio.settle')}</PrimaryBtn>}
               </div>
             </div>
 
             {settled && (
               <div className="rounded-xl bg-emerald-50 ring-1 ring-emerald-200 p-4 text-sm">
-                <p className="font-semibold text-emerald-700">Folio settled</p>
+                <p className="font-semibold text-emerald-700">{t("folio.folioSettled")}</p>
                 <div className="mt-2 grid grid-cols-2 sm:grid-cols-4 gap-3 text-emerald-800">
-                  <div><p className="text-[10px] uppercase text-emerald-600">Grand total</p><p className="font-bold">{fmt(settled.grand_total)}</p></div>
-                  <div><p className="text-[10px] uppercase text-emerald-600">Advance applied</p><p className="font-bold">{fmt(settled.advance_applied)}</p></div>
-                  <div><p className="text-[10px] uppercase text-emerald-600">Balance due</p><p className="font-bold">{fmt(settled.balance_due)}</p></div>
-                  <div><p className="text-[10px] uppercase text-emerald-600">Paid</p><p className="font-bold">{settled.payments.map((p) => `${p.method} ${fmt(p.amount)}`).join(' + ')}</p></div>
+                  <div><p className="text-[10px] uppercase text-emerald-600">{t("folio.grandTotal")}</p><p className="font-bold">{fmt(settled.grand_total)}</p></div>
+                  <div><p className="text-[10px] uppercase text-emerald-600">{t("folio.advanceApplied")}</p><p className="font-bold">{fmt(settled.advance_applied)}</p></div>
+                  <div><p className="text-[10px] uppercase text-emerald-600">{t("folio.balanceDue")}</p><p className="font-bold">{fmt(settled.balance_due)}</p></div>
+                  <div><p className="text-[10px] uppercase text-emerald-600">{t("folio.paid")}</p><p className="font-bold">{settled.payments.map((p) => `${p.method} ${fmt(p.amount)}`).join(' + ')}</p></div>
                 </div>
               </div>
             )}
@@ -209,27 +211,27 @@ export default function FolioModal({ reservation, onClose, onSettled }) {
               <form onSubmit={postCharge} className="rounded-xl bg-slate-50 ring-1 ring-slate-200 p-4 space-y-3">
                 <div className="grid grid-cols-2 gap-3">
                   <div>
-                    <label htmlFor="folio-cat" className={labelCls}>Category</label>
+                    <label htmlFor="folio-cat" className={labelCls}>{t('folio.category')}</label>
                     <select id="folio-cat" value={postForm.category} onChange={(e) => setPost('category', e.target.value)} className={inputCls}>
-                      {FOLIO_CATEGORIES.map((c) => <option key={c} value={c}>{CATEGORY_LABELS[c]}</option>)}
+                      {FOLIO_CATEGORIES.map((c) => <option key={c} value={c}>{CATEGORY_KEYS[c] ? t(CATEGORY_KEYS[c]) : c}</option>)}
                     </select>
                   </div>
-                  <div><label htmlFor="folio-desc" className={labelCls}>Description</label><input id="folio-desc" value={postForm.description} onChange={(e) => setPost('description', e.target.value)} className={inputCls} placeholder="e.g. Laundry" /></div>
+                  <div><label htmlFor="folio-desc" className={labelCls}>{t('common.description')}</label><input id="folio-desc" value={postForm.description} onChange={(e) => setPost('description', e.target.value)} className={inputCls} placeholder={t("folio.eGLaundry")} /></div>
                 </div>
                 <div className="grid grid-cols-3 gap-3">
-                  <div><label htmlFor="folio-qty" className={labelCls}>Qty</label><input id="folio-qty" type="number" min="0" step="any" value={postForm.quantity} onChange={(e) => setPost('quantity', e.target.value)} className={inputCls} /></div>
-                  <div><label htmlFor="folio-rate" className={labelCls}>Rate</label><input id="folio-rate" type="number" min="0" step="any" value={postForm.rate} onChange={(e) => setPost('rate', e.target.value)} className={inputCls} /></div>
+                  <div><label htmlFor="folio-qty" className={labelCls}>{t('common.qty')}</label><input id="folio-qty" type="number" min="0" step="any" value={postForm.quantity} onChange={(e) => setPost('quantity', e.target.value)} className={inputCls} /></div>
+                  <div><label htmlFor="folio-rate" className={labelCls}>{t('common.rate')}</label><input id="folio-rate" type="number" min="0" step="any" value={postForm.rate} onChange={(e) => setPost('rate', e.target.value)} className={inputCls} /></div>
                   <div className="flex items-end"><div className="text-sm text-slate-600 pb-2.5">= {fmt((Number(postForm.quantity) || 0) * (Number(postForm.rate) || 0))}</div></div>
                 </div>
-                <div className="flex justify-end gap-2"><GhostBtn type="button" onClick={() => setShowPost(false)}>Cancel</GhostBtn><PrimaryBtn type="submit" disabled={busy}>{busy ? 'Posting…' : 'Post Charge'}</PrimaryBtn></div>
+                <div className="flex justify-end gap-2"><GhostBtn type="button" onClick={() => setShowPost(false)}>{t('common.cancel')}</GhostBtn><PrimaryBtn type="submit" disabled={busy}>{busy ? t('folio.posting') : t("folio.postCharge")}</PrimaryBtn></div>
               </form>
             )}
 
             {/* Advance form */}
             {showAdvance && (
               <form onSubmit={recordAdvance} className="rounded-xl bg-slate-50 ring-1 ring-slate-200 p-4 space-y-3">
-                <div><label className={labelCls}>Advance amount</label><input type="number" min="0" step="any" value={advanceAmount} onChange={(e) => setAdvanceAmount(e.target.value)} className={inputCls} placeholder="0.00" /></div>
-                <div className="flex justify-end gap-2"><GhostBtn type="button" onClick={() => setShowAdvance(false)}>Cancel</GhostBtn><PrimaryBtn type="submit" disabled={busy}>{busy ? 'Recording…' : 'Record Advance'}</PrimaryBtn></div>
+                <div><label className={labelCls}>{t("folio.advanceAmount")}</label><input type="number" min="0" step="any" value={advanceAmount} onChange={(e) => setAdvanceAmount(e.target.value)} className={inputCls} placeholder="0.00" /></div>
+                <div className="flex justify-end gap-2"><GhostBtn type="button" onClick={() => setShowAdvance(false)}>{t('common.cancel')}</GhostBtn><PrimaryBtn type="submit" disabled={busy}>{busy ? t('folio.recording') : t("folio.recordAdvance")}</PrimaryBtn></div>
               </form>
             )}
 
@@ -239,13 +241,13 @@ export default function FolioModal({ reservation, onClose, onSettled }) {
                 <div className="absolute inset-0 bg-slate-900/50" onClick={() => setShowSettle(false)} />
                 <form onSubmit={doSettle} className="relative w-full max-w-md rounded-2xl bg-white p-6 shadow-2xl">
                   <div className="flex items-center justify-between mb-4">
-                    <h2 className="text-lg font-bold">Settle Folio</h2>
+                    <h2 className="text-lg font-bold">{t("folio.settleFolio")}</h2>
                     <button type="button" onClick={() => setShowSettle(false)} className="text-slate-400 hover:text-slate-600"><Icon name="x" className="h-5 w-5" /></button>
                   </div>
                   <div className="rounded-xl bg-slate-50 p-4 mb-4 space-y-1.5 text-sm">
-                    <div className="flex justify-between"><span className="text-slate-500">Grand total</span><span className="font-semibold">{fmt(folio.grand_total)}</span></div>
-                    <div className="flex justify-between"><span className="text-slate-500">Advance applied</span><span className="font-semibold">−{fmt(folio.advance_paid)}</span></div>
-                    <div className="flex justify-between border-t border-slate-200 pt-1.5"><span className="font-semibold">Balance due</span><span className="font-bold text-navy">{fmt(balanceDue)}</span></div>
+                    <div className="flex justify-between"><span className="text-slate-500">{t("folio.grandTotal")}</span><span className="font-semibold">{fmt(folio.grand_total)}</span></div>
+                    <div className="flex justify-between"><span className="text-slate-500">{t("folio.advanceApplied")}</span><span className="font-semibold">−{fmt(folio.advance_paid)}</span></div>
+                    <div className="flex justify-between border-t border-slate-200 pt-1.5"><span className="font-semibold">{t("folio.balanceDue")}</span><span className="font-bold text-navy">{fmt(balanceDue)}</span></div>
                   </div>
                   <div className="space-y-2">
                     {settlePayments.map((p, i) => (
@@ -258,13 +260,13 @@ export default function FolioModal({ reservation, onClose, onSettled }) {
                       </div>
                     ))}
                   </div>
-                  <button type="button" onClick={addPay} className="mt-2 text-sm font-medium text-navy hover:underline">+ Add payment split</button>
+                  <button type="button" onClick={addPay} className="mt-2 text-sm font-medium text-navy hover:underline">{t('folio.addPaymentSplit')}</button>
                   <div className="flex justify-between items-center mt-4 text-sm">
-                    <span className="text-slate-500">Split total</span>
+                    <span className="text-slate-500">{t("folio.splitTotal")}</span>
                     <span className={`font-bold ${Math.abs(settleSum - balanceDue) > 0.01 ? 'text-crimson-600' : 'text-slate-800'}`}>{fmt(settleSum)}</span>
                   </div>
-                  {error && <p className="text-sm text-crimson-600 bg-crimson-50 rounded-lg px-3 py-2 mt-3">{error}</p>}
-                  <div className="flex justify-end gap-2 mt-5"><GhostBtn type="button" onClick={() => setShowSettle(false)}>Cancel</GhostBtn><PrimaryBtn type="submit" disabled={busy}>{busy ? 'Settling…' : 'Settle Folio'}</PrimaryBtn></div>
+                  {error && <ErrorBanner message={error} className="mt-3" />}
+                  <div className="flex justify-end gap-2 mt-5"><GhostBtn type="button" onClick={() => setShowSettle(false)}>{t('common.cancel')}</GhostBtn><PrimaryBtn type="submit" disabled={busy}>{busy ? t('folio.settling') : t("folio.settleFolio")}</PrimaryBtn></div>
                 </form>
               </div>
             )}
@@ -277,28 +279,28 @@ export default function FolioModal({ reservation, onClose, onSettled }) {
           <div className="absolute inset-0 bg-slate-900/50" onClick={() => setShowInvoice(false)} />
           <div className="relative w-full max-w-md rounded-2xl bg-white p-6 shadow-2xl">
             <div className="flex items-center justify-between mb-4">
-              <h2 className="text-lg font-bold">Invoice</h2>
+              <h2 className="text-lg font-bold">{t('folio.invoiceTitle')}</h2>
               <button type="button" onClick={() => setShowInvoice(false)} className="text-slate-400 hover:text-slate-600"><Icon name="x" className="h-5 w-5" /></button>
             </div>
             <div className="space-y-2 text-sm">
               <p className="font-semibold text-slate-800">{invoice.summary.guest_name}</p>
               <p className="text-slate-500">Room {invoice.summary.room?.number || reservation.room_id} · {fmtDate(invoice.summary.check_in)} → {fmtDate(invoice.summary.check_out)}</p>
               <div className="flex justify-between border-t border-slate-100 pt-3">
-                <span className="font-semibold text-slate-700">Grand total</span>
+                <span className="font-semibold text-slate-700">{t("folio.grandTotal")}</span>
                 <span className="font-bold text-slate-900">{fmt(invoice.summary.grand_total)}</span>
               </div>
               <div className="flex justify-between">
-                <span className="text-slate-500">Advance applied</span>
+                <span className="text-slate-500">{t("folio.advanceApplied")}</span>
                 <span className="text-slate-600">−{fmt(invoice.advance_applied)}</span>
               </div>
               <div className="flex justify-between">
-                <span className="font-semibold text-slate-700">Balance due</span>
+                <span className="font-semibold text-slate-700">{t("folio.balanceDue")}</span>
                 <span className="font-bold text-navy">{fmt(invoice.balance_due)}</span>
               </div>
             </div>
             <div className="flex justify-end gap-2 mt-5">
-              <GhostBtn type="button" onClick={() => window.print()}>Print</GhostBtn>
-              <PrimaryBtn type="button" onClick={() => setShowInvoice(false)}>Close</PrimaryBtn>
+              <GhostBtn type="button" onClick={() => window.print()}>{t('common.print')}</GhostBtn>
+              <PrimaryBtn type="button" onClick={() => setShowInvoice(false)}>{t('common.close')}</PrimaryBtn>
             </div>
           </div>
         </div>

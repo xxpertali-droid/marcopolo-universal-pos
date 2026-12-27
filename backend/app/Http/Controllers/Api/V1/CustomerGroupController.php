@@ -15,7 +15,7 @@ class CustomerGroupController extends Controller
     {
         $query = CustomerGroup::withCount('customers')->orderBy('name');
 
-        if ($request->user()->role !== 'admin') {
+        if (! $request->user()->isAdmin()) {
             $query->where('is_active', true);
         }
 

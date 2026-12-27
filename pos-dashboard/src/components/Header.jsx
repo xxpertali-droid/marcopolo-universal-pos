@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { useAuth } from '../context/AuthContext.jsx'
 import { useBusiness } from '../context/BusinessContext.jsx'
+import { useLocale } from '../i18n/LocaleContext.jsx'
 import { matchesBusinessType, roleAtLeast } from '../utils/business.js'
 import api from '../api/client.js'
 import { formatDate } from '../utils/date.js'
@@ -9,6 +10,7 @@ import { formatDate } from '../utils/date.js'
 export default function Header({ search, setSearch }) {
   const { user, logout } = useAuth()
   const { businessType } = useBusiness()
+  const { t } = useLocale()
   const nav = useNavigate()
   const [lowCount, setLowCount] = useState(0)
   const now = new Date()
@@ -33,8 +35,8 @@ export default function Header({ search, setSearch }) {
         <div className="flex items-center gap-3">
           <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-amber-400 text-xl">☕</span>
           <div>
-            <h1 className="text-lg font-bold leading-tight">Brew &amp; Co.</h1>
-            <p className="text-xs text-slate-400">Point of Sale</p>
+            <h1 className="text-lg font-bold leading-tight">{t('header.businessName')}</h1>
+            <p className="text-xs text-slate-400">{t('header.pointOfSale')}</p>
           </div>
         </div>
 
@@ -45,7 +47,7 @@ export default function Header({ search, setSearch }) {
           <input
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder="Search products…"
+            placeholder={t('common.search')}
             className="w-full rounded-lg bg-slate-800 pl-9 pr-3 py-2 text-sm text-white placeholder:text-slate-400 outline-none focus:ring-2 focus:ring-amber-400"
           />
         </div>
@@ -55,7 +57,7 @@ export default function Header({ search, setSearch }) {
             to="/products"
             className="relative hidden sm:block text-sm font-medium text-slate-300 hover:text-white px-3 py-2 rounded-lg hover:bg-slate-800 transition"
           >
-            Inventory
+            {t('nav.inventory')}
             {lowCount > 0 && (
               <span className="absolute -top-1 -right-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-red-500 px-1 text-[10px] font-bold text-white">
                 {lowCount}
@@ -69,7 +71,7 @@ export default function Header({ search, setSearch }) {
             to="/users"
             className="hidden sm:block text-sm font-medium text-slate-300 hover:text-white px-3 py-2 rounded-lg hover:bg-slate-800 transition"
           >
-            Users
+            {t('nav.users')}
           </Link>
         )}
 
@@ -82,7 +84,7 @@ export default function Header({ search, setSearch }) {
           onClick={onLogout}
           className="text-xs font-medium text-slate-300 hover:text-white bg-slate-800 hover:bg-slate-700 px-3 py-2 rounded-lg transition"
         >
-          Logout
+          {t('common.logout')}
         </button>
       </div>
     </header>

@@ -199,4 +199,27 @@ class SettingsTest extends TestCase
         $this->assertSame(BusinessType::DEFAULT, BusinessType::resolve(null));
         $this->assertSame('hotel', BusinessType::resolve('hotel'));
     }
+
+    /**
+     * The general vertical is universal: it exposes every non-pharmacy business
+     * product attribute (wholesale pricing, min order qty, weighing,
+     * perishable/expiry tracking, loyalty) but never pharmacy-only fields.
+     */
+    public function test_general_business_exposes_universal_product_attributes(): void
+    {
+        $attrs = BusinessType::productAttributesFor('general');
+
+        $this->assertContains('wholesale_price', $attrs);
+        $this->assertContains('min_order_qty', $attrs);
+        $this->assertContains('is_weighable', $attrs);
+        $this->assertContains('weight_value', $attrs);
+        $this->assertContains('perishable', $attrs);
+        $this->assertContains('expiry_date', $attrs);
+        $this->assertContains('loyalty_points', $attrs);
+        $this->assertContains('discount_percent', $attrs);
+
+        // Pharmacy-only fields stay isolated to the medical vertical.
+        $this->assertNotContains('generic_name', $attrs);
+        $this->assertNotContains('dosage_strength', $attrs);
+    }
 }

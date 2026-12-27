@@ -3,6 +3,11 @@ import api from '../api/client.js'
 import { useLocale } from '../i18n/LocaleContext.jsx'
 import { useAuth } from '../context/AuthContext.jsx'
 import { isSuperOwner, ROLE_LABELS, ROLE_ORDER, ADMIN_ASSIGNABLE_ROLES } from '../utils/business.js'
+import { useSelectableTable } from '../hooks/useSelectableTable.js'
+import { SelectionCheckbox } from '../components/SelectionCheckbox.jsx'
+import { BulkSelectionToolbar } from '../components/BulkSelectionToolbar.jsx'
+import { bulk } from '../utils/bulkApi.js'
+import { ErrorBanner } from '../components/ui.jsx'
 
 const emptyForm = { name: '', email: '', phone: '', password: '', password_confirmation: '', role: 'cashier' }
 
@@ -24,6 +29,13 @@ export default function UsersPage() {
   const [form, setForm] = useState(emptyForm)
   const [busy, setBusy] = useState(false)
   const [confirmDelete, setConfirmDelete] = useState(null)
+  const [bulkBusy, setBulkBusy] = useState(false)
+
+  // The super-owner account must never be included in a bulk status change —
+  // only the super owner may alter it, and the backend enforces that per-row.
+  // Users with a protected role are excluded from selectable rows.
+  const selectableUsers = users.filter((u) => u.role !== 'super_owner')
+  const sel = useSelectableTable({ rows: selectableUsers, getId: (u) => u.id })
 
   const load = useCallback(async () => {
     try {
@@ -43,12 +55,12 @@ export default function UsersPage() {
     // super_owner role. The backend enforces this too — this is a UI guard so a
     // stale/badged control can never demote, deactivate or suspend the owner.
     if (user.role === 'super_owner' && !superOwner) {
-      setError('Only the Super Owner can modify the Super Owner account.')
+      setError(t('users.onlySuperOwnerModify'))
       return
     }
     if (payload.role !== undefined) {
       if (payload.role === 'super_owner' && !superOwner) {
-        setError('Only the Super Owner can grant the Super Owner role.')
+        setError(t('users.onlySuperOwnerGrant'))
         return
       }
     }
@@ -91,6 +103,16 @@ export default function UsersPage() {
 
   const field = (k) => ({ value: form[k], onChange: (e) => setForm((f) => ({ ...f, [k]: e.target.value })) })
 
+  const runBulk = async (action) => {
+    setBulkBusy(true); setError('')
+    try {
+      await bulk('users', sel.selectedIds, action)
+      sel.clear(); await load()
+    } catch (e) {
+      setError(e.response?.data?.message || t('bulk.error'))
+    } finally { setBulkBusy(false) }
+  }
+
   return (
     <div className="space-y-6">
       <div className="flex items-center justify-between">
@@ -106,7 +128,15 @@ export default function UsersPage() {
         </button>
       </div>
 
-      {error && <div className="bg-red-50 text-red-700 rounded-xl px-4 py-3 text-sm">{error}</div>}
+      {error && <ErrorBanner message={error} />}
+
+      <BulkSelectionToolbar
+        {...sel.toolbarProps}
+        actions={[
+          { key: 'activate', label: t('bulk.activate'), icon: 'power', tone: 'default', onClick: () => runBulk('activate'), disabled: bulkBusy },
+          { key: 'deactivate', label: t('bulk.deactivate'), icon: 'power', tone: 'default', onClick: () => runBulk('deactivate'), disabled: bulkBusy },
+        ]}
+      />
 
       {showForm && (
         <form onSubmit={create} className="bg-white rounded-2xl p-5 shadow-sm ring-1 ring-slate-200/60 grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -149,6 +179,7 @@ export default function UsersPage() {
           <table className="w-full text-left text-sm">
             <thead>
               <tr className="text-xs uppercase tracking-wide text-slate-400 border-b border-slate-100">
+                <th className="px-5 py-3 font-medium w-10"><SelectionCheckbox {...sel.headerProps} label={t('bulk.selectAll')} /></th>
                 <th className="px-5 py-3 font-medium">{t('common.name')}</th>
                 <th className="px-5 py-3 font-medium">{t('common.email')}</th>
                 <th className="px-5 py-3 font-medium hidden md:table-cell">{t('common.phone')}</th>
@@ -159,15 +190,22 @@ export default function UsersPage() {
             </thead>
             <tbody className="divide-y divide-slate-100">
               {users.map((u) => (
-                <tr key={u.id} className="hover:bg-slate-50">
+                <tr key={u.id} className={`hover:bg-slate-50 ${sel.isSelected(u.id) ? 'bg-navy-50/60' : ''}`}>
+                  <td className="px-5 py-3">
+                    {u.role !== 'super_owner' ? (
+                      <SelectionCheckbox checked={sel.isSelected(u.id)} onChange={() => sel.toggle(u.id)} />
+                    ) : (
+                      <span className="inline-block h-4 w-4" aria-hidden="true" />
+                    )}
+                  </td>
                   <td className="px-5 py-3 font-medium text-slate-900">{u.name}</td>
                   <td className="px-5 py-3 text-slate-600">{u.email}</td>
                   <td className="px-5 py-3 text-slate-500 hidden md:table-cell">{u.phone || '—'}</td>
                   <td className="px-5 py-3">
                     {u.role === 'super_owner' ? (
                       <span className="inline-flex items-center gap-1 rounded-full bg-crimson-100 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-crimson-700">
-                        Super Owner
-                        <span className="font-normal normal-case text-crimson-500">· protected</span>
+                        {t('users.superOwner')}
+                        <span className="font-normal normal-case text-crimson-500">{t('users.superOwnerProtected')}</span>
                       </span>
                     ) : (
                       <select

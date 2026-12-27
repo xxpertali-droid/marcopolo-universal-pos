@@ -136,13 +136,58 @@ class Setting extends Model
      *
      * Only records EXPLICITLY tagged with a different business type are excluded.
      * Use as a where constraint: ->where(Setting::activeBusinessScope()).
+     *
+     * SCHEMA-SAFE: the constraint is applied ONLY when the target table actually
+     * has a `business_type` column. Tables that do not (genuinely shared tables
+     * such as `branches`, or a table whose additive tagging migration has not
+     * been applied yet, e.g. `suppliers`/`devices` on an install that has not
+     * migrated) are left unfiltered — the documented shared-data architecture.
+     * This is the single enforcement point, so every caller (controllers, model
+     * scopes, HandlesBulkActions) inherits the same safety: a schema that has
+     * not been migrated can never crash a query, and once the column exists the
+     * isolation applies exactly as before.
      */
     public static function activeBusinessScope(): \Closure
     {
         $type = static::activeBusinessType();
 
         return function ($q) use ($type) {
+            $table = self::scopeTable($q);
+
+            if ($table === null || ! \Illuminate\Support\Facades\Schema::hasColumn($table, 'business_type')) {
+                // No business_type column on this table — shared table or a
+                // pending additive migration. Apply NO business constraint so a
+                // not-yet-migrated schema keeps working (shared-data behaviour).
+                return;
+            }
+
             $q->where('business_type', $type)->orWhereNull('business_type');
         };
+    }
+
+    /**
+     * Resolve the target table name from whatever query object the scope closure
+     * received (an Eloquent Builder or the base query builder). Handles the
+     * `table as alias` form so schema detection stays correct. Returns null when
+     * the table cannot be resolved (raw/subquery) — callers then skip the scope,
+     * which is the safe default.
+     */
+    private static function scopeTable($q): ?string
+    {
+        if (method_exists($q, 'getModel') && $q->getModel() !== null) {
+            return $q->getModel()->getTable();
+        }
+
+        if (! is_object($q) || ! isset($q->from) || ! is_string($q->from)) {
+            return null;
+        }
+
+        $from = trim($q->from);
+        if (stripos($from, ' as ') !== false) {
+            $from = trim(explode(' as ', $from, 2)[0]);
+        }
+        $from = trim($from, '()` ');
+
+        return $from !== '' ? $from : null;
     }
 }

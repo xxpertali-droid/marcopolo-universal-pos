@@ -16,6 +16,7 @@ class Supplier extends Model
         'phone',
         'email',
         'address',
+        'business_type',
         'payable',
         'group_id',
     ];
@@ -23,6 +24,18 @@ class Supplier extends Model
     protected $casts = [
         'payable' => 'decimal:2',
     ];
+
+    /**
+     * Scope to suppliers of the ACTIVE business type. Untagged (legacy, shared
+     * supplier-book) suppliers are treated as belonging — the documented "safe
+     * migration" behaviour. Only a supplier explicitly tagged with a different
+     * business type is excluded, so business A can never reach business B's
+     * supplier by ID.
+     */
+    public function scopeInActiveBusiness($query)
+    {
+        return $query->where(\App\Models\Setting::activeBusinessScope());
+    }
 
     public function ledgerEntries(): HasMany
     {

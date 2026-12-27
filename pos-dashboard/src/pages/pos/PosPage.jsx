@@ -29,6 +29,16 @@ import { isModuleActive } from '../../components/admin/nav.js'
 
 const DEFAULT_TAX_RATE = 0.0875
 
+// The products endpoint returns a plain array when unpaginated, but a
+// `{ items, meta }` envelope when `page`/`per_page` is sent. Accept either so a
+// shape change (or a future paginated call) can never silently empty the grid.
+const productList = (res) => {
+  const data = res?.data?.data
+  if (Array.isArray(data)) return data
+  if (data && Array.isArray(data.items)) return data.items
+  return []
+}
+
 const uuid = () =>
   (crypto.randomUUID ? crypto.randomUUID() : `o-${Date.now()}-${Math.random().toString(36).slice(2, 9)}`)
 
@@ -87,44 +97,36 @@ export default function PosPage() {
   }, [])
 
   const load = useCallback(async () => {
+    // The product catalog is essential; customers + settings are not. Fetch them
+    // in separate groups so a slow/failing `/settings` (DB-heavy, can be aborted
+    // on the single-threaded dev server) can never take down the whole catalog —
+    // the previous single Promise.all rejected the batch and emptied the grid.
+    const biz = businessType ? { business_type: businessType } : undefined
+    let catalogOk = false
     try {
       // Ask the backend for products/categories scoped to the active business
       // type, and also filter client-side as a safety net so a product tagged
       // with another business can never appear here.
-      const biz = businessType ? { business_type: businessType } : undefined
-      const [p, c, cust, s] = await Promise.all([
+      const [p, c] = await Promise.all([
         api.get('/products', { params: biz }),
         api.get('/categories', { params: biz }),
-        api.get('/customers', { params: { per_page: 100 } }),
-        api.get('/settings'),
       ])
-      setProducts((p.data.data || []).filter((x) => matchesBusinessType(x, businessType) && x.is_active !== false))
-      setCategories(['All', ...c.data.data.map((x) => x.name)])
-      setCustomers(cust.data.data.items)
-      setTaxRate(Number(s.data.data.tax_rate) || DEFAULT_TAX_RATE)
-      // Restaurant options that drive the POS bar (auto-send KOT + KDS badge).
-      if (s.data.data.auto_send_kot !== undefined || s.data.data.kitchen_display_enabled !== undefined) {
-        setRestOptions({
-          autoSendKot: s.data.data.auto_send_kot !== undefined ? !!Number(s.data.data.auto_send_kot) : true,
-          kitchenDisplay: s.data.data.kitchen_display_enabled !== undefined ? !!Number(s.data.data.kitchen_display_enabled) : true,
-        })
-      }
-      // Keep the active currency config in sync (symbol/precision/locale).
-      if (s.data.data.currency_config || s.data.data.currency) {
-        applyCurrencyConfig(s.data.data.currency_config || s.data.data.currency)
-      }
+      const list = productList(p).filter((x) => matchesBusinessType(x, businessType) && x.is_active !== false)
+      setProducts(list)
+      setCategories(['All', ...(c.data.data || []).map((x) => x.name)])
+      catalogOk = true
       setError('')
       // Cache the catalog (business-scoped, active only) so the POS still works offline.
-      await saveProducts((p.data.data || []).filter((x) => matchesBusinessType(x, businessType) && x.is_active !== false))
+      await saveProducts(list)
     } catch (e) {
-      // Offline fallback: serve the cached product catalog.
+      // Catalog failed: serve the cached product catalog if we have one.
       try {
         const cached = await getProducts()
         if (cached.length) {
           setProducts(cached.filter((x) => matchesBusinessType(x, businessType) && x.is_active !== false))
           setCategories(['All', ...Array.from(new Set(cached.map((x) => x.category?.name).filter(Boolean)))])
           setTaxRate(Number(localStorage.getItem('marcopolo_tax') || DEFAULT_TAX_RATE))
-          setError('You are offline — showing cached catalog. Sales will sync when you reconnect.')
+          setError(t('pos.offlineCachedCatalog'))
         } else {
           setError(e.response?.data?.message || t("pos.failedLoadDataNoOfflineCacheAvailable"))
         }
@@ -132,6 +134,32 @@ export default function PosPage() {
         setError(e.response?.data?.message || t("pos.failedLoadData"))
       }
     }
+
+    // Optional calls — independent so neither can clear a loaded catalog.
+    try {
+      const cust = await api.get('/customers', { params: { per_page: 100 } })
+      setCustomers(cust.data.data.items)
+    } catch { /* keep the walk-in default */ }
+
+    try {
+      const s = await api.get('/settings')
+      const d = s.data.data
+      setTaxRate(Number(d.tax_rate) || DEFAULT_TAX_RATE)
+      // Restaurant options that drive the POS bar (auto-send KOT + KDS badge).
+      if (d.auto_send_kot !== undefined || d.kitchen_display_enabled !== undefined) {
+        setRestOptions({
+          autoSendKot: d.auto_send_kot !== undefined ? !!Number(d.auto_send_kot) : true,
+          kitchenDisplay: d.kitchen_display_enabled !== undefined ? !!Number(d.kitchen_display_enabled) : true,
+        })
+      }
+      // Keep the active currency config in sync (symbol/precision/locale).
+      if (d.currency_config || d.currency) {
+        applyCurrencyConfig(d.currency_config || d.currency)
+      }
+    } catch { /* tax/currency stay at defaults or cached values */ }
+
+    // Only clear a stale offline message when the catalog actually loaded.
+    if (catalogOk) setError('')
   }, [businessType])
 
   useEffect(() => { load(); refreshHeld(); setLocalHeld([]); getHeldOrders().then(setLocalHeld).catch(() => {}); refreshPending() }, [load, refreshHeld, refreshPending])
@@ -199,10 +227,10 @@ export default function PosPage() {
 
     if (failed === 0) {
       setSyncState('idle')
-      setToast(`Back online — ${orders} sale(s), ${held} held order(s) synced`)
+      setToast(t('pos.backOnlineSynced', { orders, held }))
     } else {
       setSyncState('error')
-      setToast(`${failed} item(s) failed to sync and will retry`)
+      setToast(t('pos.syncFailedItems', { failed }))
     }
   }, [refreshPending, refreshHeld])
 
@@ -212,9 +240,9 @@ export default function PosPage() {
       await load()
       await syncAll()
     })
-    const onf = onOffline(() => { setOnline(false); setError('You are offline — you can still sell and hold orders.') })
+    const onf = onOffline(() => { setOnline(false); setError(t('pos.offlineCanSell')) })
     return () => { off(); onf() }
-  }, [load, syncAll])
+  }, [load, syncAll, t])
 
   // Resume via sessionStorage (admin "Resume" button navigates here).
   useEffect(() => {
@@ -535,7 +563,7 @@ export default function PosPage() {
           credit_amount: creditAmount,
           created_at: localOrder.created_at,
         })
-        setToast('Order saved offline — will sync when online')
+        setToast(t('pos.orderSavedOffline'))
       }
       setCart({})
       setMods({})
@@ -641,7 +669,7 @@ export default function PosPage() {
           </span>
           <div className="leading-tight hidden sm:block">
             <h1 className="text-base font-extrabold tracking-tight">{settings?.business_name || t("pos.marcopoloPos")}</h1>
-            <p className="text-[11px] text-slate-300">Cashier POS · {user?.name}</p>
+            <p className="text-[11px] text-slate-300">{t('pos.cashierPos')} · {user?.name}</p>
           </div>
 
           {businessType && (
@@ -677,7 +705,7 @@ export default function PosPage() {
 
           {!online ? (
             <span className="mr-2 inline-flex items-center gap-1.5 rounded-full bg-amber-500/20 px-3 py-1.5 text-xs font-semibold text-amber-200 ring-1 ring-amber-400/40">
-              <span className="h-1.5 w-1.5 rounded-full bg-amber-400 animate-pulse" /> Offline — selling &amp; syncing later
+              <span className="h-1.5 w-1.5 rounded-full bg-amber-400 animate-pulse" /> {t('pos.offlineBadge')}
             </span>
           ) : pendingSync > 0 ? (
             <span className="mr-2 inline-flex items-center gap-1.5 rounded-full bg-emerald-500/20 px-3 py-1.5 text-xs font-semibold text-emerald-200 ring-1 ring-emerald-400/40">
@@ -705,7 +733,7 @@ export default function PosPage() {
             />
           </div>
 
-          <button onClick={toggleFullscreen} className="rounded-lg p-2 text-slate-300 hover:bg-white/10 hover:text-white" title="Fullscreen">
+          <button onClick={toggleFullscreen} className="rounded-lg p-2 text-slate-300 hover:bg-white/10 hover:text-white" title={t('pos.fullscreen')} aria-label={t('pos.fullscreen')}>
             <Icon name="fullscreen" className="h-5 w-5" />
           </button>
 
@@ -714,7 +742,7 @@ export default function PosPage() {
 
           {roleAtLeast(user?.role, 'admin') && (
             <Link to="/admin/dashboard" className="rounded-lg px-3 py-2 text-sm font-medium text-slate-300 hover:bg-white/10 hover:text-white">
-              Admin
+              {t('pos.admin')}
             </Link>
           )}
 
@@ -723,7 +751,7 @@ export default function PosPage() {
             className="flex items-center gap-1.5 rounded-lg px-3 py-2 text-sm text-slate-300 hover:bg-white/10 hover:text-white"
           >
             <Icon name="logout" className="h-4 w-4" />
-            <span className="hidden sm:inline">Logout</span>
+            <span className="hidden sm:inline">{t('common.logout')}</span>
           </button>
         </div>
       </header>
@@ -769,7 +797,7 @@ export default function PosPage() {
           onClick={() => setMobileCartOpen(true)}
           className="lg:hidden fixed bottom-4 end-4 z-30 inline-flex items-center gap-2 rounded-full bg-crimson text-white px-5 py-4 shadow-[0_10px_24px_-8px_rgba(239,62,56,0.8)]"
         >
-          🛒 Cart
+          🛒 {t('pos.cart')}
           {itemCount > 0 && (
             <span className="flex h-6 w-6 items-center justify-center rounded-full bg-crimson text-xs font-bold">{itemCount}</span>
           )}

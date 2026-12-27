@@ -50,6 +50,7 @@ const PurchaseHistoryPage = lazy(() => import('./pages/admin/PurchaseHistoryPage
 const CashRegisterPage = lazy(() => import('./pages/admin/CashRegisterPage.jsx'))
 const AccountsPage = lazy(() => import('./pages/admin/AccountsPage.jsx'))
 const BranchesPage = lazy(() => import('./pages/admin/BranchesPage.jsx'))
+const DeviceHubPage = lazy(() => import('./pages/admin/DeviceHubPage.jsx'))
 const NotificationsPage = lazy(() => import('./pages/admin/NotificationsPage.jsx'))
 const IncomePage = lazy(() => import('./pages/admin/IncomePage.jsx'))
 const SettingsPage = lazy(() => import('./pages/admin/SettingsPage.jsx'))
@@ -195,6 +196,7 @@ export default function App() {
               <Route path="users" element={<UsersPage />} />
               <Route path="staff" element={<StaffPage />} />
               <Route path="branches" element={<BranchesPage />} />
+              <Route path="devices" element={<DeviceHubPage />} />
               <Route path="business-settings" element={<SettingsPage />} />
               <Route path="printer-settings" element={<SettingsPage />} />
               <Route path="general-settings" element={<SettingsPage />} />

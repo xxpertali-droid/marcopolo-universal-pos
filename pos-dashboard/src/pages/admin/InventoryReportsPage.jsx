@@ -1,6 +1,6 @@
 import { useEffect, useState, useCallback } from 'react'
 import api from '../../api/client.js'
-import { Card, PageHeader, TableShell, EmptyState, fmt, thCls, tdCls } from '../../components/ui.jsx'
+import { Card, PageHeader, TableShell, EmptyState, fmt, thCls, tdCls, ErrorBanner } from '../../components/ui.jsx'
 import { useLocale } from '../../i18n/LocaleContext.jsx'
 import { useCurrency } from '../../utils/currency.js'
 import { formatDate, formatTime } from '../../utils/date.js'
@@ -45,13 +45,17 @@ export default function InventoryReportsPage() {
   return (
     <div className="space-y-6">
       <PageHeader title={t('nav.inventoryReports')} subtitle={t('inventoryReports.subtitle')} />
-      {err && <div className="bg-crimson-50 text-crimson-700 rounded-xl px-4 py-3 text-sm">{err}</div>}
+      {err && <ErrorBanner message={err} />}
 
       <div className="flex gap-2 border-b border-slate-100 pb-2">
         <button
           onClick={() => setTab('levels')}
           className={`rounded-lg px-3 py-1.5 text-sm font-semibold transition ${tab === 'levels' ? 'bg-crimson-600 text-white' : 'text-slate-600 hover:bg-slate-100'}`}
         >{t('inventoryReports.subtitle')}</button>
+        <button
+          onClick={() => setTab('valuation')}
+          className={`rounded-lg px-3 py-1.5 text-sm font-semibold transition ${tab === 'valuation' ? 'bg-crimson-600 text-white' : 'text-slate-600 hover:bg-slate-100'}`}
+        >{t('inventoryReports.valuationTab')}</button>
         <button
           onClick={() => setTab('movements')}
           className={`rounded-lg px-3 py-1.5 text-sm font-semibold transition ${tab === 'movements' ? 'bg-crimson-600 text-white' : 'text-slate-600 hover:bg-slate-100'}`}
@@ -99,9 +103,118 @@ export default function InventoryReportsPage() {
           </TableShell>
           {products.length === 0 && <Card><EmptyState label={t('inventoryReports.empty')} /></Card>}
         </>
+      ) : tab === 'valuation' ? (
+        <ValuationTab businessType={businessType} t={t} />
       ) : (
         <MovementsTab products={products} businessType={businessType} t={t} />
       )}
+    </div>
+  )
+}
+
+function ValuationTab({ businessType, t }) {
+  const [data, setData] = useState({ total_value: '0.00', by_branch: [], items: [] })
+  const [branches, setBranches] = useState([])
+  const [branchId, setBranchId] = useState('')
+  const [loading, setLoading] = useState(false)
+  const [vErr, setVErr] = useState('')
+
+  // Branch filter options (admin-only list is fine; the valuation endpoint itself
+  // is active-business + optionally branch scoped).
+  useEffect(() => {
+    api.get('/branches').then((r) => setBranches(r.data.data || [])).catch(() => {})
+  }, [])
+
+  const load = useCallback(() => {
+    setLoading(true)
+    const params = {}
+    if (businessType) params.business_type = businessType
+    if (branchId) params.branch_id = branchId
+    api.get('/inventory/valuation', { params })
+      .then((r) => {
+        setData(r.data.data || { total_value: '0.00', by_branch: [], items: [] })
+        setVErr('')
+      })
+      .catch((e) => setVErr(e.response?.data?.message || t('inventoryReports.valuationLoadError')))
+      .finally(() => setLoading(false))
+  }, [businessType, branchId, t])
+
+  useEffect(() => { load() }, [load])
+
+  return (
+    <div className="space-y-4">
+      <p className="text-sm text-slate-500">{t('inventoryReports.valuationSubtitle')}</p>
+
+      <div className="grid grid-cols-2 gap-4 lg:grid-cols-3">
+        <Card className="p-4">
+          <p className="text-[11px] font-medium text-slate-500">{t('inventoryReports.totalValue')}</p>
+          <p className="text-xl font-bold text-slate-900">{fmt(data.total_value)}</p>
+        </Card>
+        <Card className="p-4">
+          <p className="text-[11px] font-medium text-slate-500">{t('inventoryReports.byStore')}</p>
+          <p className="text-xl font-bold">{data.by_branch.length}</p>
+        </Card>
+        <Card className="p-4">
+          <p className="text-[11px] font-medium text-slate-500">{t('inventoryReports.products')}</p>
+          <p className="text-xl font-bold">{data.items.length}</p>
+        </Card>
+      </div>
+
+      <div className="flex flex-wrap items-center gap-3">
+        <select
+          value={branchId}
+          onChange={(e) => setBranchId(e.target.value)}
+          className="rounded-lg border border-slate-200 px-3 py-2 text-sm"
+        >
+          <option value="">{t('inventoryReports.allStores')}</option>
+          {branches.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
+        </select>
+        <button
+          onClick={() => setBranchId('')}
+          disabled={!branchId}
+          className="rounded-lg border border-slate-200 px-3 py-2 text-sm font-semibold text-slate-600 disabled:opacity-40"
+        >{t('common.reset')}</button>
+      </div>
+
+      {/* Per-store breakdown */}
+      {data.by_branch.length > 0 && (
+        <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
+          {data.by_branch.map((b) => (
+            <div key={b.branch_id} className="flex items-center justify-between rounded-xl border border-slate-100 bg-white px-4 py-3">
+              <span className="text-sm font-semibold text-slate-700">{b.branch || '—'}</span>
+              <span className="text-sm font-bold text-slate-900">{fmt(b.value)}</span>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {vErr && <ErrorBanner message={vErr} />}
+
+      <TableShell>
+        <thead>
+          <tr className="border-b border-slate-100 bg-slate-50/60">
+            <th className={thCls}>{t('common.product')}</th>
+            <th className={thCls}>{t('products.sku')}</th>
+            <th className={thCls}>{t('inventoryReports.movementsBranch')}</th>
+            <th className={`${thCls} text-right`}>{t('common.stock')}</th>
+            <th className={`${thCls} text-right`}>{t('inventoryReports.unitCost')}</th>
+            <th className={`${thCls} text-right`}>{t('inventoryReports.value')}</th>
+          </tr>
+        </thead>
+        <tbody className="divide-y divide-slate-100">
+          {(data.items || []).map((it, i) => (
+            <tr key={`${it.id}-${it.branch_id}-${i}`} className="hover:bg-slate-50">
+              <td className={`${tdCls} font-semibold text-slate-900`}>{it.product}</td>
+              <td className={`${tdCls} text-slate-500`}>{it.sku || '—'}</td>
+              <td className={`${tdCls} text-slate-500`}>{it.branch || '—'}</td>
+              <td className={`${tdCls} text-right font-bold`}>{it.quantity}</td>
+              <td className={`${tdCls} text-right`}>{fmt(it.unit_cost)}</td>
+              <td className={`${tdCls} text-right font-semibold`}>{fmt(it.value)}</td>
+            </tr>
+          ))}
+        </tbody>
+      </TableShell>
+      {!loading && data.items.length === 0 && !vErr && <Card><EmptyState label={t('inventoryReports.valuationEmpty')} /></Card>}
     </div>
   )
 }

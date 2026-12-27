@@ -104,6 +104,24 @@ class AccountTest extends TestCase
         $this->assertDatabaseHas('account_transactions', ['type' => 'credit', 'amount' => '40.00']);
     }
 
+    public function test_customer_payment_debits_the_route_bound_customer_not_the_first_row(): void
+    {
+        // Regression: lockForUpdate() on a model INSTANCE drops the where-clause
+        // (SQL becomes `select * from customers for update`), so recording a
+        // payment on a non-first customer used to deduct from the FIRST row.
+        Sanctum::actingAs($this->user('cashier'));
+        $first = Customer::create(['name' => 'First', 'phone' => '+1000111001']);
+        $target = Customer::create(['name' => 'Target', 'phone' => '+1000111002']);
+
+        $first->charge(500, 'T-1', 'Credit', null);
+        $target->charge(500, 'T-2', 'Credit', null);
+
+        $this->postJson("/api/v1/customers/{$target->id}/payments", ['amount' => 200])->assertStatus(201);
+
+        $this->assertSame('500.00', (string) $first->fresh()->balance, 'First customer must be untouched');
+        $this->assertSame('300.00', (string) $target->fresh()->balance, 'Route-bound customer must be debited');
+    }
+
     public function test_trial_balance_nets_to_zero_after_activity(): void
     {
         Sanctum::actingAs($this->user('admin'));

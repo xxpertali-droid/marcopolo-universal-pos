@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import api from '../../api/client.js'
-import { Card, PageHeader, EmptyState, thCls, tdCls, PrimaryBtn, GhostBtn } from '../../components/ui.jsx'
+import { Card, PageHeader, EmptyState, thCls, tdCls, PrimaryBtn, GhostBtn, ErrorBanner } from '../../components/ui.jsx'
 import { useLocale } from '../../i18n/LocaleContext.jsx'
 import { useNotifications } from '../../hooks/useNotifications.js'
 import { formatDateTime } from '../../utils/date.js'
@@ -67,7 +67,7 @@ export default function NotificationsPage() {
         {items.length > 0 && <GhostBtn onClick={clearAll}>{t('notif.clearAll')}</GhostBtn>}
       </PageHeader>
 
-      {error && <div className="bg-crimson-50 text-crimson-700 rounded-xl px-4 py-3 text-sm">{error}</div>}
+      {error && <ErrorBanner message={error} />}
 
       {/* Filters */}
       <div className="flex flex-wrap items-center gap-3">

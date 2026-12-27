@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import api from '../../api/client.js'
-import { Card, PageHeader, TableShell, EmptyState, fmt, thCls, tdCls, inputCls, labelCls, payLabel, StatusBadge, ErrorBanner } from '../../components/ui.jsx'
+import { Card, PageHeader, TableShell, EmptyState, fmt, thCls, tdCls, inputCls, labelCls, payMethodLabel, StatusBadge, ErrorBanner } from '../../components/ui.jsx'
 import { Icon } from '../../icons.jsx'
 import { exportCsv, exportExcel, exportPdf } from '../../utils/export.js'
 import { useLocale } from '../../i18n/LocaleContext.jsx'
@@ -216,7 +216,7 @@ export default function CustomerReportsPage() {
                           <span className="text-sm font-semibold text-navy">{o.order_number}</span>
                           <span className="text-sm font-bold">{fmt(o.total)}</span>
                         </div>
-                        <p className="text-xs text-slate-500">{dt(o.created_at)} · {payLabel[o.payment_method] || o.payment_method} · {o.items_count} {t('customerReports.items')}</p>
+                        <p className="text-xs text-slate-500">{dt(o.created_at)} · {payMethodLabel(t, o.payment_method)} · {o.items_count} {t('customerReports.items')}</p>
                         {Number(o.discount_amount) > 0 && <p className="text-xs text-crimson-600">{t('customerReports.discount').replace('{amount}', fmt(o.discount_amount))}</p>}
                         <div className="mt-1.5 flex flex-wrap gap-1">
                           {(o.items || []).map((it) => (

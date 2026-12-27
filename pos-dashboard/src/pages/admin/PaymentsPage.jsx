@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import api from '../../api/client.js'
-import { PageHeader, TableShell, EmptyState, Card, fmt, thCls, tdCls } from '../../components/ui.jsx'
+import { PageHeader, TableShell, EmptyState, Card, fmt, thCls, tdCls, ErrorBanner } from '../../components/ui.jsx'
 import { useLocale } from '../../i18n/LocaleContext.jsx'
 import { useCurrency } from '../../utils/currency.js'
 import { formatDateTime } from '../../utils/date.js'
@@ -26,7 +26,7 @@ export default function PaymentsPage() {
     <div className="space-y-6">
       <PageHeader title={t('nav.payments')} subtitle={t('payments.subtitle')} />
 
-      {error && <div className="bg-crimson-50 text-crimson-700 rounded-xl px-4 py-3 text-sm">{error}</div>}
+      {error && <ErrorBanner message={error} />}
 
       <TableShell>
         <thead>

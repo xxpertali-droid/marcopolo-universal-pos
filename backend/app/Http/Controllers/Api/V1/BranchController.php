@@ -3,15 +3,18 @@
 namespace App\Http\Controllers\Api\V1;
 
 use App\Http\Controllers\Controller;
+use App\Http\Controllers\Concerns\HandlesBulkActions;
 use App\Models\Branch;
 use App\Models\BranchStock;
 use App\Models\PosOrder;
 use App\Models\Product;
 use App\Models\Setting;
 use Illuminate\Http\Request;
+use Illuminate\Support\Collection;
 
 class BranchController extends Controller
 {
+    use HandlesBulkActions;
     public function index()
     {
         $branches = Branch::withCount('users', 'orders')
@@ -90,34 +93,71 @@ class BranchController extends Controller
     }
 
     /**
+     * Bulk branch actions (admin only). Branches are platform-level (no business
+     * type), so the scope guard still applies but every branch is in scope.
+     * Supported actions: delete (only branches with no users/orders), activate,
+     * deactivate.
+     */
+    public function bulk(Request $request)
+    {
+        return $this->bulkAction($request, Branch::query(), [
+            'delete' => function (Collection $rows) {
+                $deleted = 0;
+                $skipped = [];
+                foreach ($rows as $row) {
+                    if ($row->users()->exists() || $row->orders()->exists()) {
+                        $skipped[] = $row->id;
+                        continue;
+                    }
+                    $row->delete();
+                    $deleted++;
+                }
+
+                return ['processed' => $deleted, 'skipped' => $skipped];
+            },
+            'activate' => fn (Collection $rows) => $rows->each->update(['is_active' => true])->count(),
+            'deactivate' => fn (Collection $rows) => $rows->each->update(['is_active' => false])->count(),
+        ], 'branches', null); // branches is platform-level: no business_type column
+    }
+
+    /**
      * Branch-wise sales summary (orders, revenue, by payment method).
      */
     public function report()
     {
-        $branches = Branch::withCount('orders')->orderBy('name')->get()->map(function (Branch $b) {
-            $orders = PosOrder::where('branch_id', $b->id);
-            $cash = (clone $orders)->where('payment_method', 'cash')->sum('total');
-            $card = (clone $orders)->where('payment_method', 'card')->sum('total');
-            $mobile = (clone $orders)->where('payment_method', 'mobile')->sum('total');
+        $branches = Branch::withCount(['orders' => fn ($q) => $q->where(Setting::activeBusinessScope())])
+            ->orderBy('name')
+            ->get()
+            ->map(function (Branch $b) {
+                // Strict business-type isolation: a branch report aggregates only
+                // the ACTIVE business's orders, never another vertical's revenue.
+                $orders = PosOrder::where('branch_id', $b->id)->where(Setting::activeBusinessScope());
+                $cash = (clone $orders)->where('payment_method', 'cash')->sum('total');
+                $card = (clone $orders)->where('payment_method', 'card')->sum('total');
+                $mobile = (clone $orders)->where('payment_method', 'mobile')->sum('total');
 
-            $stock = BranchStock::where('branch_id', $b->id)->sum('quantity');
+                // Branch stock is only meaningful for products the active business owns.
+                $stock = BranchStock::where('branch_id', $b->id)
+                    ->whereIn('product_id', Product::select('id')->where(Setting::activeBusinessScope()))
+                    ->sum('quantity');
 
-            return [
-                'id' => $b->id,
-                'name' => $b->name,
-                'code' => $b->code,
-                'orders_count' => $b->orders_count,
-                'revenue' => round((float) (clone $orders)->sum('total'), 2),
-                'cash' => round((float) $cash, 2),
-                'card' => round((float) $card, 2),
-                'mobile' => round((float) $mobile, 2),
-                'users_count' => $b->users()->count(),
-                'stock_units' => (int) $stock,
-            ];
-        });
+                return [
+                    'id' => $b->id,
+                    'name' => $b->name,
+                    'code' => $b->code,
+                    'orders_count' => $b->orders_count,
+                    'revenue' => round((float) (clone $orders)->sum('total'), 2),
+                    'cash' => round((float) $cash, 2),
+                    'card' => round((float) $card, 2),
+                    'mobile' => round((float) $mobile, 2),
+                    'users_count' => $b->users()->count(),
+                    'stock_units' => (int) $stock,
+                ];
+            });
 
-        $all = PosOrder::all();
-        $totalRevenue = round((float) $all->sum('total'), 2);
+        // Totals are ALSO scoped to the active business (never another vertical).
+        $all = PosOrder::where(Setting::activeBusinessScope());
+        $totalRevenue = round((float) (clone $all)->sum('total'), 2);
 
         return response()->json([
             'success' => true,
@@ -125,7 +165,7 @@ class BranchController extends Controller
             'data' => [
                 'branches' => $branches,
                 'total_revenue' => $totalRevenue,
-                'total_orders' => $all->count(),
+                'total_orders' => (clone $all)->count(),
             ],
         ]);
     }

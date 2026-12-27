@@ -18,6 +18,7 @@ class PrescriptionController extends Controller
         $per = min(max((int) $request->input('per_page', 20), 1), 100);
 
         $paginator = Prescription::with('user:id,name')
+            ->where(fn ($q) => $q->where('business_type', \App\Models\Setting::activeBusinessType())->orWhereNull('business_type'))
             ->latest()
             ->paginate($per)
             ->withQueryString();
@@ -39,6 +40,8 @@ class PrescriptionController extends Controller
 
     public function show(Prescription $prescription)
     {
+        $this->assertPrescriptionInActiveBusiness($prescription);
+
         return response()->json([
             'success' => true,
             'message' => 'Prescription retrieved successfully',
@@ -62,6 +65,15 @@ class PrescriptionController extends Controller
 
         [$normalized, $total] = $this->normalizeItems($data['items']);
 
+        // L3 (security-reviewer, 2026-12-15): a doctor tagged with another
+        // business type can never be linked to this vertical's prescription.
+        if (! empty($data['doctor_id']) && ! $this->doctorBelongsToActiveBusiness($data['doctor_id'])) {
+            return response()->json([
+                'success' => false,
+                'message' => 'This doctor belongs to another business type.',
+            ], 422);
+        }
+
         $prescription = Prescription::create([
             'patient_name' => $data['patient_name'],
             'patient_phone' => $data['patient_phone'] ?? null,
@@ -71,6 +83,7 @@ class PrescriptionController extends Controller
             'total' => $total,
             'user_id' => $request->user()->id,
             'status' => $data['status'] ?? 'dispensed',
+            'business_type' => \App\Models\Setting::activeBusinessType(),
         ]);
 
         return response()->json([
@@ -82,6 +95,8 @@ class PrescriptionController extends Controller
 
     public function update(Request $request, Prescription $prescription)
     {
+        $this->assertPrescriptionInActiveBusiness($prescription);
+
         $data = $request->validate([
             'patient_name' => 'required|string|max:150',
             'patient_phone' => 'nullable|string|max:40',
@@ -96,6 +111,13 @@ class PrescriptionController extends Controller
 
         [$normalized, $total] = $this->normalizeItems($data['items']);
 
+        if (! empty($data['doctor_id']) && ! $this->doctorBelongsToActiveBusiness($data['doctor_id'])) {
+            return response()->json([
+                'success' => false,
+                'message' => 'This doctor belongs to another business type.',
+            ], 422);
+        }
+
         $prescription->update([
             'patient_name' => $data['patient_name'],
             'patient_phone' => $data['patient_phone'] ?? null,
@@ -104,6 +126,7 @@ class PrescriptionController extends Controller
             'items' => $normalized,
             'total' => $total,
             'status' => $data['status'] ?? 'dispensed',
+            'business_type' => \App\Models\Setting::activeBusinessType(),
         ]);
 
         return response()->json([
@@ -115,6 +138,8 @@ class PrescriptionController extends Controller
 
     public function destroy(Prescription $prescription)
     {
+        $this->assertPrescriptionInActiveBusiness($prescription);
+
         $prescription->delete();
 
         return response()->json([

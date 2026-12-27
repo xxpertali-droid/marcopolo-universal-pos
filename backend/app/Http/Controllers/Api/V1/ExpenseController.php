@@ -2,17 +2,21 @@
 
 namespace App\Http\Controllers\Api\V1;
 
+use App\Http\Controllers\Concerns\HandlesBulkActions;
 use App\Http\Controllers\Controller;
 use App\Models\Expense;
 use App\Models\ExpenseCategory;
 use App\Services\AccountService;
 use Illuminate\Http\Request;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 
 class ExpenseController extends Controller
 {
+    use HandlesBulkActions;
+
     public const CATEGORIES = [
         'general', 'utilities', 'rent', 'salaries', 'inventory', 'transport',
         'marketing', 'maintenance', 'taxes', 'other',
@@ -24,6 +28,7 @@ class ExpenseController extends Controller
     public function index(Request $request)
     {
         $query = Expense::with('user:id,name')
+            ->inActiveBusiness()
             ->when($request->filled('category'), fn ($q) => $q->where('category', $request->string('category')))
             ->when($request->filled('from'), fn ($q) => $q->whereDate('expense_date', '>=', $request->string('from')))
             ->when($request->filled('to'), fn ($q) => $q->whereDate('expense_date', '<=', $request->string('to')))
@@ -99,6 +104,12 @@ class ExpenseController extends Controller
                 'amount' => round((float) $data['amount'], 2),
                 'expense_date' => $data['expense_date'],
                 'reference' => $data['reference'] ?? null,
+                // Tag with the vertical this expense was recorded in, so the
+                // list + dashboard/P&L totals never sum another vertical's
+                // expenses. Skipped when the additive migration has not run.
+                ...(\Illuminate\Support\Facades\Schema::hasColumn('expenses', 'business_type')
+                    ? ['business_type' => \App\Models\Setting::activeBusinessType()]
+                    : []),
             ]);
 
             // Double entry: expense account (debit) and cash drawer (credit).
@@ -132,5 +143,33 @@ class ExpenseController extends Controller
             'success' => true,
             'message' => 'Expense deleted',
         ]);
+    }
+
+    /**
+     * Bulk expense actions (admin only). Expenses are scoped to the active
+     * business type by HandlesBulkActions. Each deleted expense reverses its
+     * double-entry ledger posting so the books stay balanced.
+     *
+     * Supported actions (whitelisted):
+     *   - delete     reverse the ledger + remove each expense
+     */
+    public function bulk(Request $request)
+    {
+        return $this->bulkAction($request, Expense::query()->inActiveBusiness(), [
+            'delete' => function (Collection $rows) use ($request) {
+                $deleted = 0;
+                foreach ($rows as $row) {
+                    DB::transaction(function () use ($request, $row) {
+                        $ref = 'REV-EXP-'.$row->id;
+                        AccountService::post('CASH', 'debit', $row->amount, $row->expense_date->toDateString(), 'Reverse '.$row->description, $ref, $request->user()->id);
+                        AccountService::post('EXPENSE', 'credit', $row->amount, $row->expense_date->toDateString(), 'Reverse '.$row->description, $ref, $request->user()->id);
+                        $row->delete();
+                    });
+                    $deleted++;
+                }
+
+                return ['processed' => $deleted];
+            },
+        ], 'expenses');
     }
 }

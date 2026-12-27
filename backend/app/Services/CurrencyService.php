@@ -118,9 +118,41 @@ class CurrencyService
      */
     public static function config(): array
     {
-        $meta = self::SUPPORTED[self::code()];
+        $code = self::code();
+        $meta = self::SUPPORTED[$code];
 
-        $meta['symbol'] = (string) Setting::value('currency_symbol', $meta['symbol']);
+        // A saved `currency_symbol` override belongs to the currency it was
+        // written for — it is NOT a universal symbol. The Settings form always
+        // sends a currency_symbol (defaulting to the then-active currency's
+        // symbol, e.g. 'Rs' for PKR), so every real install has a row. Applying
+        // it unconditionally made a switch to USD/GBP/EUR/AED/SAR still render
+        // 'Rs' — the reported "currency does not propagate" symptom. Only honour
+        // the override while the currency it was set for is the active one.
+        //
+        // `currency_symbol_for` records that currency. Older installs predate it,
+        // so when it is absent we infer ownership: if the saved symbol is the
+        // intrinsic default of SOME currency (e.g. 'Rs' → PKR), it belongs to
+        // that currency and must only apply while that one is active. Only a
+        // symbol matching NO currency's default is treated as a true universal
+        // custom override (the admin invented a symbol, so there is no other
+        // currency it could belong to) and is honoured for every currency.
+        $overrideFor = strtoupper((string) Setting::value('currency_symbol_for', ''));
+        $saved = Setting::value('currency_symbol');
+        if ($overrideFor !== '') {
+            $ownsOverride = $overrideFor === $code;
+        } else {
+            $belongsToAnother = false;
+            foreach (self::SUPPORTED as $other => $otherMeta) {
+                if ($other !== $code && $saved !== null && (string) $saved === $otherMeta['symbol']) {
+                    $belongsToAnother = true;
+                    break;
+                }
+            }
+            $ownsOverride = $saved !== null && ! $belongsToAnother;
+        }
+        $meta['symbol'] = ($saved !== null && $ownsOverride)
+            ? (string) $saved
+            : $meta['symbol'];
         // Precision is pinned to the currency's intrinsic default (2) — the
         // per-currency precision is a display invariant and must never be
         // overridden to another value (e.g. 0 for JPY or 3 for KWD). All six

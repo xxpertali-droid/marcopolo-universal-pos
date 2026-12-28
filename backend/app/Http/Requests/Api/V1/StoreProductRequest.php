@@ -35,6 +35,15 @@ class StoreProductRequest extends FormRequest
                     $allowed[] = 'prescription_required';
                 }
 
+                // Bakery production metadata (shelf life, seasonal, semi-finished
+                // goods, packaging, stage) is available to the bakery vertical.
+                if ($activeType === BusinessType::BAKERY) {
+                    $allowed = array_values(array_unique(array_merge($allowed, [
+                        'shelf_life_days', 'is_seasonal', 'season_name',
+                        'is_packaging', 'is_semi_finished', 'production_stage',
+                    ])));
+                }
+
                 foreach (self::BUSINESS_ATTRIBUTE_KEYS as $key) {
                     // Only reject a field when it carries a real (non-default)
                     // value. Empty/null/omitted optional fields are allowed so
@@ -69,6 +78,12 @@ class StoreProductRequest extends FormRequest
             'name' => 'required|string|max:255',
             'sku' => ['nullable', 'string', 'max:64', Rule::unique('products', 'sku')->ignore($productId)],
             'barcode' => ['nullable', 'string', 'max:64', Rule::unique('products', 'barcode')->ignore($productId)],
+            'shelf_life_days' => 'nullable|integer|min:0|max:3650',
+            'is_seasonal' => 'nullable|boolean',
+            'season_name' => 'nullable|string|max:80',
+            'is_packaging' => 'nullable|boolean',
+            'is_semi_finished' => 'nullable|boolean',
+            'production_stage' => 'nullable|in:mixing,baking,cooling,finishing',
             'description' => 'nullable|string',
             // L1 (security-reviewer, 2026-12-15): a product image is set ONLY via
             // the upload endpoint (POST /products/{product}/image), which stores

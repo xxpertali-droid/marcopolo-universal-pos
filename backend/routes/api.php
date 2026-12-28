@@ -14,6 +14,8 @@ use App\Http\Controllers\Api\V1\ModifierController;
 use App\Http\Controllers\Api\V1\DealController;
 use App\Http\Controllers\Api\V1\DeliveryController;
 use App\Http\Controllers\Api\V1\CakeOrderController;
+use App\Http\Controllers\Api\V1\BakeryProductionController;
+use App\Http\Controllers\Api\V1\BakeryConfigController;
 use App\Http\Controllers\Api\V1\WastageController;
 use App\Http\Controllers\Api\V1\BakeryReportController;
 use App\Http\Controllers\Api\V1\BakeryController;
@@ -236,6 +238,16 @@ Route::prefix('v1')->group(function () {
         // Bakery production (batches + daily plans) — bakery-only (batch_production).
         Route::get('/bakery/batches', [BakeryController::class, 'batches'])->middleware('module:batch_production');
         Route::get('/bakery/plans', [BakeryController::class, 'plans'])->middleware('module:batch_production');
+        // Bakery production engine (orders, workflow, ovens, substitution, costing).
+        Route::get('/bakery/production-orders', [BakeryProductionController::class, 'index'])->middleware('module:batch_production');
+        Route::get('/bakery/production-orders/{productionOrder}', [BakeryProductionController::class, 'show'])->middleware('module:batch_production');
+        Route::get('/bakery/production-orders/{productionOrder}/availability', [BakeryProductionController::class, 'availability'])->middleware('module:batch_production');
+        Route::get('/recipes/{recipe}/versions', [BakeryProductionController::class, 'versions'])->middleware('module:recipes');
+        Route::get('/bakery/forecast', [BakeryProductionController::class, 'forecast'])->middleware('module:batch_production');
+        Route::get('/bakery/ovens', [BakeryConfigController::class, 'ovens'])->middleware('module:batch_production');
+        Route::get('/bakery/substitutions', [BakeryConfigController::class, 'substitutions'])->middleware('module:batch_production');
+        Route::get('/bakery/overheads', [BakeryConfigController::class, 'overheads'])->middleware('module:batch_production');
+        Route::get('/bakery/labour-rates', [BakeryConfigController::class, 'labourRates'])->middleware('module:batch_production');
         // Same-day discount rules (read the in-force rules; the POS also reads the
         // effective price for a product at billing time — cashier + admin).
         Route::get('/bakery/discount-rules', [BakeryController::class, 'discountRules'])->middleware('module:discount_rules');
@@ -405,6 +417,29 @@ Route::prefix('v1')->group(function () {
             Route::post('/bakery/plans/{plan}/run', [BakeryController::class, 'runPlan'])->middleware('module:batch_production');
             Route::patch('/bakery/plans/{plan}/status', [BakeryController::class, 'planStatus'])->middleware('module:batch_production');
             Route::delete('/bakery/plans/{plan}', [BakeryController::class, 'destroyPlan'])->middleware('module:batch_production');
+            // Bakery production engine: order -> reserve -> start -> consume ->
+            // wastage -> complete (batch + finished goods) / fail.
+            Route::post('/bakery/production-orders', [BakeryProductionController::class, 'store'])->middleware('module:batch_production');
+            Route::post('/bakery/production-orders/{productionOrder}/reserve', [BakeryProductionController::class, 'reserve'])->middleware('module:batch_production');
+            Route::post('/bakery/production-orders/{productionOrder}/release', [BakeryProductionController::class, 'release'])->middleware('module:batch_production');
+            Route::post('/bakery/production-orders/{productionOrder}/start', [BakeryProductionController::class, 'start'])->middleware('module:batch_production');
+            Route::post('/bakery/production-orders/{productionOrder}/stage', [BakeryProductionController::class, 'stage'])->middleware('module:batch_production');
+            Route::post('/bakery/production-orders/{productionOrder}/consume', [BakeryProductionController::class, 'consume'])->middleware('module:batch_production');
+            Route::post('/bakery/production-orders/{productionOrder}/wastage', [BakeryProductionController::class, 'wastage'])->middleware('module:batch_production');
+            Route::post('/bakery/production-orders/{productionOrder}/complete', [BakeryProductionController::class, 'complete'])->middleware('module:batch_production');
+            Route::post('/bakery/production-orders/{productionOrder}/fail', [BakeryProductionController::class, 'fail'])->middleware('module:batch_production');
+            Route::post('/recipes/{recipe}/versions', [BakeryProductionController::class, 'storeVersion'])->middleware('module:recipes');
+            Route::post('/recipes/{recipe}/versions/{version}/activate', [BakeryProductionController::class, 'activateVersion'])->middleware('module:recipes');
+            // Bakery production configuration.
+            Route::post('/bakery/ovens', [BakeryConfigController::class, 'storeOven'])->middleware('module:batch_production');
+            Route::put('/bakery/ovens/{oven}', [BakeryConfigController::class, 'updateOven'])->middleware('module:batch_production');
+            Route::delete('/bakery/ovens/{oven}', [BakeryConfigController::class, 'destroyOven'])->middleware('module:batch_production');
+            Route::post('/bakery/substitutions', [BakeryConfigController::class, 'storeSubstitution'])->middleware('module:batch_production');
+            Route::delete('/bakery/substitutions/{substitution}', [BakeryConfigController::class, 'destroySubstitution'])->middleware('module:batch_production');
+            Route::post('/bakery/overheads', [BakeryConfigController::class, 'storeOverhead'])->middleware('module:batch_production');
+            Route::delete('/bakery/overheads/{overhead}', [BakeryConfigController::class, 'destroyOverhead'])->middleware('module:batch_production');
+            Route::post('/bakery/labour-rates', [BakeryConfigController::class, 'storeLabourRate'])->middleware('module:batch_production');
+            Route::delete('/bakery/labour-rates/{labourRate}', [BakeryConfigController::class, 'destroyLabourRate'])->middleware('module:batch_production');
             // Same-day expiry / end-of-day discount rules.
             Route::post('/bakery/discount-rules', [BakeryController::class, 'storeDiscountRule'])->middleware('module:discount_rules');
             Route::put('/bakery/discount-rules/{rule}', [BakeryController::class, 'updateDiscountRule'])->middleware('module:discount_rules');
@@ -416,6 +451,7 @@ Route::prefix('v1')->group(function () {
             Route::post('/cake-orders/{cakeOrder}/photo', [CakeOrderController::class, 'storePhoto'])->middleware('module:cake_orders');
             Route::post('/cake-orders/{cakeOrder}/payments', [CakeOrderController::class, 'addPayment'])->middleware('module:cake_orders');
             Route::patch('/cake-orders/{cakeOrder}/status', [CakeOrderController::class, 'status'])->middleware('module:cake_orders');
+            Route::post('/cake-orders/{cakeOrder}/schedule-production', [CakeOrderController::class, 'scheduleProduction'])->middleware('module:cake_orders');
             // Daily fresh-stock wastage tracking.
             Route::post('/wastages', [WastageController::class, 'store'])->middleware('module:wastage');
             Route::delete('/wastages/{wastage}', [WastageController::class, 'destroy'])->middleware('module:wastage');
@@ -424,6 +460,16 @@ Route::prefix('v1')->group(function () {
             Route::get('/bakery/reports/wastage', [BakeryReportController::class, 'wastageReport'])->middleware('module:wastage');
             Route::get('/bakery/reports/order-calendar', [BakeryReportController::class, 'orderCalendar'])->middleware('module:cake_orders');
             Route::get('/bakery/reports/recipe-cost', [BakeryReportController::class, 'recipeCost'])->middleware('module:recipes');
+            // Bakery production-engine reports.
+            Route::get('/bakery/reports/daily-production', [BakeryReportController::class, 'dailyProduction'])->middleware('module:batch_production');
+            Route::get('/bakery/reports/production-cost', [BakeryReportController::class, 'productionCost'])->middleware('module:batch_production');
+            Route::get('/bakery/reports/ingredient-consumption', [BakeryReportController::class, 'ingredientConsumption'])->middleware('module:recipes');
+            Route::get('/bakery/reports/ingredient-stock', [BakeryReportController::class, 'ingredientStock'])->middleware('module:recipes');
+            Route::get('/bakery/reports/batch-performance', [BakeryReportController::class, 'batchPerformance'])->middleware('module:batch_production');
+            Route::get('/bakery/reports/cake-orders', [BakeryReportController::class, 'cakeOrders'])->middleware('module:cake_orders');
+            Route::get('/bakery/reports/expiry-loss', [BakeryReportController::class, 'expiryLoss'])->middleware('module:wastage');
+            Route::get('/bakery/reports/finished-goods', [BakeryReportController::class, 'finishedGoods'])->middleware('module:batch_production');
+            Route::get('/bakery/reports/profitability', [BakeryReportController::class, 'profitability'])->middleware('module:batch_production');
             // Menu modifiers (admin CRUD + attach to products).
             Route::post('/modifiers/groups', [ModifierController::class, 'store'])->middleware('module:modifiers');
             Route::put('/modifiers/groups/{group}', [ModifierController::class, 'update'])->middleware('module:modifiers');

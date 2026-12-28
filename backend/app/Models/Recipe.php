@@ -11,12 +11,27 @@ class Recipe extends Model
 {
     use HasFactory;
 
-    protected $fillable = ['product_id', 'name', 'yield_qty', 'cost'];
+    protected $fillable = [
+        'product_id', 'name', 'yield_qty', 'cost', 'shelf_life_days',
+        'packaging_cost', 'labour_minutes', 'is_active', 'current_version_id',
+    ];
 
     protected $casts = [
         'yield_qty' => 'decimal:2',
         'cost' => 'decimal:2',
+        'packaging_cost' => 'decimal:2',
+        'is_active' => 'boolean',
     ];
+
+    public function versions(): HasMany
+    {
+        return $this->hasMany(RecipeVersion::class)->orderBy('version_number');
+    }
+
+    public function currentVersion(): BelongsTo
+    {
+        return $this->belongsTo(RecipeVersion::class, 'current_version_id');
+    }
 
     public function product(): BelongsTo
     {

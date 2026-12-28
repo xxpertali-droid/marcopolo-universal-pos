@@ -311,7 +311,10 @@ class StatsController extends Controller
                     'expiring_batches' => $batches()->whereNotNull('expiry_date')
                         ->where('expiry_date', '<=', $today->copy()->addDays(7))->count(),
                     'wastage_today' => (int) \DB::table('wastages')
-                        ->where('date', $today->toDateString())->count(),
+                        ->where('entry_date', $today->toDateString())
+                        ->where(function ($q) use ($scope) {
+                            $q->where($scope)->orWhereNull('business_type');
+                        })->count(),
                 ];
 
             case BusinessType::MEDICAL:

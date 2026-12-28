@@ -1,6 +1,40 @@
 # MarcoPolo POS — Development Status
 
-Last updated: 2026-12-27
+Last updated: 2026-12-28
+
+## LATEST WORK (2026-12-28) — Bakery production engine + vertical audit
+
+- **Live bug fixed**: `StatsController::verticalDashboard()` queried `wastages.date`
+  (non-existent column) → 500 on the bakery dashboard. Now uses `entry_date`, scoped
+  to the active business. Regression test:
+  `BakeryModuleTest::test_bakery_dashboard_reports_wastage_today_without_sql_error`.
+- **Stale test fixed**: `test_wastage_available_across_business_types` expected 403
+  for restaurant, but restaurant intentionally has the `wastage` module. Now asserts
+  restaurant is allowed and hotel (no kitchen) is still blocked.
+- **Additive migration** `2026_12_28_000003_add_bakery_production_engine` (new tables
+  only + nullable/defaulted columns; no rename/drop): recipe_versions,
+  recipe_version_ingredients, ovens, production_orders, production_order_items,
+  production_stages, production_reservations, production_consumptions,
+  production_wastages, bakery_substitutions, bakery_overheads, bakery_labour_rates,
+  bakery_production_costs; enriched production_batches / cake_orders / wastages /
+  products / recipes / recipe_ingredients.
+- **Production engine** (`ProductionEngineService`): recipe → order → availability →
+  reserve → start → stages (mixing/baking/cooling/finishing) → consume → wastage →
+  complete → batch generation → finished goods → POS sale → profitability. Handles
+  partial production (`partially_completed`) and failed batches (`failed`), prevents
+  duplicate ingredient deduction, snapshots ingredient costs at consumption time.
+- **Cake orders**: size, filling, toppings, decoration instructions, scheduled_for,
+  wholesale flag, `POST /cake-orders/{id}/schedule-production` links a production order.
+- **API**: `BakeryProductionController` (orders/workflow/versions/forecast),
+  `BakeryConfigController` (ovens/substitutions/overheads/labour), 9 new reports on
+  `BakeryReportController`; recipe-cost report now includes packaging/labour/full cost.
+- **Frontend**: `BakeryPage` gains Production / Cake Orders / Reports tabs
+  (`BakeryProductionTab.jsx`, `BakeryCakesTab.jsx`, `BakeryReportsTab.jsx`);
+  i18n keys added to en / roman-ur / ur.
+- **Tests**: `BakeryProductionEngineTest` (14 tests, 155 assertions); full backend
+  suite **944 passed / 9721 assertions**; frontend **359 passed**; `npm run build` OK.
+- **Live data preserved** after migration: 10 recipes, 30 ingredients, 6 batches,
+  100 bakery products, 264 POS orders.
 
 ## LATEST WORK (2026-12-27) — Global real-time currency engine
 

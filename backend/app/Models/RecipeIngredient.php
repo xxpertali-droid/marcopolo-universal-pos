@@ -10,10 +10,11 @@ class RecipeIngredient extends Model
 {
     use HasFactory;
 
-    protected $fillable = ['recipe_id', 'ingredient_product_id', 'qty', 'unit'];
+    protected $fillable = ['recipe_id', 'ingredient_product_id', 'qty', 'unit', 'wastage_percent', 'notes'];
 
     protected $casts = [
         'qty' => 'decimal:2',
+        'wastage_percent' => 'decimal:2',
     ];
 
     public function recipe(): BelongsTo

@@ -11,7 +11,7 @@ class Wastage extends Model
     use HasFactory;
 
     protected $fillable = [
-        'product_id', 'quantity', 'reason', 'value', 'entry_date', 'notes',
+        'product_id', 'production_order_id', 'batch_number', 'quantity', 'reason', 'value', 'entry_date', 'notes',
         'business_type', 'entered_by',
     ];
 
@@ -20,6 +20,11 @@ class Wastage extends Model
         'value' => 'decimal:2',
         'entry_date' => 'date',
     ];
+
+    public function productionOrder(): BelongsTo
+    {
+        return $this->belongsTo(ProductionOrder::class);
+    }
 
     public function product(): BelongsTo
     {

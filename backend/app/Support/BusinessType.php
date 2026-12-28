@@ -49,6 +49,8 @@ class BusinessType
         'wholesale_price', 'min_order_qty', 'is_weighable', 'weight_value',
         'perishable', 'expiry_date', 'generic_name', 'dosage_strength',
         'is_controlled', 'discount_percent', 'loyalty_points',
+        'shelf_life_days', 'is_seasonal', 'season_name', 'is_packaging',
+        'is_semi_finished', 'production_stage',
     ];
 
     /**
@@ -369,7 +371,7 @@ class BusinessType
             self::RETAIL => ['discount_percent', 'loyalty_points', 'wholesale_price'],
             self::GROCERY => ['discount_percent', 'is_weighable', 'weight_value', 'perishable', 'expiry_date', 'min_order_qty'],
             self::RESTAURANT => ['discount_percent'],
-            self::BAKERY => ['discount_percent', 'is_weighable', 'weight_value', 'perishable', 'expiry_date'],
+            self::BAKERY => ['discount_percent', 'is_weighable', 'weight_value', 'perishable', 'expiry_date', 'shelf_life_days', 'is_seasonal', 'season_name', 'is_packaging', 'is_semi_finished', 'production_stage'],
             self::MEDICAL => ['perishable', 'expiry_date', 'generic_name', 'dosage_strength'],
             self::HOTEL => [],
             self::CATERING => ['discount_percent'],

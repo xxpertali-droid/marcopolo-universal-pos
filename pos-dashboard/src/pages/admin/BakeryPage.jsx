@@ -1,13 +1,17 @@
 import { useCallback, useEffect, useState } from 'react'
 import api from '../../api/client.js'
-import { Card, EmptyState, inputCls, labelCls, PrimaryBtn, GhostBtn, ErrorBanner, LoadingState } from '../../components/ui.jsx'
+import { Card, EmptyState, inputCls, labelCls, PrimaryBtn, GhostBtn, ErrorBanner, LoadingState, fmt } from '../../components/ui.jsx'
 import { ModuleHeader, ModuleTabs } from '../../components/admin/ModuleShell.jsx'
 import { Icon } from '../../icons.jsx'
 import { useBusiness } from '../../context/BusinessContext.jsx'
 import { matchesBusinessType } from '../../utils/business.js'
 import { isModuleActive } from '../../components/admin/nav.js'
 import { useLocale } from '../../i18n/LocaleContext.jsx'
+import { useCurrency } from '../../utils/currency.js'
 import BakeryWastageTab from './BakeryWastageTab.jsx'
+import BakeryProductionTab from './BakeryProductionTab.jsx'
+import BakeryCakesTab from './BakeryCakesTab.jsx'
+import BakeryReportsTab from './BakeryReportsTab.jsx'
 // Recipe / production management for the Bakery vertical.
 // GET /recipes · POST|PUT /recipes · DELETE /recipes/{id} · POST /bakery/productions
 // A production consumes ingredient stock and adds the finished product stock.
@@ -19,6 +23,7 @@ const emptyForm = { name: '', product_id: '', yield_qty: '1', cost: '0', ingredi
 const emptyIng = { product_id: '', qty: '1', unit: 'unit' }
 
 export default function BakeryPage() {
+  useCurrency()
   const { businessType, activeModules } = useBusiness()
   const { t } = useLocale()
   const [rows, setRows] = useState([])
@@ -135,6 +140,7 @@ export default function BakeryPage() {
   // must not be offered when batch_production is disabled — the backend 403s it.
   const batchProduction = isModuleActive(activeModules, 'batch_production')
   const wastageEnabled = isModuleActive(activeModules, 'wastage')
+  const cakeOrdersEnabled = isModuleActive(activeModules, 'cake_orders')
 
   return (
     <div className="p-6 max-w-7xl mx-auto space-y-6">
@@ -145,7 +151,10 @@ export default function BakeryPage() {
       <ModuleTabs
         tabs={[
           { id: 'recipes', label: t('bakery.title'), icon: 'purchase', count: total },
+          ...(batchProduction ? [{ id: 'production', label: t('bakery.tabProduction'), icon: 'purchase' }] : []),
+          ...(cakeOrdersEnabled ? [{ id: 'cakes', label: t('bakery.tabCakes'), icon: 'box' }] : []),
           ...(wastageEnabled ? [{ id: 'wastage', label: 'Wastage', icon: 'alert' }] : []),
+          ...(batchProduction ? [{ id: 'reports', label: t('bakery.tabReports'), icon: 'chart' }] : []),
         ]}
         active={tab}
         onChange={setTab}
@@ -295,6 +304,12 @@ export default function BakeryPage() {
         </form>
       )}
         </>
+      ) : tab === 'production' ? (
+        <BakeryProductionTab recipes={rows} onChanged={load} />
+      ) : tab === 'cakes' ? (
+        <BakeryCakesTab recipes={rows} onChanged={load} />
+      ) : tab === 'reports' ? (
+        <BakeryReportsTab />
       ) : (
         <BakeryWastageTab />
       )}

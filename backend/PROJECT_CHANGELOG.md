@@ -3,6 +3,27 @@
 > Significant modifications, newest first. Backend = `C:\Projects\backend`,
 > Frontend = `C:\Projects\pos-dashboard`.
 
+## 2026-12-28 — Bakery production engine + vertical audit
+
+**Fixed** `StatsController::verticalDashboard()` querying the non-existent
+`wastages.date` column (bakery dashboard 500) → now `entry_date`, scoped to the
+active business. Fixed stale `BakeryModuleTest` wastage gate expectation
+(restaurant intentionally has `wastage`).
+
+**Added** additive migration `2026_12_28_000003_add_bakery_production_engine`
+(recipe_versions, ovens, production_orders/items/stages/reservations/consumptions/
+wastages, bakery_substitutions/overheads/labour_rates/production_costs; nullable
+columns on production_batches/cake_orders/wastages/products/recipes/recipe_ingredients).
+
+**Added** `ProductionEngineService` implementing the full production workflow
+(order → availability → reserve → start → stages → consume → wastage → complete →
+batch → finished goods → POS → profitability), partial/failed handling, duplicate
+deduction prevention, and cost snapshotting. `BakeryProductionController`,
+`BakeryConfigController`, 9 new bakery reports, cake-order customisation +
+production scheduling, recipe versions. Frontend Production / Cake Orders / Reports
+tabs. Tests: `BakeryProductionEngineTest` (16 tests) — full suite 967 passed /
+9859 assertions; frontend 359 passed; build green.
+
 ## 2026-12-15 — Security fix: cashier group now excludes self-registered customers (C1) + refund no longer leaks exception text (H1)
 
 **Security.** A security-review pass found a CRITICAL authorization bypass: the

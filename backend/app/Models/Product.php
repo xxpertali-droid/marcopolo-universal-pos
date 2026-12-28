@@ -54,6 +54,12 @@ class Product extends Model
         'tracks_stock',
         'low_stock_threshold',
         'expiry_date',
+        'shelf_life_days',
+        'is_seasonal',
+        'season_name',
+        'is_packaging',
+        'is_semi_finished',
+        'production_stage',
         'is_active',
     ];
 
@@ -69,6 +75,10 @@ class Product extends Model
         'is_controlled' => 'boolean',
         'prescription_required' => 'boolean',
         'tracks_stock' => 'boolean',
+        'shelf_life_days' => 'integer',
+        'is_seasonal' => 'boolean',
+        'is_packaging' => 'boolean',
+        'is_semi_finished' => 'boolean',
         'is_clearance' => 'boolean',
         'is_active' => 'boolean',
         'min_order_qty' => 'integer',

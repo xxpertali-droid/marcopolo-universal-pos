@@ -69,9 +69,14 @@ class RestaurantController extends Controller
                 'open_orders' => $table->activeOrders->map(fn ($o) => [
                     'id' => $o->id,
                     'order_number' => $o->order_number,
+                    'subtotal' => $o->subtotal,
+                    'tax' => $o->tax,
+                    'service_charge' => $o->service_charge,
+                    'tip_amount' => $o->tip_amount,
                     'total' => $o->total,
                     'status' => $o->status,
                     'guests_count' => $o->guests_count,
+                    'waiter_id' => $o->waiter_id,
                     'waiter' => $o->waiter?->name,
                     'elapsed_minutes' => $o->kot_printed_at
                         ? now()->diffInMinutes($o->kot_printed_at, true)
@@ -184,6 +189,52 @@ class RestaurantController extends Controller
         return response()->json([
             'success' => true,
             'message' => 'Order assigned to waiter "'.$waiter->name.'"',
+            'data' => $this->presentOrder($order->fresh(['items', 'table', 'waiter', 'kitchenTickets'])),
+        ]);
+    }
+
+    /**
+     * Active staff who can be assigned as a waiter on a dine-in order.
+     * Cashier-readable (the POS waiter picker runs on the cashier terminal).
+     */
+    public function waiters()
+    {
+        $waiters = User::select('id', 'name', 'role')
+            ->where('status', 'active')
+            ->where(function ($q) {
+                $q->where('business_type', \App\Models\Setting::activeBusinessType())
+                  ->orWhereNull('business_type');
+            })
+            ->orderBy('name')
+            ->get()
+            ->map(fn ($u) => ['id' => $u->id, 'name' => $u->name, 'role' => $u->role])
+            ->values();
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Waiters retrieved',
+            'data' => $waiters,
+        ]);
+    }
+
+    /**
+     * Set an order's priority (normal / high / urgent). Propagates to its open
+     * kitchen tickets so the KDS can sort urgent tickets first.
+     */
+    public function orderPriority(Request $request, PosOrder $order)
+    {
+        $this->assertInActiveBusiness($order);
+
+        $data = $request->validate([
+            'priority' => 'required|in:normal,high,urgent',
+        ]);
+
+        $order->update(['priority' => $data['priority']]);
+        $order->kitchenTickets()->whereIn('status', ['pending', 'preparing'])->update(['priority' => $data['priority']]);
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Order priority updated',
             'data' => $this->presentOrder($order->fresh(['items', 'table', 'waiter', 'kitchenTickets'])),
         ]);
     }
@@ -330,6 +381,12 @@ class RestaurantController extends Controller
             'deal_charge' => $o->deal_charge,
             'food_cost' => $o->food_cost,
             'total' => $o->total,
+            'priority' => $o->priority,
+            'scheduled_for' => $o->scheduled_for?->toIso8601String(),
+            'tip_amount' => $o->tip_amount,
+            'tip_waiter_id' => $o->tip_waiter_id,
+            'channel' => $o->channel,
+            'ready_at' => $o->ready_at?->toIso8601String(),
             'guests_count' => $o->guests_count,
             'table' => $o->table ? ['id' => $o->table->id, 'name' => $o->table->name] : null,
             'waiter' => $o->waiter ? ['id' => $o->waiter->id, 'name' => $o->waiter->name] : null,
@@ -344,6 +401,8 @@ class RestaurantController extends Controller
                 'is_cancelled' => (bool) $i->is_cancelled,
                 'cancellation_reason' => $i->cancellation_reason,
                 'kot_status' => $i->kot_status,
+                'course' => $i->course,
+                'seat_number' => $i->seat_number,
                 'food_cost' => $i->food_cost,
                 'modifiers' => $i->modifiers->map(fn ($m) => [
                     'group_name' => $m->group_name,
@@ -355,8 +414,11 @@ class RestaurantController extends Controller
                 'id' => $t->id,
                 'kot_number' => $t->kot_number,
                 'status' => $t->status,
+                'priority' => $t->priority ?: 'normal',
                 'station' => $t->station?->name,
                 'printed_at' => $t->printed_at,
+                'started_at' => $t->started_at?->toIso8601String(),
+                'ready_at' => $t->ready_at?->toIso8601String(),
                 'reprinted_count' => $t->reprinted_count,
             ])->values(),
             'deals' => $o->deals->map(fn ($d) => ['id' => $d->id, 'name' => $d->name, 'price' => $d->price, 'quantity' => $d->quantity])->values(),

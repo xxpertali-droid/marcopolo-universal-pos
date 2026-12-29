@@ -55,6 +55,13 @@ class PosOrder extends Model
         'food_cost',
         'kot_printed_at',
         'kot_printed_by',
+        // Restaurant vertical — operational completion
+        'priority',
+        'scheduled_for',
+        'tip_amount',
+        'tip_waiter_id',
+        'channel',
+        'ready_at',
     ];
 
     protected $casts = [
@@ -75,6 +82,9 @@ class PosOrder extends Model
         'food_cost' => 'decimal:2',
         'guests_count' => 'integer',
         'kot_printed_at' => 'datetime',
+        'tip_amount' => 'decimal:2',
+        'scheduled_for' => 'datetime',
+        'ready_at' => 'datetime',
     ];
 
     protected $appends = ['display_total'];
@@ -150,6 +160,30 @@ class PosOrder extends Model
     public function delivery(): HasMany
     {
         return $this->hasMany(Delivery::class, 'pos_order_id');
+    }
+
+    /**
+     * The branch this sale was rung up at (null for single-branch installs).
+     */
+    public function branch(): BelongsTo
+    {
+        return $this->belongsTo(Branch::class);
+    }
+
+    /**
+     * The waiter a tip on this order is attributed to.
+     */
+    public function tipWaiter(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'tip_waiter_id');
+    }
+
+    /**
+     * Customer feedback submitted for this order.
+     */
+    public function feedback(): HasMany
+    {
+        return $this->hasMany(CustomerFeedback::class, 'pos_order_id');
     }
 
     /**

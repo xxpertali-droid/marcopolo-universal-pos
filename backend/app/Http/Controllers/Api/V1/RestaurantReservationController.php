@@ -3,16 +3,19 @@
 namespace App\Http\Controllers\Api\V1;
 
 use App\Http\Controllers\Concerns\GuardsBusinessType;
+use App\Http\Controllers\Concerns\HandlesBulkActions;
 use App\Http\Controllers\Controller;
 use App\Models\RestaurantReservation;
 use App\Models\RestaurantTable;
 use App\Services\RestaurantService;
 use Illuminate\Http\Request;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 
 class RestaurantReservationController extends Controller
 {
     use GuardsBusinessType;
+    use HandlesBulkActions;
 
     public function __construct(private RestaurantService $restaurant) {}
     public function index(Request $request)
@@ -73,6 +76,10 @@ class RestaurantReservationController extends Controller
             'reserved_at' => 'required|date',
             'notes' => 'nullable|string|max:1000',
             'status' => 'nullable|in:'.implode(',', RestaurantReservation::STATUSES),
+            'deposit_amount' => 'nullable|numeric|min:0',
+            'deposit_paid' => 'nullable|boolean',
+            'deposit_method' => 'nullable|string|max:30',
+            'deposit_ref' => 'nullable|string|max:100',
         ]);
 
         $table = RestaurantTable::findOrFail($data['restaurant_table_id']);
@@ -94,6 +101,10 @@ class RestaurantReservationController extends Controller
             'reserved_at' => $data['reserved_at'],
             'notes' => $data['notes'] ?? null,
             'status' => $data['status'] ?? 'reserved',
+            'deposit_amount' => $data['deposit_amount'] ?? 0,
+            'deposit_paid' => $data['deposit_paid'] ?? false,
+            'deposit_method' => $data['deposit_method'] ?? null,
+            'deposit_ref' => $data['deposit_ref'] ?? null,
             'created_by' => $request->user()->id,
             ...(\Illuminate\Support\Facades\Schema::hasColumn('restaurant_reservations', 'business_type') ? ['business_type' => \App\Models\Setting::activeBusinessType()] : []),
         ]);
@@ -125,6 +136,10 @@ class RestaurantReservationController extends Controller
             'reserved_at' => 'required|date',
             'notes' => 'nullable|string|max:1000',
             'status' => 'nullable|in:'.implode(',', RestaurantReservation::STATUSES),
+            'deposit_amount' => 'nullable|numeric|min:0',
+            'deposit_paid' => 'nullable|boolean',
+            'deposit_method' => 'nullable|string|max:30',
+            'deposit_ref' => 'nullable|string|max:100',
         ]);
 
         $restaurantReservation->update($data);
@@ -210,6 +225,34 @@ class RestaurantReservationController extends Controller
         ]);
     }
 
+    /**
+     * Record a reservation deposit payment. Marks the reservation's deposit as
+     * paid and stores the method + reference (cash/card/transfer).
+     */
+    public function deposit(Request $request, RestaurantReservation $restaurantReservation)
+    {
+        $this->assertInActiveBusiness($restaurantReservation);
+
+        $data = $request->validate([
+            'amount' => 'required|numeric|min:0',
+            'method' => 'nullable|string|max:30',
+            'reference' => 'nullable|string|max:100',
+        ]);
+
+        $restaurantReservation->update([
+            'deposit_amount' => $data['amount'],
+            'deposit_paid' => true,
+            'deposit_method' => $data['method'] ?? 'cash',
+            'deposit_ref' => $data['reference'] ?? null,
+        ]);
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Deposit recorded',
+            'data' => $this->present($restaurantReservation->fresh()->load('table:id,name,code')),
+        ]);
+    }
+
     public function destroy(RestaurantReservation $restaurantReservation)
     {
         $this->assertInActiveBusiness($restaurantReservation);
@@ -220,6 +263,32 @@ class RestaurantReservationController extends Controller
             'success' => true,
             'message' => 'Reservation deleted successfully',
         ]);
+    }
+
+    /**
+     * Bulk reservation actions (admin, module-gated), scoped to the active
+     * business type. Supported: delete, cancel (only still-reserved rows are
+     * cancelled; seated/completed rows are skipped).
+     */
+    public function bulk(Request $request)
+    {
+        return $this->bulkAction($request, RestaurantReservation::query(), [
+            'delete' => fn (Collection $rows) => $this->bulkDelete($rows),
+            'cancel' => function (Collection $rows) {
+                $cancelled = 0;
+                $skipped = [];
+                foreach ($rows as $row) {
+                    if ($row->status !== 'reserved') {
+                        $skipped[] = $row->id;
+                        continue;
+                    }
+                    $row->update(['status' => 'cancelled']);
+                    $cancelled++;
+                }
+
+                return ['processed' => $cancelled, 'skipped' => $skipped];
+            },
+        ], 'reservations');
     }
 
     private function present(RestaurantReservation $r): array
@@ -234,6 +303,10 @@ class RestaurantReservationController extends Controller
             'reserved_at' => $r->reserved_at?->toIso8601String(),
             'notes' => $r->notes,
             'status' => $r->status,
+            'deposit_amount' => $r->deposit_amount,
+            'deposit_paid' => (bool) $r->deposit_paid,
+            'deposit_method' => $r->deposit_method,
+            'deposit_ref' => $r->deposit_ref,
             'created_by' => $r->created_by,
             'created_at' => $r->created_at,
             'updated_at' => $r->updated_at,

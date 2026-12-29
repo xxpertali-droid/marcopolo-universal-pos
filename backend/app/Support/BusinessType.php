@@ -84,7 +84,6 @@ class BusinessType
         'events' => 'Events',
         'advance_orders' => 'Advance Orders',
         'bulk_menus' => 'Bulk Menus',
-        'warranty' => 'Warranty',
         'variant_matrix' => 'Variant Matrix',
         'season_collections' => 'Season Collections',
         'exchange_policy' => 'Exchange Policy',
@@ -160,6 +159,10 @@ class BusinessType
                 'weight_pricing' => true,
                 'variants' => false,
                 'serials' => false,
+                'batches' => true,
+                'wastage' => true,
+                'expiry_alerts' => true,
+                'delivery' => true, // home delivery orders + riders
                 'grocery_store' => true, // scales, loose items, multi-unit, bulk price, khata, expiry, grocery reports
             ],
             self::RESTAURANT => [
@@ -170,6 +173,7 @@ class BusinessType
                 'modifiers' => true,   // menu modifiers / add-ons (extra cheese, spice level…)
                 'deals' => true,       // deals & combos (bundle items at one price)
                 'kot' => true,         // kitchen order tickets (station-wise printing)
+                'wastage' => true,     // food wastage tracking (restaurant kitchen)
             ],
             self::BAKERY => [
                 'recipes' => true,     // bill of materials / ingredients
@@ -369,7 +373,7 @@ class BusinessType
     {
         return [
             self::RETAIL => ['discount_percent', 'loyalty_points', 'wholesale_price'],
-            self::GROCERY => ['discount_percent', 'is_weighable', 'weight_value', 'perishable', 'expiry_date', 'min_order_qty'],
+            self::GROCERY => ['discount_percent', 'is_weighable', 'weight_value', 'perishable', 'expiry_date', 'min_order_qty', 'plu', 'food_type', 'storage_type', 'shelf_life_days', 'batch_tracking'],
             self::RESTAURANT => ['discount_percent'],
             self::BAKERY => ['discount_percent', 'is_weighable', 'weight_value', 'perishable', 'expiry_date', 'shelf_life_days', 'is_seasonal', 'season_name', 'is_packaging', 'is_semi_finished', 'production_stage'],
             self::MEDICAL => ['perishable', 'expiry_date', 'generic_name', 'dosage_strength'],
@@ -439,7 +443,7 @@ class BusinessType
     {
         return [
             self::RETAIL => ['loyalty_enabled' => true, 'discounts_enabled' => true],
-            self::GROCERY => ['weight_pricing_enabled' => true, 'perishable_tracking_enabled' => true],
+            self::GROCERY => ['weight_pricing_enabled' => true, 'perishable_tracking_enabled' => true, 'block_expired_sales' => true, 'delivery_enabled' => true],
             self::RESTAURANT => [
                 'kitchen_display_enabled' => true,
                 'table_service_enabled' => true,

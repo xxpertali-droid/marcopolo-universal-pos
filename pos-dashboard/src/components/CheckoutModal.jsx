@@ -31,6 +31,16 @@ export default function CheckoutModal({
   showChargeToRoom = false,
   hotelReservations = [],
   onChargeToRoom,
+  // Dine-in open-tab settle mode: the bill comes from the server order
+  // (baseTotal already includes tax + service charge); the cashier adds a tip
+  // and optionally assigns the waiter before confirming.
+  settleMode = false,
+  baseTotal = null,
+  serviceCharge = 0,
+  serviceChargeRate = 0,
+  loyaltyDiscount = 0,
+  waiters = [],
+  waiterId = '',
 }) {
   const { config: curCfg } = useCurrency()
   // Effective currency (base fallback when the display currency has no rate) so
@@ -39,6 +49,9 @@ export default function CheckoutModal({
   const [method, setMethod] = useState('card')
   const [paid, setPaid] = useState('')
   const [roomRes, setRoomRes] = useState('')
+  // Dine-in settle: gratuity + waiter attribution.
+  const [tip, setTip] = useState('')
+  const [waiter, setWaiter] = useState('')
   // Split tender state: one or more method+amount lines that must net to the
   // order total. Backend `POST /orders` accepts `payments[]` and attributes
   // each tender to its own account (cash → CASH, wallet/transfer → BANK).
@@ -55,14 +68,25 @@ export default function CheckoutModal({
       setMethod('card')
       setPaid('')
       setRoomRes('')
+      setTip('')
+      setWaiter(waiterId || '')
       setSplit(false)
       setTenders([{ method: 'cash', amount: '', change: '' }])
       submittingRef.current = false
       setSubmitting(false)
     }
-  }, [open])
+  }, [open, waiterId])
 
   if (!open) return null
+
+  const round2 = (v) => Math.round((Number(v) || 0) * 100) / 100
+  // The gratuity is entered in the DISPLAY currency (like the amount received)
+  // and stored in base units, so it is converted once here.
+  const tipInBase = convertFromDisplay(tip, effCfg) ?? (Number(tip) || 0)
+  // The bill the tenders must settle: in settle mode the server total plus the
+  // gratuity entered here; otherwise the counter total passed in.
+  const tipAmount = settleMode ? round2(tipInBase) : 0
+  const grandTotal = settleMode ? round2((Number(baseTotal ?? total) || 0) + tipAmount) : total
 
   const needsCustomer = method === 'credit' || method === 'partial'
   const hasCustomer = Boolean(customerId)
@@ -84,7 +108,7 @@ export default function CheckoutModal({
   const tendersNet = tendersInBase.reduce((s, tn) => s + (tn.amount - tn.change), 0)
   const splitValid = tendersInBase.length > 0
     && tendersInBase.every((tn) => tn.amount > 0 && tn.change >= 0 && tn.change <= tn.amount)
-    && Math.abs(tendersNet - total) < 0.01
+    && Math.abs(tendersNet - grandTotal) < 0.01
   const splitUsesCredit = tendersInBase.some((tn) => tn.method === 'credit')
 
   const updateTender = (i, patch) => setTenders((prev) => prev.map((tn, idx) => (idx === i ? { ...tn, ...patch } : tn)))
@@ -100,6 +124,7 @@ export default function CheckoutModal({
       }
       return
     }
+    const meta = settleMode ? { tip: tipAmount, waiterId: waiter ? Number(waiter) : null } : undefined
     // Split tender: hand the normalized lines to the caller (which sends
     // `payments[]` on the order). The backend derives the dominant method and
     // posts each tender to its own ledger account.
@@ -107,16 +132,19 @@ export default function CheckoutModal({
       if (!splitValid) return
       submittingRef.current = true
       setSubmitting(true)
-      onComplete(null, 0, tendersInBase.map((tn) => ({
+      const lines = tendersInBase.map((tn) => ({
         method_code: tn.method,
         amount: tn.amount,
         ...(tn.change > 0 ? { change: tn.change } : {}),
-      })))
+      }))
+      if (settleMode) onComplete(null, 0, lines, meta)
+      else onComplete(null, 0, lines)
       return
     }
     submittingRef.current = true
     setSubmitting(true)
-    onComplete(method, paidInBase)
+    if (settleMode) onComplete(method, paidInBase, undefined, meta)
+    else onComplete(method, paidInBase)
   }
 
   const payBtn = touch ? 'py-4 text-base' : 'py-3 text-sm'
@@ -145,11 +173,65 @@ export default function CheckoutModal({
             <span>{t('pos.tax')}</span>
             <span>{fmt(tax)}</span>
           </div>
+          {settleMode && (
+            <>
+              {Number(loyaltyDiscount) > 0 && (
+                <div className="flex justify-between text-sm text-emerald-600">
+                  <span>{t('pos.pointsDiscount')}</span>
+                  <span>−{fmt(loyaltyDiscount)}</span>
+                </div>
+              )}
+              <div className="flex justify-between text-sm text-slate-500">
+                <span>{t('pos.serviceCharge')} {Number(serviceChargeRate) > 0 ? `(${Number(serviceChargeRate)}%)` : ''}</span>
+                <span>{fmt(serviceCharge)}</span>
+              </div>
+              <div className="flex justify-between text-sm text-slate-500">
+                <span>{t('pos.tip')}</span>
+                <span>{fmt(tipAmount)}</span>
+              </div>
+            </>
+          )}
           <div className="flex justify-between pt-1.5 border-t border-slate-200">
             <span className="font-semibold">{t('pos.total')}</span>
-            <span className={`font-extrabold text-navy ${touch ? 'text-2xl' : 'text-xl'}`}>{fmt(total)}</span>
+            <span className={`font-extrabold text-navy ${touch ? 'text-2xl' : 'text-xl'}`}>{fmt(grandTotal)}</span>
           </div>
         </div>
+
+        {settleMode && (
+          <div className="mb-4 space-y-3">
+            <div>
+              <label htmlFor="settle-tip" className="block text-sm font-medium text-slate-700 mb-1">
+                {t('pos.tip')} ({effCfg.symbol})
+              </label>
+              <input
+                id="settle-tip"
+                type="number"
+                step="0.01"
+                min="0"
+                value={tip}
+                onChange={(e) => setTip(e.target.value)}
+                placeholder="0.00"
+                className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm outline-none focus:border-navy focus:ring-2 focus:ring-navy/15"
+              />
+            </div>
+            {waiters.length > 0 && (
+              <div>
+                <label htmlFor="settle-waiter" className="block text-sm font-medium text-slate-700 mb-1">
+                  {t('pos.waiter')}
+                </label>
+                <select
+                  id="settle-waiter"
+                  value={waiter}
+                  onChange={(e) => setWaiter(e.target.value)}
+                  className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm outline-none focus:border-navy focus:ring-2 focus:ring-navy/15"
+                >
+                  <option value="">{t('pos.noWaiter')}</option>
+                  {waiters.map((w) => <option key={w.id} value={w.id}>{w.name}</option>)}
+                </select>
+              </div>
+            )}
+          </div>
+        )}
 
         {customerName && (
           <p className="text-xs text-slate-500 mb-3">{t('pos.customer')}: <span className="font-semibold text-slate-700">{customerName}</span></p>
@@ -219,7 +301,7 @@ export default function CheckoutModal({
               + {t('pos.addTender')}
             </button>
             <p className={`text-xs ${splitValid ? 'text-emerald-600' : 'text-crimson-600'}`}>
-              {t('pos.splitHint')}: {fmt(tendersNet)} / {fmt(total)}
+              {t('pos.splitHint')}: {fmt(tendersNet)} / {fmt(grandTotal)}
             </p>
             {splitUsesCredit && !hasCustomer && (
               <p className="text-xs text-crimson-600 bg-crimson-50 rounded-lg px-3 py-2">
@@ -244,7 +326,7 @@ export default function CheckoutModal({
                   {t(m.key)}
                 </button>
               ))}
-              {showChargeToRoom && hotelReservations.length > 0 && (
+              {showChargeToRoom && !settleMode && hotelReservations.length > 0 && (
                 <button
                   onClick={() => setMethod('room')}
                   className={`rounded-xl border py-3 text-sm font-medium transition ${
@@ -302,7 +384,7 @@ export default function CheckoutModal({
                   min="0.01"
                   value={paid}
                   onChange={(e) => setPaid(e.target.value)}
-                  placeholder={`0.00 – ${fmt(total)}`}
+                  placeholder={`0.00 – ${fmt(grandTotal)}`}
                   className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm outline-none focus:border-navy focus:ring-2 focus:ring-navy/15"
                 />
               </div>
@@ -316,7 +398,8 @@ export default function CheckoutModal({
             submitting ||
             (method === 'room' && !roomRes) ||
             (split ? !splitValid || (splitUsesCredit && !hasCustomer) : (needsCustomer && !hasCustomer)) ||
-            (!split && method === 'partial' && (!(Number(paid) > 0) || paidInBase >= total))
+            (!split && method === 'partial' && (!(Number(paid) > 0) || paidInBase >= grandTotal)) ||
+            (settleMode && tipAmount < 0)
           }
           className={`w-full rounded-xl bg-crimson font-bold text-white shadow-[0_8px_20px_-8px_rgba(239,62,56,0.7)] hover:bg-crimson-600 disabled:bg-slate-200 disabled:text-slate-400 disabled:shadow-none transition ${payBtn}`}
         >

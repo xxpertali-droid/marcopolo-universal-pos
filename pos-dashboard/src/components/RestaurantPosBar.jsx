@@ -2,6 +2,8 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import api from '../api/client.js'
 import { PrimaryBtn, GhostBtn, fmt } from './ui.jsx'
 import { useLocale } from '../i18n/LocaleContext.jsx'
+import { useCurrency } from '../utils/currency.js'
+
 
 // Restaurant POS bar (module: tables + table_service_enabled):
 //   - order type switch (dine_in / takeaway / delivery)
@@ -27,7 +29,8 @@ const flattenFloors = (floors) => {
   return all
 }
 
-export default function RestaurantPosBar({ onContextChange, lastOrderId, autoSendKot, kitchenDisplayEnabled }) {
+export default function RestaurantPosBar({ onContextChange, lastOrderId, autoSendKot, kitchenDisplayEnabled, resetKey = 0, onResumeOrder }) {
+  useCurrency()
   const { t } = useLocale()
   const [orderType, setOrderType] = useState('dine_in')
   const [floors, setFloors] = useState({})
@@ -40,6 +43,7 @@ export default function RestaurantPosBar({ onContextChange, lastOrderId, autoSen
   const [msg, setMsg] = useState('')
   const sinceRef = useRef(new Date().toISOString())
   const firstLoad = useRef(true)
+  const resetRef = useRef(resetKey)
 
   const inFlightRef = useRef(false)
 
@@ -84,6 +88,19 @@ export default function RestaurantPosBar({ onContextChange, lastOrderId, autoSen
     const id = setInterval(refresh, 8000)
     return () => clearInterval(id)
   }, [refresh])
+
+  // After a tab is settled the parent bumps resetKey → drop the selection so
+  // the next sale starts from a clean context (the settled table is no longer
+  // open; it may be in the cleaning step).
+  useEffect(() => {
+    if (resetRef.current !== resetKey) {
+      resetRef.current = resetKey
+      setSelected(null)
+      setKotStatus(null)
+      setMsg('')
+      onContextChange({ orderType: 'dine_in', restaurantTableId: null, tableName: null, openOrderId: null })
+    }
+  }, [resetKey, onContextChange])
 
   const pick = (table) => {
     setSelected(table)
@@ -167,7 +184,17 @@ export default function RestaurantPosBar({ onContextChange, lastOrderId, autoSen
               <p className="text-sm text-slate-700 font-medium">
                 {t('restBar.table')} {selected.name} {selected.floor ? `- ${t('restBar.floor')} ${selected.floor}` : ''} · {selected.capacity} {t('restBar.seats')}{readyForTable(selected.id) ? <span className="ml-2 text-xs font-bold text-rose-600">{t('restBar.orderReady')}</span> : null}
               </p>
-              {readyForTable(selected.id) && <GhostBtn onClick={() => { setReady((r) => r.filter((x) => x !== selected.id)) }} className="!py-1 !px-2 !text-xs">{t('restBar.acknowledge')}</GhostBtn>}
+              <div className="flex items-center gap-2">
+                {selected.open_orders?.[0] && (
+                  <PrimaryBtn
+                    onClick={() => onResumeOrder?.(selected.open_orders[0].id)}
+                    className="!py-1 !px-2.5 !text-xs"
+                  >
+                    {t('pos.settleBill')}
+                  </PrimaryBtn>
+                )}
+                {readyForTable(selected.id) && <GhostBtn onClick={() => { setReady((r) => r.filter((x) => x !== selected.id)) }} className="!py-1 !px-2 !text-xs">{t('restBar.acknowledge')}</GhostBtn>}
+              </div>
             </div>
           )}
         </>

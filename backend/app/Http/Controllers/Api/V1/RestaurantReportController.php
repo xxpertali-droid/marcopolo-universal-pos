@@ -224,6 +224,338 @@ class RestaurantReportController extends Controller
     }
 
     /**
+     * Sales by category: units + revenue grouped by the product's category.
+     */
+    public function categorySales(Request $request)
+    {
+        [$from, $to] = $this->range($request);
+
+        $rows = PosOrderItem::query()
+            ->join('pos_orders', 'pos_orders.id', '=', 'pos_order_items.pos_order_id')
+            ->leftJoin('products', 'products.id', '=', 'pos_order_items.product_id')
+            ->leftJoin('categories', 'categories.id', '=', 'products.category_id')
+            ->where('pos_order_items.is_cancelled', false)
+            ->whereBetween('pos_orders.created_at', [$from, $to])
+            ->whereHas('order', fn ($q) => $q->whereHas('items.product', fn ($p) => $p->where(\App\Models\Setting::activeBusinessScope())))
+            ->select(
+                DB::raw('COALESCE(categories.id, 0) as category_id'),
+                DB::raw("COALESCE(categories.name, 'Uncategorized') as category_name"),
+                DB::raw('SUM(pos_order_items.quantity) as units_sold'),
+                DB::raw('SUM(pos_order_items.line_total) as revenue'),
+                DB::raw('SUM(pos_order_items.food_cost) as food_cost'),
+                DB::raw('SUM(pos_order_items.line_total - pos_order_items.food_cost) as gross_profit')
+            )
+            ->groupBy('categories.id', 'categories.name')
+            ->orderByDesc('revenue')
+            ->get();
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Category sales retrieved',
+            'data' => [
+                'from' => $from->toDateString(),
+                'to' => $to->toDateString(),
+                'categories' => $rows,
+                'totals' => [
+                    'revenue' => round($rows->sum('revenue'), 2),
+                    'food_cost' => round($rows->sum('food_cost'), 2),
+                    'gross_profit' => round($rows->sum('gross_profit'), 2),
+                ],
+            ],
+        ]);
+    }
+
+    /**
+     * Kitchen preparation time: per station, how long tickets took to go from
+     * printed → ready, plus ticket counts and average prep minutes.
+     */
+    public function kitchenPrepTime(Request $request)
+    {
+        [$from, $to] = $this->range($request);
+
+        $tickets = \App\Models\KitchenTicket::with('station:id,name')
+            ->whereBetween('created_at', [$from, $to])
+            ->whereNotNull('ready_at')
+            ->get();
+
+        $byStation = $tickets->groupBy('kitchen_station_id')
+            ->map(function ($group, $stationId) {
+                $durations = $group->map(function ($t) {
+                    $start = $t->started_at ?: $t->printed_at ?: $t->created_at;
+                    return $start && $t->ready_at ? max(0, (float) $start->diffInMinutes($t->ready_at)) : null;
+                })->filter(fn ($d) => $d !== null);
+
+                return [
+                    'station_id' => $stationId ?: null,
+                    'station_name' => $group->first()->station?->name ?? 'Unassigned',
+                    'tickets' => $group->count(),
+                    'avg_prep_minutes' => $durations->count() ? round($durations->avg(), 1) : null,
+                    'max_prep_minutes' => $durations->count() ? round($durations->max(), 1) : null,
+                    'min_prep_minutes' => $durations->count() ? round($durations->min(), 1) : null,
+                ];
+            })
+            ->values()
+            ->sortByDesc('tickets')
+            ->values();
+
+        $allDurations = $tickets->map(function ($t) {
+            $start = $t->started_at ?: $t->printed_at ?: $t->created_at;
+            return $start && $t->ready_at ? max(0, (float) $start->diffInMinutes($t->ready_at)) : null;
+        })->filter(fn ($d) => $d !== null);
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Kitchen prep time retrieved',
+            'data' => [
+                'from' => $from->toDateString(),
+                'to' => $to->toDateString(),
+                'stations' => $byStation,
+                'totals' => [
+                    'tickets_ready' => $tickets->count(),
+                    'avg_prep_minutes' => $allDurations->count() ? round($allDurations->avg(), 1) : null,
+                ],
+            ],
+        ]);
+    }
+
+    /**
+     * Ingredient consumption: total quantity consumed per ingredient product
+     * (from recipe deduction lines) over the period, with estimated cost.
+     */
+    public function ingredientConsumption(Request $request)
+    {
+        [$from, $to] = $this->range($request);
+
+        // Consumption is recorded as stock adjustments with reason 'sale' whose
+        // note references "Ingredients for <order>". We join the recipe
+        // ingredients to derive per-ingredient quantities.
+        $rows = \App\Models\StockAdjustment::query()
+            ->join('products', 'products.id', '=', 'stock_adjustments.product_id')
+            ->where('stock_adjustments.type', 'sale')
+            ->where('stock_adjustments.quantity_change', '<', 0)
+            ->whereBetween('stock_adjustments.created_at', [$from, $to])
+            ->where(function ($q) {
+                $q->where('products.business_type', \App\Models\Setting::activeBusinessType())
+                  ->orWhereNull('products.business_type');
+            })
+            ->select(
+                'products.id as product_id',
+                'products.name as product_name',
+                DB::raw('SUM(ABS(stock_adjustments.quantity_change)) as quantity_consumed'),
+                DB::raw('SUM(ABS(stock_adjustments.quantity_change) * COALESCE(products.purchase_price, 0)) as estimated_cost')
+            )
+            ->groupBy('products.id', 'products.name')
+            ->orderByDesc('quantity_consumed')
+            ->limit(200)
+            ->get();
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Ingredient consumption retrieved',
+            'data' => [
+                'from' => $from->toDateString(),
+                'to' => $to->toDateString(),
+                'ingredients' => $rows,
+                'totals' => [
+                    'quantity' => round($rows->sum('quantity_consumed'), 3),
+                    'estimated_cost' => round($rows->sum('estimated_cost'), 2),
+                ],
+            ],
+        ]);
+    }
+
+    /**
+     * Menu engineering: classify each menu item as Star / Plough-horse / Puzzle
+     * / Dog using popularity (units sold) vs profitability (margin) quadrants.
+     */
+    public function menuEngineering(Request $request)
+    {
+        [$from, $to] = $this->range($request);
+
+        $rows = PosOrderItem::query()
+            ->join('pos_orders', 'pos_orders.id', '=', 'pos_order_items.pos_order_id')
+            ->where('pos_order_items.is_cancelled', false)
+            ->whereBetween('pos_orders.created_at', [$from, $to])
+            ->whereHas('order', fn ($q) => $q->whereHas('items.product', fn ($p) => $p->where(\App\Models\Setting::activeBusinessScope())))
+            ->select(
+                'pos_order_items.product_id',
+                'pos_order_items.product_name',
+                DB::raw('SUM(pos_order_items.quantity) as units_sold'),
+                DB::raw('SUM(pos_order_items.line_total) as revenue'),
+                DB::raw('SUM(pos_order_items.food_cost) as food_cost'),
+                DB::raw('SUM(pos_order_items.line_total - pos_order_items.food_cost) as gross_profit')
+            )
+            ->groupBy('pos_order_items.product_id', 'pos_order_items.product_name')
+            ->orderByDesc('units_sold')
+            ->get()
+            ->map(function ($r) {
+                $r->margin_percent = $r->revenue > 0 ? round(($r->gross_profit / $r->revenue) * 100, 1) : 0;
+                return $r;
+            });
+
+        $avgUnits = $rows->count() ? $rows->avg('units_sold') : 0;
+        $avgMargin = $rows->count() ? $rows->avg('margin_percent') : 0;
+
+        $classified = $rows->map(function ($r) use ($avgUnits, $avgMargin) {
+            $popular = $r->units_sold >= $avgUnits;
+            $profitable = $r->margin_percent >= $avgMargin;
+            $class = match (true) {
+                $popular && $profitable => 'star',
+                $popular && ! $profitable => 'plough_horse',
+                ! $popular && $profitable => 'puzzle',
+                default => 'dog',
+            };
+            $r->classification = $class;
+            return $r;
+        });
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Menu engineering retrieved',
+            'data' => [
+                'from' => $from->toDateString(),
+                'to' => $to->toDateString(),
+                'items' => $classified,
+                'benchmarks' => ['avg_units' => round($avgUnits, 2), 'avg_margin_percent' => round($avgMargin, 1)],
+                'summary' => [
+                    'star' => $classified->where('classification', 'star')->count(),
+                    'plough_horse' => $classified->where('classification', 'plough_horse')->count(),
+                    'puzzle' => $classified->where('classification', 'puzzle')->count(),
+                    'dog' => $classified->where('classification', 'dog')->count(),
+                ],
+            ],
+        ]);
+    }
+
+    /**
+     * Wastage: total quantity + value of food waste over the period, by reason.
+     */
+    public function wastage(Request $request)
+    {
+        [$from, $to] = $this->range($request);
+
+        $rows = \App\Models\Wastage::with('product:id,name')
+            ->whereBetween('entry_date', [$from->toDateString(), $to->toDateString()])
+            ->where(function ($q) {
+                $q->where('business_type', \App\Models\Setting::activeBusinessType())
+                  ->orWhereNull('business_type');
+            })
+            ->get();
+
+        $byReason = $rows->groupBy('reason')
+            ->map(fn ($g, $reason) => [
+                'reason' => $reason,
+                'quantity' => round($g->sum('quantity'), 3),
+                'value' => round($g->sum('value'), 2),
+            ])
+            ->values()
+            ->sortByDesc('value')
+            ->values();
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Wastage report retrieved',
+            'data' => [
+                'from' => $from->toDateString(),
+                'to' => $to->toDateString(),
+                'entries' => $rows->map(fn ($w) => [
+                    'id' => $w->id,
+                    'product_name' => $w->product?->name,
+                    'quantity' => $w->quantity,
+                    'reason' => $w->reason,
+                    'value' => $w->value,
+                    'entry_date' => $w->entry_date?->toDateString(),
+                ])->values(),
+                'by_reason' => $byReason,
+                'totals' => [
+                    'quantity' => round($rows->sum('quantity'), 3),
+                    'value' => round($rows->sum('value'), 2),
+                ],
+            ],
+        ]);
+    }
+
+    /**
+     * Daily closing: a single-day summary (defaults to today) — orders, sales,
+     * food cost, tips, service charge, payment method breakdown.
+     */
+    public function dailyClosing(Request $request)
+    {
+        $date = $request->input('date') ? \Carbon\Carbon::parse($request->input('date'))->toDateString() : now()->toDateString();
+        $from = \Carbon\Carbon::parse($date)->startOfDay();
+        $to = \Carbon\Carbon::parse($date)->endOfDay();
+
+        $orders = PosOrder::inActiveBusiness()
+            ->whereBetween('created_at', [$from, $to])
+            ->whereIn('status', ['paid', 'merged'])
+            ->with('payments.paymentMethod')
+            ->get();
+
+        $byMethod = [];
+        foreach ($orders as $o) {
+            if ($o->payments->isNotEmpty()) {
+                foreach ($o->payments as $p) {
+                    $code = $p->paymentMethod?->code ?? 'unknown';
+                    $byMethod[$code] = ($byMethod[$code] ?? 0) + (float) $p->amount - (float) $p->change_amount;
+                }
+            } else {
+                $code = $o->payment_method ?: 'unknown';
+                $byMethod[$code] = ($byMethod[$code] ?? 0) + (float) $o->paid_amount;
+            }
+        }
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Daily closing retrieved',
+            'data' => [
+                'date' => $date,
+                'orders_count' => $orders->count(),
+                'sales' => round($orders->sum('total'), 2),
+                'food_cost' => round($orders->sum('food_cost'), 2),
+                'gross_profit' => round($orders->sum('total') - $orders->sum('food_cost'), 2),
+                'tips' => round($orders->sum('tip_amount'), 2),
+                'service_charge' => round($orders->sum('service_charge'), 2),
+                'discounts' => round($orders->sum('discount_amount'), 2),
+                'by_method' => collect($byMethod)->map(fn ($v, $k) => ['method' => $k, 'amount' => round($v, 2)])->values(),
+            ],
+        ]);
+    }
+
+    /**
+     * Branch performance: orders + sales per branch over the period.
+     */
+    public function branchPerformance(Request $request)
+    {
+        [$from, $to] = $this->range($request);
+
+        $orders = PosOrder::inActiveBusiness()
+            ->whereBetween('created_at', [$from, $to])
+            ->whereIn('status', ['paid', 'merged'])
+            ->with('branch:id,name')
+            ->get();
+
+        $rows = $orders->groupBy('branch_id')
+            ->map(fn ($g, $branchId) => [
+                'branch_id' => $branchId ?: null,
+                'branch_name' => $g->first()->branch?->name ?? 'Unassigned',
+                'orders_count' => $g->count(),
+                'sales' => round($g->sum('total'), 2),
+                'food_cost' => round($g->sum('food_cost'), 2),
+                'gross_profit' => round($g->sum('total') - $g->sum('food_cost'), 2),
+                'avg_order_value' => $g->count() ? round($g->sum('total') / $g->count(), 2) : 0,
+            ])
+            ->values()
+            ->sortByDesc('sales')
+            ->values();
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Branch performance retrieved',
+            'data' => ['from' => $from->toDateString(), 'to' => $to->toDateString(), 'branches' => $rows],
+        ]);
+    }
+
+    /**
      * CSV export of any restaurant report. `type` selects the report; the same
      * from/to range is reused. Streams a CSV download (no PDF library — the
      * frontend prints/saves-to-PDF from the same rows).

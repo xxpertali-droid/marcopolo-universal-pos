@@ -4,7 +4,7 @@ import { AuthProvider, useAuth } from './context/AuthContext.jsx'
 import { BusinessProvider, useBusiness } from './context/BusinessContext.jsx'
 import { LocaleProvider, useLocale } from './i18n/LocaleContext.jsx'
 import { FontSizeProvider } from './i18n/FontSizeContext.jsx'
-import { applyCurrencyConfig } from './utils/currency.js'
+import { applyCurrencyConfig, resetCurrencyConfig } from './utils/currency.js'
 import ProtectedRoute from './components/ProtectedRoute.jsx'
 import RequireModule from './components/RequireModule.jsx'
 import HomeRedirect from './components/HomeRedirect.jsx'
@@ -42,6 +42,7 @@ const PurchaseReportsPage = lazy(() => import('./pages/admin/PurchaseReportsPage
 const TaxReportsPage = lazy(() => import('./pages/admin/TaxReportsPage.jsx'))
 const ComparisonReportsPage = lazy(() => import('./pages/admin/ComparisonReportsPage.jsx'))
 const AgingReportsPage = lazy(() => import('./pages/admin/AgingReportsPage.jsx'))
+const BiReportsPage = lazy(() => import('./pages/admin/BiReportsPage.jsx'))
 const StaffPage = lazy(() => import('./pages/admin/StaffPage.jsx'))
 const NewPurchasePage = lazy(() => import('./pages/admin/NewPurchasePage.jsx'))
 const HeldOrdersPage = lazy(() => import('./pages/admin/HeldOrdersPage.jsx'))
@@ -64,6 +65,7 @@ const DealsPage = lazy(() => import('./pages/admin/DealsPage.jsx'))
 const KitchenStationsPage = lazy(() => import('./pages/admin/KitchenStationsPage.jsx'))
 const RidersManagementPage = lazy(() => import('./pages/admin/RidersManagementPage.jsx'))
 const RestaurantReportsPage = lazy(() => import('./pages/admin/RestaurantReportsPage.jsx'))
+const RestaurantOperationsPage = lazy(() => import('./pages/admin/RestaurantOperationsPage.jsx'))
 const RecipesPage = lazy(() => import('./pages/admin/RecipesPage.jsx'))
 const BakeryPage = lazy(() => import('./pages/admin/BakeryPage.jsx'))
 const MedicalPage = lazy(() => import('./pages/admin/MedicalPage.jsx'))
@@ -72,6 +74,7 @@ const CateringPage = lazy(() => import('./pages/admin/CateringPage.jsx'))
 const CateringLayout = lazy(() => import('./pages/admin/catering/CateringLayout.jsx'))
 const CateringDashboard = lazy(() => import('./pages/admin/catering/CateringDashboard.jsx'))
 const EnquiriesPage = lazy(() => import('./pages/admin/catering/EnquiriesPage.jsx'))
+const MenuTemplatesPage = lazy(() => import('./pages/admin/catering/MenuTemplatesPage.jsx'))
 const GroceryPage = lazy(() => import('./pages/admin/GroceryPage.jsx'))
 const RetailPage = lazy(() => import('./pages/admin/RetailPage.jsx'))
 const ElectronicsPage = lazy(() => import('./pages/admin/ElectronicsPage.jsx'))
@@ -133,6 +136,7 @@ export default function App() {
               <Route path="modifiers" element={<RequireModule module="modifiers"><ModifiersPage /></RequireModule>} />
               <Route path="deals" element={<RequireModule module="deals"><DealsPage /></RequireModule>} />
               <Route path="restaurant-reports" element={<RequireModule module="tables"><RestaurantReportsPage /></RequireModule>} />
+              <Route path="restaurant-operations" element={<RequireModule module="tables"><RestaurantOperationsPage /></RequireModule>} />
               <Route path="recipes" element={<RequireModule module="recipes"><RecipesPage /></RequireModule>} />
               {/* Gated by cake_orders (bakery-unique) so a Restaurant install never
                   sees/opens the Bakery page (recipes is shared with restaurant). */}
@@ -144,6 +148,7 @@ export default function App() {
                 <Route path="dashboard" element={<CateringDashboard />} />
                 <Route path="enquiries" element={<EnquiriesPage />} />
                 <Route path="events" element={<CateringPage />} />
+                <Route path="menu-templates" element={<RequireModule module="bulk_menus"><MenuTemplatesPage /></RequireModule>} />
               </Route>
               <Route path="grocery" element={<RequireModule module="grocery_store"><GroceryPage /></RequireModule>} />
               <Route path="retail" element={<RequireModule module="retail_store"><RetailPage /></RequireModule>} />
@@ -190,6 +195,7 @@ export default function App() {
               <Route path="tax-reports" element={<TaxReportsPage />} />
               <Route path="comparison-reports" element={<ComparisonReportsPage />} />
               <Route path="aging-reports" element={<AgingReportsPage />} />
+              <Route path="bi-reports" element={<BiReportsPage />} />
 
               {/* Management */}
               <Route path="notifications" element={<NotificationsPage />} />
@@ -239,7 +245,12 @@ function CurrencySync() {
   const { user } = useAuth()
   const { settings } = useBusiness()
   useEffect(() => {
-    if (!user) return
+    if (!user) {
+      // Session ended: drop the previous session's display currency so it can
+      // never leak into the next user / business that logs in on this browser.
+      resetCurrencyConfig()
+      return
+    }
     const cfg = settings?.currency_config || settings?.currency
     if (cfg) applyCurrencyConfig(cfg)
   }, [user, settings])

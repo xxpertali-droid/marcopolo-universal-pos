@@ -47,9 +47,18 @@ class BusinessConfigService
             'business_types' => BusinessType::all(),
             'active_modules' => BusinessType::activeModules(),
             'module_overrides' => BusinessType::moduleOverrides($activeType),
+            // The authoritative per-vertical module map (every registered type's
+            // modules). The Setup Wizard and BusinessTypeSelector read this so
+            // they always agree with the backend instead of a hardcoded copy.
+            'module_catalog' => BusinessType::modules(),
             'default_units' => BusinessType::defaultUnits(),
             'product_attributes' => BusinessType::productAttributes(),
             'business_flags' => self::businessFlags($activeType),
+            // Configured service-charge percentage (restaurant vertical). The
+            // POS computes the dine-in bill with it; the backend enforces the
+            // same rate when it settles the order.
+            'service_charge_rate' => (float) Setting::value('service_charge_rate', 0),
+            'loyalty_redeem_rate' => (float) Setting::value('loyalty_redeem_rate', 1),
         ], CurrencyService::rateMeta(), CurrencyService::countryMeta());
     }
 

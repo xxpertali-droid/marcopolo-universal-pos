@@ -8,9 +8,13 @@ import CartPanel from '../../components/CartPanel.jsx'
 import ModifierModal from '../../components/ModifierModal.jsx'
 import VariantModal from '../../components/VariantModal.jsx'
 import CheckoutModal from '../../components/CheckoutModal.jsx'
+import { fmt } from '../../components/ui.jsx'
 import NotificationBell from '../../components/notifications/NotificationBell.jsx'
 import FontSizeControl from '../../components/FontSizeControl.jsx'
+import CurrencySelector from '../../components/CurrencySelector.jsx'
 import ReceiptModal from '../../components/pos/ReceiptModal.jsx'
+import WeightModal from '../../components/pos/WeightModal.jsx'
+import GroceryDeliveryBar from '../../components/pos/GroceryDeliveryBar.jsx'
 import RestaurantPosBar from '../../components/RestaurantPosBar.jsx'
 import PharmacyPosBar from '../../components/PharmacyPosBar.jsx'
 import { isOnline, onOnline, onOffline } from '../../utils/offline.js'
@@ -52,12 +56,20 @@ export default function PosPage() {
   const [categories, setCategories] = useState(['All'])
   const [customers, setCustomers] = useState([])
   const [taxRate, setTaxRate] = useState(DEFAULT_TAX_RATE)
+  // Retail product-level discount flag (business_flags.discounts_enabled).
+  // When on, a product's configured discount_percent reduces its unit price —
+  // mirrors OrderController::linePricing so the POS total matches the server.
+  const [discountsEnabled, setDiscountsEnabled] = useState(false)
   const [cart, setCart] = useState({})
   // Selected product options (modifiers) per cart line, keyed by the line key.
   const [mods, setMods] = useState({})
   // Selected product variant per cart line, keyed by the product id (the
   // variant object so the price/name/stock are available to the line).
   const [variantSel, setVariantSel] = useState({})
+  // Weighable cart lines (grocery): weight metadata per product id.
+  const [weights, setWeights] = useState({})
+  // Product whose weight is being entered (weight modal open).
+  const [weightModal, setWeightModal] = useState(null)
   // Product whose variant is being chosen (variant picker open).
   const [variantModal, setVariantModal] = useState(null)
   // Product whose required options are being chosen (modifier picker open).
@@ -85,6 +97,17 @@ export default function PosPage() {
   // Grocery home delivery (module: delivery): enabled toggle + address details.
   const [delivery, setDelivery] = useState({ enabled: false, address: '', phone: '', customer_name: '', charge: '', notes: '' })
   const [restOptions, setRestOptions] = useState({ autoSendKot: true, kitchenDisplay: true })
+  // Dine-in open-tab settle: the server order being settled (null = counter sale).
+  const [settleOrder, setSettleOrder] = useState(null)
+  const [settleDiscount, setSettleDiscount] = useState(0)
+  const [settleBusy, setSettleBusy] = useState(false)
+  const [resetToken, setResetToken] = useState(0)
+  // Restaurant settings used to price the dine-in bill client-side.
+  const [serviceChargeRate, setServiceChargeRate] = useState(0)
+  const [serviceChargeEnabled, setServiceChargeEnabled] = useState(false)
+  const [loyaltyRedeemRate, setLoyaltyRedeemRate] = useState(1)
+  // Staff who can be assigned as waiter on a dine-in bill.
+  const [waiters, setWaiters] = useState([])
   const [mobileCartOpen, setMobileCartOpen] = useState(false)
   const [fullscreen, setFullscreen] = useState(false)
   const [error, setError] = useState('')
@@ -154,6 +177,8 @@ export default function PosPage() {
       const s = await api.get('/settings')
       const d = s.data.data
       setTaxRate(Number(d.tax_rate) || DEFAULT_TAX_RATE)
+      // Retail product-level discount flag (only present for the retail vertical).
+      setDiscountsEnabled(!!d.business_flags?.discounts_enabled)
       // Restaurant options that drive the POS bar (auto-send KOT + KDS badge).
       if (d.auto_send_kot !== undefined || d.kitchen_display_enabled !== undefined) {
         setRestOptions({
@@ -161,6 +186,9 @@ export default function PosPage() {
           kitchenDisplay: d.kitchen_display_enabled !== undefined ? !!Number(d.kitchen_display_enabled) : true,
         })
       }
+      setServiceChargeRate(Number(d.service_charge_rate) || 0)
+      setServiceChargeEnabled(!!d.business_flags?.service_charge_enabled)
+      setLoyaltyRedeemRate(Number(d.loyalty_redeem_rate) || 1)
       // Keep the active currency config in sync (symbol/precision/locale).
       if (d.currency_config || d.currency) {
         applyCurrencyConfig(d.currency_config || d.currency)
@@ -172,6 +200,16 @@ export default function PosPage() {
   }, [businessType])
 
   useEffect(() => { load(); refreshHeld(); setLocalHeld([]); getHeldOrders().then(setLocalHeld).catch(() => {}); refreshPending() }, [load, refreshHeld, refreshPending])
+
+  // Waiters for the dine-in settle picker (tables module only).
+  useEffect(() => {
+    if (!isModuleActive(activeModules, 'tables')) return
+    let live = true
+    api.get('/restaurant/waiters')
+      .then((r) => { if (live) setWaiters(Array.isArray(r.data?.data) ? r.data.data : []) })
+      .catch(() => { if (live) setWaiters([]) })
+    return () => { live = false }
+  }, [activeModules])
 
   // Connectivity + automatic sync of queued offline sales and held orders.
   const syncAll = useCallback(async () => {
@@ -186,12 +224,20 @@ export default function PosPage() {
           items: o.items.map((i) => ({
             product_id: i.product_id,
             quantity: i.quantity,
+            ...(i.weight ? { weight: i.weight.weight, weight_unit: i.weight.weight_unit } : {}),
+            ...(i.fixed_price ? { fixed_price: i.fixed_price } : {}),
             ...(i.variant_id ? { variant_id: i.variant_id } : {}),
             ...(i.modifiers?.length ? { modifiers: i.modifiers } : {}),
           })),
           discount: o.discount,
           client_ref: o.clientRef,
         }
+        if (o.order_type) payload.order_type = o.order_type
+        if (o.delivery_address) payload.delivery_address = o.delivery_address
+        if (o.delivery_phone) payload.delivery_phone = o.delivery_phone
+        if (o.delivery_customer_name) payload.delivery_customer_name = o.delivery_customer_name
+        if (o.delivery_note) payload.delivery_note = o.delivery_note
+        if (o.delivery_charge) payload.delivery_charge = o.delivery_charge
         // A queued split sale carries its tender lines; replay them verbatim
         // (the backend derives the dominant method). Single-method offline sales
         // keep the legacy payment_method + paid_amount shape.
@@ -298,16 +344,45 @@ export default function PosPage() {
         .map(([id, qty]) => {
           const product = products.find((p) => String(p.id) === String(id))
           if (!product) return null
-          return { product, qty, variant: variantSel[id] || null }
+          return { product, qty, variant: variantSel[id] || null, weight: weights[id] || null }
         })
         .filter(Boolean),
-    [cart, products, variantSel]
+    [cart, products, variantSel, weights]
   )
 
+  const selectedCustomer = customers.find((c) => String(c.id) === String(customerId))
+
+  // Effective unit price for a cart line — mirrors OrderController::linePricing
+  // so the POS total matches the server total (split tenders must net exactly).
+  //   - a variant's own price wins outright when set;
+  //   - otherwise base = customer price level (wholesale/dealer) or selling price,
+  //     reduced by the customer's group discount, then by the product discount %
+  //     (only while the retail `discounts_enabled` flag is on).
+  const customerPriceLevel = selectedCustomer?.price_level
+  const customerGroupDiscount = Number(selectedCustomer?.group_discount_percent) || 0
+  const lineUnitPrice = (product, variant) => {
+    if (variant && variant.price != null && variant.price !== '') return Number(variant.price)
+    let base = Number(product.selling_price) || 0
+    if ((customerPriceLevel === 'wholesale' || customerPriceLevel === 'dealer') && Number(product.wholesale_price) > 0) {
+      base = Number(product.wholesale_price)
+    }
+    if (customerGroupDiscount > 0) {
+      base = Math.round(base * (1 - customerGroupDiscount / 100) * 100) / 100
+    }
+    if (discountsEnabled && Number(product.discount_percent) > 0) {
+      base = Math.round(base * (1 - Math.min(Number(product.discount_percent), 100) / 100) * 100) / 100
+    }
+    return base
+  }
+
   // A variant line prices at the variant price; a plain line at the product's
-  // selling price. The backend enforces the same (variant price wins) so the
+  // (possibly discounted) selling price. The backend enforces the same so the
   // frontend totals agree with the order that is actually created.
-  const subtotal = cartItems.reduce((s, i) => s + Number(i.variant?.price ?? i.product.selling_price) * i.qty, 0)
+  const subtotal = cartItems.reduce((s, i) => {
+    const baseQty = i.weight ? i.weight.baseQty : i.qty
+    const unit = i.weight?.fixed_price ? i.weight.fixed_price / (baseQty || 1) : lineUnitPrice(i.product, i.variant)
+    return s + unit * baseQty
+  }, 0)
   // The discount input is entered in the DISPLAY currency (the cashier sees the
   // converted totals) but is applied to the BASE-currency subtotal and persisted
   // in the base currency. Convert display -> base before applying, so the saved
@@ -320,9 +395,49 @@ export default function PosPage() {
   const loyaltyDiscount = Math.min(redeemPointsNum, loyaltyBalance, Math.max(subtotal - discountAmount, 0))
   const taxable = subtotal - discountAmount - loyaltyDiscount
   const tax = taxable * taxRate
-  const total = taxable + tax
-  const itemCount = cartItems.reduce((s, i) => s + i.qty, 0)
-  const selectedCustomer = customers.find((c) => String(c.id) === String(customerId))
+  const deliveryCharge = delivery.enabled ? Math.max(Number(delivery.charge) || 0, 0) : 0
+  const total = taxable + tax + deliveryCharge
+  const itemCount = cartItems.reduce((s, i) => s + (i.weight ? 1 : i.qty), 0)
+  const deliveryModuleActive = isModuleActive(activeModules, 'delivery') && businessType === 'grocery'
+
+  // ---- Dine-in open-tab bill ------------------------------------------------
+  // When a tab is being settled the bill lives on the server order; these are
+  // the figures shown in the cart + checkout (mirroring RestaurantService:
+  // discount → taxable → tax → service charge → tip).
+  const round2 = (v) => Math.round((Number(v) || 0) * 100) / 100
+  const settleBill = useMemo(() => {
+    if (!settleOrder) return null
+    const sub = round2(settleOrder.subtotal)
+    const disc = Math.min(Math.max(Number(discountInBase) || 0, 0), sub)
+    const rate = serviceChargeEnabled ? (Number(settleOrder.service_charge_rate || serviceChargeRate) || 0) : 0
+    const redeem = Math.max(Math.floor(Number(redeemPoints) || 0), 0)
+    const loyalty = Math.min(round2(redeem * loyaltyRedeemRate), loyaltyBalance, Math.max(sub - disc, 0))
+    const billTaxable = round2(sub - disc - loyalty)
+    const billTax = round2(billTaxable * taxRate)
+    const service = round2(billTaxable * rate / 100)
+    return {
+      sub, disc, loyalty, tax: billTax, service, rate,
+      total: round2(billTaxable + billTax + service),
+    }
+  }, [settleOrder, discountInBase, serviceChargeEnabled, serviceChargeRate, redeemPoints, loyaltyRedeemRate, loyaltyBalance, taxRate])
+
+  // The tab's lines rendered in the cart panel (read-only — items are changed
+  // by adding to the tab, not by editing the settled bill).
+  const settleCartItems = useMemo(
+    () => (settleOrder?.items || [])
+      .filter((i) => !i.is_cancelled)
+      .map((i) => ({
+        product: {
+          id: `line-${i.id}`,
+          name: i.product_name,
+          emoji: '🍽️',
+          category: { name: '' },
+          selling_price: Number(i.unit_price) || 0,
+        },
+        qty: Number(i.quantity) || 0,
+      })),
+    [settleOrder]
+  )
 
   // Load the selected customer's loyalty balance so points can be redeemed.
   useEffect(() => {
@@ -342,9 +457,15 @@ export default function PosPage() {
   const activeVariants = (p) => (p?.variants || []).filter((v) => v.is_active !== false)
   const variantStock = (v) => Number(v?.stock_quantity ?? 0)
 
-  const add = (id) => {
+  const add = (id, presetWeight = null) => {
     const p = products.find((x) => String(x.id) === String(id))
     if (!p) return
+    // Weighable grocery products: open the weight modal to enter kg/g/L/ml
+    // (or apply a weight/price from a scale barcode).
+    if (p.is_weighable && p.tracks_stock !== false) {
+      setWeightModal({ product: p, initial: presetWeight })
+      return
+    }
     const variant = variantSel[id]
     const vars = activeVariants(p)
     // A product with variants must be sold as a specific variant (no "base"
@@ -381,11 +502,17 @@ export default function PosPage() {
     setCart((c) => ({ ...c, [id]: (c[id] || 0) + 1 }))
   }
   const inc = add
+  const addWeighted = (id, weightInfo) => {
+    setWeights((w) => ({ ...w, [id]: weightInfo }))
+    setCart((c) => ({ ...c, [id]: 1 }))
+    setToast(`Added ${weightInfo.weight} ${weightInfo.weight_unit}`)
+  }
   const dec = (id) => {
     if ((cart[id] ?? 0) <= 1) {
       setCart((c) => { const n = { ...c }; delete n[id]; return n })
       setMods((m) => { const n = { ...m }; delete n[id]; return n })
       setVariantSel((v) => { const n = { ...v }; delete n[id]; return n })
+      setWeights((w) => { const n = { ...w }; delete n[id]; return n })
     } else {
       setCart((c) => ({ ...c, [id]: (c[id] || 0) - 1 }))
     }
@@ -394,6 +521,7 @@ export default function PosPage() {
     setCart((c) => { const n = { ...c }; delete n[id]; return n })
     setMods((m) => { const n = { ...m }; delete n[id]; return n })
     setVariantSel((v) => { const n = { ...v }; delete n[id]; return n })
+    setWeights((w) => { const n = { ...w }; delete n[id]; return n })
   }
   // A cart line carries its selected options (modifiers) and variant so the
   // backend can validate and price them; only lines with a selection include
@@ -401,6 +529,13 @@ export default function PosPage() {
   const linePayload = (i) => {
     const line = { product_id: i.product.id, quantity: i.qty }
     if (i.variant) line.variant_id = i.variant.id
+    // Weighable grocery line: send the actual weight (backend converts to the
+    // product's base unit and deducts fractional stock).
+    if (i.weight) {
+      line.weight = i.weight.weight
+      line.weight_unit = i.weight.weight_unit
+      if (i.weight.fixed_price) line.fixed_price = i.weight.fixed_price
+    }
     const m = mods[i.product.id]
     if (m && m.length) line.modifiers = m
     return line
@@ -468,11 +603,12 @@ export default function PosPage() {
   const isUnavailableProductError = (e) =>
     e?.response?.status === 422 && !!e.response?.data?.errors?.items
 
-  const completeOrder = async (method, paidAmount, payments) => {
+  const completeOrder = async (method, paidAmount, payments, meta) => {
     // A split tender hands us normalized `payments[]` (method_code + amount +
     // optional change) instead of a single method; the backend derives the
     // dominant method and posts each tender to its own ledger account.
     const isSplit = Array.isArray(payments) && payments.length > 0
+
     try {
       const payload = {
         items: cartItems.map(linePayload),
@@ -521,6 +657,22 @@ export default function PosPage() {
 
       if (isOnline()) {
         const r = await api.post('/orders', payload)
+        // Create the delivery record for a grocery home-delivery order.
+        if (deliveryModuleActive && delivery.enabled && r.data?.data?.id) {
+          try {
+            await api.post('/deliveries', {
+              pos_order_id: r.data.data.id,
+              source: 'pos',
+              delivery_address: delivery.address.trim(),
+              delivery_phone: delivery.phone.trim() || undefined,
+              customer_name: delivery.customer_name.trim() || selectedCustomer?.name || undefined,
+              delivery_charge: deliveryCharge || undefined,
+              notes: delivery.notes.trim() || undefined,
+            })
+          } catch (err) {
+            setToast(err.response?.data?.message || t('delivery.couldNotCreateDelivery'))
+          }
+        }
         setLastOrder(r.data.data)
         setToast(r.data.message || t("pos.orderCompleted"))
       } else {
@@ -544,9 +696,10 @@ export default function PosPage() {
           items: cartItems.map((i) => ({
             product_id: i.product.id,
             name: i.product.name,
-            quantity: i.qty,
-            unit_price: i.variant?.price ?? i.product.selling_price,
-            line_total: (i.variant?.price ?? i.product.selling_price) * i.qty,
+            quantity: i.weight ? i.weight.baseQty : i.qty,
+            ...(i.weight ? { weight: i.weight.weight, weight_unit: i.weight.weight_unit, ...(i.weight.fixed_price ? { fixed_price: i.weight.fixed_price } : {}) } : {}),
+            unit_price: lineUnitPrice(i.product, i.variant),
+            line_total: (i.weight?.fixed_price ? i.weight.fixed_price : lineUnitPrice(i.product, i.variant) * (i.weight ? i.weight.baseQty : i.qty)),
             ...(i.variant ? { variant_id: i.variant.id, variant_name: i.variant.name } : {}),
             ...(mods[i.product.id]?.length ? { modifiers: mods[i.product.id] } : {}),
           })),
@@ -562,6 +715,14 @@ export default function PosPage() {
           payments: isSplit ? payments : undefined,
           customer_id: customerId || null,
           customer_name: selectedCustomer?.name || null,
+          ...(deliveryModuleActive && delivery.enabled ? {
+            order_type: 'delivery',
+            delivery_address: delivery.address.trim(),
+            delivery_phone: delivery.phone.trim() || undefined,
+            delivery_customer_name: delivery.customer_name.trim() || selectedCustomer?.name || undefined,
+            delivery_note: delivery.notes.trim() || undefined,
+            delivery_charge: deliveryCharge || undefined,
+          } : {}),
           created_at: new Date().toISOString(),
           synced: false,
         }
@@ -574,11 +735,12 @@ export default function PosPage() {
           const line = cartItems.find((i) => i.product.id === p.id)
           if (!line) return p
           const next = { ...p }
+          const qty = line.weight ? line.weight.baseQty : line.qty
           const avail = Number(p.available_stock ?? p.stock_quantity ?? 0)
           // A service carries the unlimited sentinel — never decrement it, so the
           // optimistic catalog keeps showing "always available".
-          next.available_stock = p.tracks_stock === false ? p.available_stock : Math.max(0, avail - line.qty)
-          if (p.available_stock != null) next.stock_quantity = p.tracks_stock === false ? p.stock_quantity : Math.max(0, (Number(p.stock_quantity) || 0) - line.qty)
+          next.available_stock = p.tracks_stock === false ? p.available_stock : Math.max(0, avail - qty)
+          if (p.available_stock != null) next.stock_quantity = p.tracks_stock === false ? p.stock_quantity : Math.max(0, (Number(p.stock_quantity) || 0) - qty)
           // A variant sale also decrements the variant's own stock so the local
           // catalog can't oversell that variant before the next sync.
           if (line.variant) {
@@ -610,6 +772,8 @@ export default function PosPage() {
       setCart({})
       setMods({})
       setVariantSel({})
+      setWeights({})
+      setDelivery({ enabled: false, address: '', phone: '', customer_name: '', charge: '', notes: '' })
       setCustomerId('')
       setDiscount('')
       setCheckoutOpen(false)
@@ -624,7 +788,7 @@ export default function PosPage() {
         await load()
         setToast(e.response?.data?.errors?.items?.[0] || t("pos.selectedProductNoLongerAvailableProductListWasRe"))
       } else {
-        setToast(e.response?.data?.message || t("pos.couldNotCompleteOrder"))
+        setToast(e.response?.data?.message || e.message || t("pos.couldNotCompleteOrder"))
       }
       setCheckoutOpen(false)
     }
@@ -652,6 +816,7 @@ export default function PosPage() {
       setCart({})
       setMods({})
       setVariantSel({})
+      setWeights({})
       setCustomerId('')
       setDiscount('')
       setCheckoutOpen(false)
@@ -674,30 +839,138 @@ export default function PosPage() {
       p.name.toLowerCase().includes(search.toLowerCase())
   )
 
+  // ---- Dine-in open tab (server order) --------------------------------------
+  const clearCartState = () => {
+    setCart({})
+    setMods({})
+    setVariantSel({})
+    setWeights({})
+    setDelivery({ enabled: false, address: '', phone: '', customer_name: '', charge: '', notes: '' })
+    setCustomerId('')
+    setDiscount('')
+  }
+
+  const resetTab = () => {
+    setSettleOrder(null)
+    setSettleDiscount(0)
+    setCheckoutOpen(false)
+    setMobileCartOpen(false)
+    setResetToken((n) => n + 1)
+  }
+
+  // Send the cart to the table's open tab: opens a new tab (first round) or
+  // appends the lines to the existing one (a running round — only the new
+  // lines go to the kitchen), then shows the tab bill in the cart panel.
+  const sendToTab = async () => {
+    if (!restCtx.restaurantTableId || settleBusy) return
+    if (cartItems.length === 0) {
+      // Nothing to add: resume the table's existing tab for settling.
+      const existing = restCtx.openOrderId
+      if (!existing) { setToast(t('pos.cartEmpty')); return }
+      setSettleBusy(true)
+      try {
+        const r = await api.get(`/restaurant/orders/${existing}`)
+        setSettleOrder(r.data.data)
+        setSettleDiscount(Number(r.data.data.discount_amount) || 0)
+        clearCartState()
+      } catch (e) {
+        setToast(e.response?.data?.message || t('pos.couldNotCompleteOrder'))
+      } finally { setSettleBusy(false) }
+      return
+    }
+    setSettleBusy(true)
+    try {
+      const payload = {
+        items: cartItems.map(linePayload),
+        guests_count: 1,
+      }
+      if (customerId) payload.customer_id = Number(customerId)
+      if (restCtx.waiterId) payload.waiter_id = Number(restCtx.waiterId)
+      const r = await api.post(`/restaurant/tables/${restCtx.restaurantTableId}/open`, payload)
+      const order = r.data.data
+      setSettleOrder(order)
+      setSettleDiscount(Number(order.discount_amount) || 0)
+      clearCartState()
+      setToast(r.data.message || t('pos.orderCompleted'))
+    } catch (e) {
+      setToast(e.response?.data?.message || e.message || t('pos.couldNotCompleteOrder'))
+    } finally { setSettleBusy(false) }
+  }
+
+  // Resume an existing open tab (from the floor bar's "Settle Bill" button).
+  const resumeTab = useCallback(async (orderId) => {
+    if (!orderId || settleBusy) return
+    setSettleBusy(true)
+    try {
+      const r = await api.get(`/restaurant/orders/${orderId}`)
+      setSettleOrder(r.data.data)
+      setSettleDiscount(Number(r.data.data.discount_amount) || 0)
+      clearCartState()
+    } catch (e) {
+      setToast(e.response?.data?.message || t('pos.couldNotCompleteOrder'))
+    } finally { setSettleBusy(false) }
+  }, [settleBusy, t])
+
+  // Close the tab: discount (entered in the display currency → base), tip,
+  // waiter, tender (single / split / credit / partial), loyalty redemption.
+  const settleTab = async (method, paidAmount, payments, meta) => {
+    if (!settleOrder || settleBusy) return
+    setSettleBusy(true)
+    try {
+      const isSplit = Array.isArray(payments) && payments.length > 0
+      const payload = { discount: settleBill?.disc || 0 }
+      if (method) payload.method = method
+      if (isSplit) payload.payments = payments
+      else if (method === 'partial') payload.paid_amount = paidAmount
+      if (meta?.tip > 0) payload.tip_amount = meta.tip
+      if (meta?.waiterId) {
+        payload.waiter_id = meta.waiterId
+        payload.tip_waiter_id = meta.waiterId
+      }
+      if (customerId) payload.customer_id = Number(customerId)
+      if (redeemPointsNum > 0) payload.redeem_points = redeemPointsNum
+
+      const r = await api.post(`/restaurant/orders/${settleOrder.id}/settle`, payload)
+      setLastOrder(r.data.data)
+      setToast(r.data.message || t('pos.orderCompleted'))
+      resetTab()
+      setRedeemPoints('')
+      clearCartState()
+      await load()
+    } catch (e) {
+      setToast(e.response?.data?.message || e.message || t('pos.couldNotCompleteOrder'))
+      setCheckoutOpen(false)
+    } finally { setSettleBusy(false) }
+  }
+
   const cartProps = {
-    items: cartItems,
-    mods,
-    subtotal,
-    discountAmount,
+    items: settleOrder ? settleCartItems : cartItems,
+    mods: settleOrder ? {} : mods,
+    subtotal: settleBill ? settleBill.sub : subtotal,
+    discountAmount: settleBill ? settleBill.disc : discountAmount,
     discount,
     onDiscountChange: setDiscount,
     onDiscountClear: () => setDiscount(''),
     loyaltyBalance,
     redeemPoints,
     onRedeemChange: setRedeemPoints,
-    loyaltyDiscount,
+    loyaltyDiscount: settleBill ? settleBill.loyalty : loyaltyDiscount,
     taxRate,
-    tax,
-    total,
+    tax: settleBill ? settleBill.tax : tax,
+    serviceCharge: settleBill ? settleBill.service : 0,
+    serviceChargeRate: settleBill ? settleBill.rate : 0,
+    total: settleBill ? settleBill.total : total,
     onInc: inc,
     onDec: dec,
     onRemove: remove,
-    onCheckout: () => setCheckoutOpen(true),
+    onCheckout: () => (settleOrder ? setCheckoutOpen(true) : (restCtx.orderType === 'dine_in' && restCtx.restaurantTableId && isModuleActive(activeModules, 'tables') ? sendToTab() : setCheckoutOpen(true))),
     customers,
     customerId,
     onCustomerChange: setCustomerId,
     onClear: () => setDiscount(''),
     touch: true,
+    readOnly: Boolean(settleOrder),
+    checkoutLabel: settleOrder ? `${t('pos.settleBill')} · ${fmt(settleBill?.total || 0)}` : null,
   }
 
   return (
@@ -759,9 +1032,6 @@ export default function PosPage() {
             </span>
           ) : null}
 
-          {/* Font-size control — scales the POS UI (rem-based). */}
-          <FontSizeControl dark />
-
           {/* Language switcher — persisted, flips RTL for Urdu. Present on the
               POS too so language switching works across every module. */}
           <div className="hidden sm:block">
@@ -774,6 +1044,12 @@ export default function PosPage() {
               options={SUPPORTED_LOCALES.map((l) => ({ value: l, label: LOCALE_LABELS[l] }))}
             />
           </div>
+
+          {/* Font-size control — scales the POS UI (rem-based). */}
+          <FontSizeControl dark />
+
+          {/* Display-currency picker — updates POS prices + cart totals live. */}
+          <CurrencySelector dark />
 
           <button onClick={toggleFullscreen} className="rounded-lg p-2 text-slate-300 hover:bg-white/10 hover:text-white" title={t('pos.fullscreen')} aria-label={t('pos.fullscreen')}>
             <Icon name="fullscreen" className="h-5 w-5" />
@@ -811,6 +1087,8 @@ export default function PosPage() {
             lastOrderId={lastOrder?.id}
             autoSendKot={restOptions.autoSendKot}
             kitchenDisplayEnabled={restOptions.kitchenDisplay}
+            resetKey={resetToken}
+            onResumeOrder={resumeTab}
           />
         </div>
       )}
@@ -905,19 +1183,38 @@ export default function PosPage() {
         />
       )}
 
+      {weightModal && (
+        <WeightModal
+          product={weightModal.product}
+          initial={weightModal.initial}
+          onClose={() => setWeightModal(null)}
+          onConfirm={(info) => {
+            if (weightModal?.product) addWeighted(weightModal.product.id, info)
+            setWeightModal(null)
+          }}
+        />
+      )}
+
       <CheckoutModal
         open={checkoutOpen}
-        subtotal={subtotal}
-        discountAmount={discountAmount}
-        tax={tax}
-        total={total}
+        subtotal={settleBill ? settleBill.sub : subtotal}
+        discountAmount={settleBill ? settleBill.disc : discountAmount}
+        tax={settleBill ? settleBill.tax : tax}
+        total={settleBill ? settleBill.total : total}
         customerId={customerId}
         customerName={selectedCustomer?.name}
         onClose={() => setCheckoutOpen(false)}
-        onComplete={completeOrder}
+        onComplete={settleOrder ? settleTab : completeOrder}
         showChargeToRoom={isModuleActive(activeModules, 'folio_billing')}
         hotelReservations={hotelReservations}
         onChargeToRoom={chargeOrderToRoom}
+        settleMode={Boolean(settleOrder)}
+        baseTotal={settleBill ? settleBill.total : null}
+        serviceCharge={settleBill ? settleBill.service : 0}
+        serviceChargeRate={settleBill ? settleBill.rate : 0}
+        loyaltyDiscount={settleBill ? settleBill.loyalty : 0}
+        waiters={waiters}
+        waiterId={settleOrder?.waiter?.id || settleOrder?.waiter_id || ''}
         touch
       />
 

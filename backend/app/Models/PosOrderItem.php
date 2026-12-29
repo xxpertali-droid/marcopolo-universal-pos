@@ -24,6 +24,8 @@ class PosOrderItem extends Model
         'quantity',
         'line_total',
         'weight_kg',
+        'weight_value',
+        'weight_unit',
         'product_unit_id',
         'unit_quantity',
         // Restaurant vertical
@@ -34,6 +36,9 @@ class PosOrderItem extends Model
         'cancelled_by',
         'cancellation_reason',
         'food_cost',
+        // Restaurant vertical — operational completion
+        'course',
+        'seat_number',
     ];
 
     protected $casts = [
@@ -41,10 +46,12 @@ class PosOrderItem extends Model
         'line_total' => 'decimal:2',
         'quantity' => 'decimal:3',
         'weight_kg' => 'decimal:3',
+        'weight_value' => 'decimal:3',
         'unit_quantity' => 'decimal:3',
         'is_cancelled' => 'boolean',
         'food_cost' => 'decimal:2',
         'cancelled_at' => 'datetime',
+        'seat_number' => 'integer',
     ];
 
     protected $appends = ['modifiers_total', 'effective_total'];
@@ -65,6 +72,14 @@ class PosOrderItem extends Model
     public function variant(): BelongsTo
     {
         return $this->belongsTo(ProductVariant::class, 'variant_id');
+    }
+
+    /**
+     * Batch allocations drawn by this line (FEFO split across lots).
+     */
+    public function batches(): HasMany
+    {
+        return $this->hasMany(PosOrderItemBatch::class, 'pos_order_item_id');
     }
 
     /**

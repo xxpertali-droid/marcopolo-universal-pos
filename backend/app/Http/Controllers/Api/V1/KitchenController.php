@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Api\V1;
 
 use App\Http\Controllers\Concerns\GuardsBusinessType;
+use App\Http\Controllers\Concerns\HandlesBulkActions;
 use App\Http\Controllers\Controller;
 use App\Models\KitchenStation;
 use App\Models\KitchenTicket;
@@ -11,11 +12,13 @@ use App\Models\PosOrderItem;
 use App\Services\AuditService;
 use App\Services\RestaurantService;
 use Illuminate\Http\Request;
+use Illuminate\Support\Collection;
 use Illuminate\Validation\ValidationException;
 
 class KitchenController extends Controller
 {
     use GuardsBusinessType;
+    use HandlesBulkActions;
 
     public function __construct(private RestaurantService $restaurant) {}
 
@@ -164,7 +167,14 @@ class KitchenController extends Controller
             'status' => 'required|in:'.implode(',', KitchenTicket::STATUSES),
         ]);
 
-        $ticket->update(['status' => $data['status']]);
+        $updates = ['status' => $data['status']];
+        if ($data['status'] === 'preparing' && ! $ticket->started_at) {
+            $updates['started_at'] = now();
+        }
+        if ($data['status'] === 'ready' && ! $ticket->ready_at) {
+            $updates['ready_at'] = now();
+        }
+        $ticket->update($updates);
 
         app(AuditService::class)->log(
             'kitchen.kot_status',
@@ -296,6 +306,24 @@ class KitchenController extends Controller
         ]);
     }
 
+    /**
+     * Bulk kitchen-station actions (admin). Scoped to the active business type.
+     * Supported: delete, activate, deactivate, edit (name / sort_order / is_active).
+     */
+    public function bulkStations(Request $request)
+    {
+        return $this->bulkAction($request, KitchenStation::query(), [
+            'delete' => fn (Collection $rows) => $this->bulkDelete($rows),
+            'activate' => fn (Collection $rows) => $this->bulkSetActive($rows, true),
+            'deactivate' => fn (Collection $rows) => $this->bulkSetActive($rows, false),
+            'edit' => fn (Collection $rows) => $this->bulkEditAction($request, $rows, [
+                'name' => ['type' => 'string'],
+                'sort_order' => ['type' => 'number'],
+                'is_active' => ['type' => 'bool'],
+            ]),
+        ], 'kitchen stations');
+    }
+
     private function present(PosOrder $o): array
     {
         $elapsed = null;
@@ -318,6 +346,8 @@ class KitchenController extends Controller
                 'unit_price' => $i->unit_price,
                 'line_total' => $i->line_total,
                 'kot_status' => $i->kot_status,
+                'course' => $i->course,
+                'seat_number' => $i->seat_number,
                 'is_cancelled' => (bool) $i->is_cancelled,
                 'cancellation_reason' => $i->cancellation_reason,
                 'modifiers' => $i->modifiers->map(fn ($m) => [
@@ -328,6 +358,8 @@ class KitchenController extends Controller
             'items_count' => $o->items->where('is_cancelled', false)->sum('quantity'),
             'total' => $o->total,
             'status' => $o->status,
+            'priority' => $o->priority ?: 'normal',
+            'channel' => $o->channel ?: 'pos',
             'kitchen_status' => $o->kitchen_status,
             'elapsed_minutes' => $elapsed,
             'created_at' => $o->created_at,
@@ -343,10 +375,13 @@ class KitchenController extends Controller
             'order_number' => $t->order?->order_number,
             'station' => $t->station ? ['id' => $t->station->id, 'name' => $t->station->name] : null,
             'status' => $t->status,
+            'priority' => $t->priority ?: 'normal',
             'printed_at' => $t->printed_at,
             'printed_by' => $t->printed_by,
             'reprinted_count' => $t->reprinted_count,
             'last_reprinted_at' => $t->last_reprinted_at,
+            'started_at' => $t->started_at?->toIso8601String(),
+            'ready_at' => $t->ready_at?->toIso8601String(),
             'notes' => $t->notes,
             'items' => $t->items->map(fn ($i) => [
                 'id' => $i->id,

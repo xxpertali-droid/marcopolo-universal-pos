@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import api from '../../api/client.js'
-import { Card, EmptyState, inputCls, labelCls, PrimaryBtn, GhostBtn, fmt, ErrorBanner, LoadingState } from '../../components/ui.jsx'
+import { Card, EmptyState, inputCls, labelCls, PrimaryBtn, GhostBtn, Badge, fmt, ErrorBanner, LoadingState } from '../../components/ui.jsx'
 import { ModuleHeader, ModuleTabs, moduleTd, moduleTdRight, moduleTdMuted } from '../../components/admin/ModuleShell.jsx'
 import { Icon } from '../../icons.jsx'
 import { useCurrency } from '../../utils/currency.js'
@@ -102,6 +102,13 @@ export default function RestaurantReportsPage() {
   const [waiters, setWaiters] = useState([])
   const [tables, setTables] = useState([])
   const [delivery, setDelivery] = useState(null)
+  const [categories, setCategories] = useState([])
+  const [prepTime, setPrepTime] = useState(null)
+  const [ingredients, setIngredients] = useState(null)
+  const [menuEng, setMenuEng] = useState(null)
+  const [wastage, setWastage] = useState(null)
+  const [dailyClosing, setDailyClosing] = useState(null)
+  const [branchPerf, setBranchPerf] = useState([])
   const [tabLoading, setTabLoading] = useState(false)
   const loaded = useRef({})
 
@@ -113,6 +120,9 @@ export default function RestaurantReportsPage() {
   const [sort, setSort] = useState(DEFAULT_ITEM_SORT)
 
   const deliveryEnabled = isModuleActive(activeModules, 'delivery')
+  const kitchenEnabled = isModuleActive(activeModules, 'kitchen_display')
+  const recipesEnabled = isModuleActive(activeModules, 'recipes')
+  const wastageEnabled = isModuleActive(activeModules, 'wastage')
 
   const tabs = useMemo(() => {
     const base = [
@@ -120,10 +130,17 @@ export default function RestaurantReportsPage() {
       { id: 'daily', label: t('restReports.foodCostVsSales'), icon: 'finance' },
       { id: 'waiters', label: t('restReports.waiterPerformance'), icon: 'users' },
       { id: 'tables', label: t('restReports.tableTurnover'), icon: 'box' },
+      { id: 'categories', label: t('restReports.categorySales'), icon: 'tag' },
+      { id: 'menuEng', label: t('restReports.menuEngineering'), icon: 'grid' },
+      { id: 'branchPerf', label: t('restReports.branchPerformance'), icon: 'branch' },
+      { id: 'dailyClosing', label: t('restReports.dailyClosing'), icon: 'finance' },
     ]
+    if (kitchenEnabled) base.push({ id: 'prepTime', label: t('restReports.kitchenPrepTime'), icon: 'history' })
+    if (recipesEnabled) base.push({ id: 'ingredients', label: t('restReports.ingredientConsumption'), icon: 'recipe' })
+    if (wastageEnabled) base.push({ id: 'wastage', label: t('restReports.wastage'), icon: 'trash' })
     if (deliveryEnabled) base.push({ id: 'delivery', label: t('restReports.deliveryReport'), icon: 'truck' })
     return base
-  }, [t, deliveryEnabled])
+  }, [t, deliveryEnabled, kitchenEnabled, recipesEnabled, wastageEnabled])
 
   const load = useCallback(async () => {
     setLoading(true); setError('')
@@ -146,19 +163,38 @@ export default function RestaurantReportsPage() {
 
   useEffect(() => { load() }, [load])
 
-  // Lazy-load the waiter / table / delivery reports on first open.
+  // Lazy-load the extra report tabs on first open.
   useEffect(() => {
-    if (loaded.current[tab] || !['waiters', 'tables', 'delivery'].includes(tab)) return
+    const lazyTabs = ['waiters', 'tables', 'delivery', 'categories', 'prepTime', 'menuEng', 'wastage', 'dailyClosing', 'branchPerf', 'ingredients']
+    if (loaded.current[tab] || !lazyTabs.includes(tab)) return
     let alive = true
     setTabLoading(true)
     const params = { from, to }
-    const path = tab === 'waiters' ? 'waiter-performance' : tab === 'tables' ? 'table-turnover' : 'delivery'
-    api.get(`/restaurant/reports/${path}`, { params })
+    const pathMap = {
+      waiters: 'waiter-performance',
+      tables: 'table-turnover',
+      delivery: 'delivery',
+      categories: 'category-sales',
+      prepTime: 'kitchen-prep-time',
+      menuEng: 'menu-engineering',
+      wastage: 'wastage',
+      dailyClosing: 'daily-closing',
+      branchPerf: 'branch-performance',
+      ingredients: 'ingredient-consumption',
+    }
+    api.get(`/restaurant/reports/${pathMap[tab]}`, { params })
       .then((r) => {
         if (!alive) return
         if (tab === 'waiters') setWaiters(toList(r.data?.data?.waiters))
         else if (tab === 'tables') setTables(toList(r.data?.data?.tables))
-        else setDelivery(r.data?.data || null)
+        else if (tab === 'delivery') setDelivery(r.data?.data || null)
+        else if (tab === 'categories') setCategories(toList(r.data?.data?.categories))
+        else if (tab === 'prepTime') setPrepTime(r.data?.data || null)
+        else if (tab === 'menuEng') setMenuEng(r.data?.data || null)
+        else if (tab === 'wastage') setWastage(r.data?.data || null)
+        else if (tab === 'dailyClosing') setDailyClosing(r.data?.data || null)
+        else if (tab === 'branchPerf') setBranchPerf(toList(r.data?.data?.branches))
+        else if (tab === 'ingredients') setIngredients(r.data?.data || null)
         loaded.current[tab] = true
         setError('')
       })
@@ -194,8 +230,15 @@ export default function RestaurantReportsPage() {
     if (tab === 'daily') return daily.map((d) => ({ ...d, margin_pct: d.sales > 0 ? ((d.sales - d.food_cost) / d.sales * 100).toFixed(1) : 0 }))
     if (tab === 'waiters') return waiters
     if (tab === 'tables') return tables
+    if (tab === 'categories') return categories
+    if (tab === 'menuEng') return toList(menuEng?.items)
+    if (tab === 'prepTime') return toList(prepTime?.stations)
+    if (tab === 'ingredients') return toList(ingredients?.ingredients)
+    if (tab === 'wastage') return toList(wastage?.entries)
+    if (tab === 'dailyClosing') return toList(dailyClosing?.by_method)
+    if (tab === 'branchPerf') return branchPerf
     return delivery?.by_rider || []
-  }, [tab, filteredItems, daily, waiters, tables, delivery])
+  }, [tab, filteredItems, daily, waiters, tables, categories, menuEng, prepTime, ingredients, wastage, dailyClosing, branchPerf, delivery])
 
   const exportCols = useMemo(() => {
     const item = t('restReports.item'), qty = t('restReports.qty'), rev = t('restReports.revenue')
@@ -228,6 +271,48 @@ export default function RestaurantReportsPage() {
       { key: 'revenue', label: rev, format: 'money' },
       { key: 'avg_guests', label: t('restReports.avgGuests') },
       { key: 'avg_occupancy_minutes', label: t('restReports.avgOccupancyMin') },
+    ]
+    if (tab === 'categories') return [
+      { key: 'category_name', label: t('restReports.category') },
+      { key: 'units_sold', label: qty },
+      { key: 'revenue', label: rev, format: 'money' },
+      { key: 'food_cost', label: cost, format: 'money' },
+      { key: 'gross_profit', label: profit, format: 'money' },
+    ]
+    if (tab === 'menuEng') return [
+      { key: 'product_name', label: item },
+      { key: 'units_sold', label: qty },
+      { key: 'revenue', label: rev, format: 'money' },
+      { key: 'margin_percent', label: t('restReports.margin') },
+      { key: 'classification', label: 'Class' },
+    ]
+    if (tab === 'prepTime') return [
+      { key: 'station_name', label: 'Station' },
+      { key: 'tickets', label: 'Tickets' },
+      { key: 'avg_prep_minutes', label: 'Avg prep' },
+      { key: 'max_prep_minutes', label: 'Max prep' },
+    ]
+    if (tab === 'ingredients') return [
+      { key: 'product_name', label: 'Ingredient' },
+      { key: 'quantity_consumed', label: 'Consumed' },
+      { key: 'estimated_cost', label: 'Est. cost', format: 'money' },
+    ]
+    if (tab === 'wastage') return [
+      { key: 'product_name', label: item },
+      { key: 'quantity', label: qty },
+      { key: 'reason', label: 'Reason' },
+      { key: 'value', label: 'Value', format: 'money' },
+      { key: 'entry_date', label: t('restReports.date') },
+    ]
+    if (tab === 'dailyClosing') return [
+      { key: 'method', label: 'Method' },
+      { key: 'amount', label: 'Amount', format: 'money' },
+    ]
+    if (tab === 'branchPerf') return [
+      { key: 'branch_name', label: 'Branch' },
+      { key: 'orders_count', label: t('restReports.orders') },
+      { key: 'sales', label: t('restReports.sales'), format: 'money' },
+      { key: 'gross_profit', label: profit, format: 'money' },
     ]
     return [
       { key: 'rider_name', label: t('restReports.rider') },
@@ -516,6 +601,215 @@ export default function RestaurantReportsPage() {
                       <td className={moduleTdRight}>{money(tb.revenue)}</td>
                       <td className={moduleTdRight}>{num(tb.avg_guests)}</td>
                       <td className={moduleTdRight}>{tb.avg_occupancy_minutes == null ? '—' : `${num(tb.avg_occupancy_minutes)} min`}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </Card>
+        )
+      ) : tab === 'categories' ? (
+        categories.length === 0 ? (
+          <Card><EmptyState label={t('restReports.noCategoryData')} /></Card>
+        ) : (
+          <Card className="overflow-hidden">
+            <div className="overflow-x-auto">
+              <table className="w-full text-sm">
+                <thead>
+                  <tr className="bg-slate-50 text-left text-xs uppercase tracking-wide text-slate-500">
+                    <th className="px-5 py-3">{t('restReports.category')}</th>
+                    <th className="px-5 py-3 text-right">{t('restReports.qty')}</th>
+                    <th className="px-5 py-3 text-right">{t('restReports.revenue')}</th>
+                    <th className="px-5 py-3 text-right">{t('restReports.foodCost')}</th>
+                    <th className="px-5 py-3 text-right">{t('restReports.profit')}</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {categories.map((c) => (
+                    <tr key={c.category_id ?? c.category_name} className="hover:bg-slate-50">
+                      <td className={moduleTd}><p className="font-medium">{c.category_name || '—'}</p></td>
+                      <td className={moduleTdRight}>{num(c.units_sold)}</td>
+                      <td className={moduleTdRight}>{money(c.revenue)}</td>
+                      <td className={moduleTdRight}>{money(c.food_cost)}</td>
+                      <td className={`${moduleTdRight} font-semibold text-emerald-600`}>{money(c.gross_profit)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </Card>
+        )
+      ) : tab === 'menuEng' && menuEng ? (
+        <div className="space-y-4">
+          <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">
+            {[['star', 'Star', 'emerald'], ['plough_horse', 'Plough-horse', 'navy'], ['puzzle', 'Puzzle', 'amber'], ['dog', 'Dog', 'crimson']].map(([k, label, tone]) => (
+              <StatCard key={k} label={label} value={num(menuEng.summary?.[k])} tone={tone === 'emerald' ? 'emerald' : tone === 'crimson' ? 'crimson' : 'navy'} icon="grid" />
+            ))}
+          </div>
+          {toList(menuEng.items).length === 0 ? <Card><EmptyState label={t('restReports.noItemSalesThisPeriod')} /></Card> : (
+            <Card className="overflow-hidden">
+              <div className="overflow-x-auto">
+                <table className="w-full text-sm">
+                  <thead>
+                    <tr className="bg-slate-50 text-left text-xs uppercase tracking-wide text-slate-500">
+                      <th className="px-5 py-3">{t('restReports.item')}</th>
+                      <th className="px-5 py-3 text-right">{t('restReports.qty')}</th>
+                      <th className="px-5 py-3 text-right">{t('restReports.revenue')}</th>
+                      <th className="px-5 py-3 text-right">{t('restReports.margin')}</th>
+                      <th className="px-5 py-3">Class</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {toList(menuEng.items).map((r) => (
+                      <tr key={r.product_id ?? r.product_name} className="hover:bg-slate-50">
+                        <td className={moduleTd}><p className="font-medium">{r.product_name || '—'}</p></td>
+                        <td className={moduleTdRight}>{num(r.units_sold)}</td>
+                        <td className={moduleTdRight}>{money(r.revenue)}</td>
+                        <td className={moduleTdRight}>{num(r.margin_percent).toFixed(1)}%</td>
+                        <td className={moduleTd}><Badge tone={r.classification === 'star' ? 'emerald' : r.classification === 'dog' ? 'crimson' : 'slate'}>{r.classification?.replace('_', '-') || '—'}</Badge></td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </Card>
+          )}
+        </div>
+      ) : tab === 'prepTime' && prepTime ? (
+        <Card className="overflow-hidden">
+          <div className="overflow-x-auto">
+            <table className="w-full text-sm">
+              <thead>
+                <tr className="bg-slate-50 text-left text-xs uppercase tracking-wide text-slate-500">
+                  <th className="px-5 py-3">Station</th>
+                  <th className="px-5 py-3 text-right">Tickets</th>
+                  <th className="px-5 py-3 text-right">Avg prep</th>
+                  <th className="px-5 py-3 text-right">Max prep</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {toList(prepTime.stations).map((s) => (
+                  <tr key={s.station_id ?? s.station_name} className="hover:bg-slate-50">
+                    <td className={moduleTd}><p className="font-medium">{s.station_name || 'Unassigned'}</p></td>
+                    <td className={moduleTdRight}>{num(s.tickets)}</td>
+                    <td className={moduleTdRight}>{s.avg_prep_minutes == null ? '—' : `${num(s.avg_prep_minutes)} min`}</td>
+                    <td className={moduleTdRight}>{s.max_prep_minutes == null ? '—' : `${num(s.max_prep_minutes)} min`}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </Card>
+      ) : tab === 'ingredients' && ingredients ? (
+        <Card className="overflow-hidden">
+          <div className="overflow-x-auto">
+            <table className="w-full text-sm">
+              <thead>
+                <tr className="bg-slate-50 text-left text-xs uppercase tracking-wide text-slate-500">
+                  <th className="px-5 py-3">Ingredient</th>
+                  <th className="px-5 py-3 text-right">Consumed</th>
+                  <th className="px-5 py-3 text-right">Est. cost</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {toList(ingredients.ingredients).map((r) => (
+                  <tr key={r.product_id ?? r.product_name} className="hover:bg-slate-50">
+                    <td className={moduleTd}><p className="font-medium">{r.product_name || '—'}</p></td>
+                    <td className={moduleTdRight}>{num(r.quantity_consumed)}</td>
+                    <td className={moduleTdRight}>{money(r.estimated_cost)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </Card>
+      ) : tab === 'wastage' && wastage ? (
+        <div className="space-y-4">
+          <div className="grid grid-cols-2 gap-4 sm:grid-cols-3">
+            <StatCard label={t('restReports.wastageValue')} value={money(wastage.totals?.value)} tone="crimson" icon="trash" />
+            <StatCard label={t('restReports.wastageQty')} value={num(wastage.totals?.quantity)} icon="box" />
+          </div>
+          {toList(wastage.entries).length === 0 ? <Card><EmptyState label={t('restReports.noWastageData')} /></Card> : (
+            <Card className="overflow-hidden">
+              <div className="overflow-x-auto">
+                <table className="w-full text-sm">
+                  <thead>
+                    <tr className="bg-slate-50 text-left text-xs uppercase tracking-wide text-slate-500">
+                      <th className="px-5 py-3">Product</th>
+                      <th className="px-5 py-3 text-right">Qty</th>
+                      <th className="px-5 py-3">Reason</th>
+                      <th className="px-5 py-3 text-right">Value</th>
+                      <th className="px-5 py-3">Date</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {toList(wastage.entries).map((w) => (
+                      <tr key={w.id} className="hover:bg-slate-50">
+                        <td className={moduleTd}><p className="font-medium">{w.product_name || '—'}</p></td>
+                        <td className={moduleTdRight}>{num(w.quantity)}</td>
+                        <td className={moduleTd}>{w.reason || '—'}</td>
+                        <td className={moduleTdRight}>{money(w.value)}</td>
+                        <td className={moduleTd}>{w.entry_date || '—'}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </Card>
+          )}
+        </div>
+      ) : tab === 'dailyClosing' && dailyClosing ? (
+        <div className="space-y-4">
+          <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-5">
+            <StatCard label="Sales" value={money(dailyClosing.sales)} icon="finance" />
+            <StatCard label="Food cost" value={money(dailyClosing.food_cost)} tone="crimson" icon="purchase" />
+            <StatCard label="Gross profit" value={money(dailyClosing.gross_profit)} tone="emerald" icon="reports" />
+            <StatCard label="Tips" value={money(dailyClosing.tips)} icon="users" />
+            <StatCard label="Service charge" value={money(dailyClosing.service_charge)} icon="finance" />
+          </div>
+          <Card className="overflow-hidden">
+            <div className="overflow-x-auto">
+              <table className="w-full text-sm">
+                <thead>
+                  <tr className="bg-slate-50 text-left text-xs uppercase tracking-wide text-slate-500">
+                    <th className="px-5 py-3">Method</th>
+                    <th className="px-5 py-3 text-right">Amount</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {toList(dailyClosing.by_method).map((m) => (
+                    <tr key={m.method} className="hover:bg-slate-50">
+                      <td className={moduleTd}><p className="font-medium capitalize">{m.method}</p></td>
+                      <td className={moduleTdRight}>{money(m.amount)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </Card>
+        </div>
+      ) : tab === 'branchPerf' ? (
+        branchPerf.length === 0 ? (
+          <Card><EmptyState label={t('restReports.noBranchData')} /></Card>
+        ) : (
+          <Card className="overflow-hidden">
+            <div className="overflow-x-auto">
+              <table className="w-full text-sm">
+                <thead>
+                  <tr className="bg-slate-50 text-left text-xs uppercase tracking-wide text-slate-500">
+                    <th className="px-5 py-3">Branch</th>
+                    <th className="px-5 py-3 text-right">Orders</th>
+                    <th className="px-5 py-3 text-right">Sales</th>
+                    <th className="px-5 py-3 text-right">Gross profit</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {branchPerf.map((b) => (
+                    <tr key={b.branch_id ?? b.branch_name} className="hover:bg-slate-50">
+                      <td className={moduleTd}><p className="font-medium">{b.branch_name || '—'}</p></td>
+                      <td className={moduleTdRight}>{num(b.orders_count)}</td>
+                      <td className={moduleTdRight}>{money(b.sales)}</td>
+                      <td className={`${moduleTdRight} font-semibold text-emerald-600`}>{money(b.gross_profit)}</td>
                     </tr>
                   ))}
                 </tbody>

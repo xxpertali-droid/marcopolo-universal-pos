@@ -206,6 +206,7 @@ class RestaurantService
                     'pos_order_id' => $order->id,
                     'kitchen_station_id' => $stationId,
                     'status' => 'pending',
+                    'priority' => $order->priority ?: 'normal',
                     'printed_at' => now(),
                     'printed_by' => $userId,
                     'reprinted_count' => 0,
@@ -568,10 +569,32 @@ class RestaurantService
         $subtotal = round($order->items->sum('effectiveTotal'), 2);
         $foodCost = round($order->items->sum('food_cost'), 2);
 
+        // Taxable base mirrors the counter checkout (OrderController): discounts,
+        // redeemed loyalty points and auto-promotions all reduce the taxable
+        // amount before tax is computed. (Previously they were ignored here, so
+        // a discounted open-tab bill was taxed and charged on the full subtotal.)
+        $taxable = $this->taxableAmount($order);
         $taxRate = Setting::taxRate();
-        $taxable = $subtotal;
         $tax = round($taxable * $taxRate, 2);
-        $total = round($taxable + $tax + (float) $order->service_charge + (float) $order->delivery_charge + (float) $order->deal_charge, 2);
+
+        // Service charge stays in step with the order's rate (set when the tab
+        // opened or at settle). 0 when the vertical's flag is off.
+        $serviceRate = \App\Support\BusinessType::activeFlagEnabled('service_charge_enabled')
+            ? min(max((float) ($order->service_charge_rate ?? 0), 0), 100)
+            : 0;
+        $serviceCharge = round($taxable * $serviceRate / 100, 2);
+        $order->service_charge_rate = $serviceRate;
+        $order->service_charge = $serviceCharge;
+
+        $total = round(
+            $taxable
+            + $tax
+            + $serviceCharge
+            + (float) $order->delivery_charge
+            + (float) $order->deal_charge
+            + (float) $order->tip_amount,
+            2
+        );
 
         $order->subtotal = $subtotal;
         $order->tax = $tax;
@@ -580,6 +603,23 @@ class RestaurantService
         $order->paid_amount = min($order->paid_amount ?: 0, $total);
         $order->credit_amount = max(0, round($total - $order->paid_amount, 2));
         $order->save();
+    }
+
+    /**
+     * The taxable amount of an order: subtotal minus the bill discount, redeemed
+     * loyalty points and any auto-applied promotion, floored at zero. Shared by
+     * recomputeTotals() and settleOrder() so tax / service charge are computed
+     * on the same base as the counter checkout.
+     */
+    public function taxableAmount(PosOrder $order): float
+    {
+        return max(0, round(
+            (float) $order->subtotal
+            - max(0, (float) $order->discount_amount)
+            - max(0, (float) $order->loyalty_discount)
+            - max(0, (float) $order->promotion_discount),
+            2
+        ));
     }
 
     /**
@@ -602,7 +642,18 @@ class RestaurantService
             throw ValidationException::withMessages(['items' => "Product \"{$product->name}\" belongs to another business type."]);
         }
 
-        $pricing = $saleLine->linePricing($line, $product);
+        // Price with the same rules as the counter checkout: a variant's own
+        // price overrides the base, and the order's customer (if any) sets the
+        // price level / group discount — so the open-tab bill matches what the
+        // POS showed the cashier.
+        $variants = ! empty($line['variant_id'])
+            ? ProductVariant::whereKey($line['variant_id'])->get()->keyBy('id')
+            : collect();
+        if (! empty($line['variant_id']) && $variants->isEmpty()) {
+            throw ValidationException::withMessages(['items' => "Variant for \"{$product->name}\" is no longer available."]);
+        }
+        $customer = $order->customer_id ? \App\Models\Customer::with('group')->find($order->customer_id) : null;
+        $pricing = $saleLine->linePricing($line, $product, $variants, $customer);
         $available = $product->availableAt($branchId);
         if ($available < $pricing['quantity']) {
             throw ValidationException::withMessages(['items' => "Insufficient stock for \"{$product->name}\" (only {$available} left)."]);
@@ -614,6 +665,8 @@ class RestaurantService
                 'product_id' => $product->id,
                 'variant_id' => ! empty($line['variant_id']) ? (int) $line['variant_id'] : null,
                 'product_name' => $product->name,
+                'course' => $line['course'] ?? null,
+                'seat_number' => isset($line['seat_number']) ? (int) $line['seat_number'] : null,
                 'unit_price' => $pricing['unit_price'],
                 'quantity' => $pricing['quantity'],
                 'line_total' => $pricing['line_total'],
@@ -669,26 +722,155 @@ class RestaurantService
 
         $order->loadMissing('items');
 
-        // Apply the payment to the order's running total.
+        // Tip is additive to the bill but NOT part of the taxable subtotal.
+        $tip = round(max(0, (float) ($payment['tip_amount'] ?? 0)), 2);
+        $tipWaiterId = ! empty($payment['tip_waiter_id'])
+            ? (int) $payment['tip_waiter_id']
+            : ($order->waiter_id ?: null);
+
+        // Loyalty redemption: 1 point = the configured redeem rate (default 1
+        // currency unit), capped at the customer's balance and the remaining
+        // subtotal — mirroring the counter checkout. The discount is applied to
+        // the bill BEFORE tax/service charge are computed. The customer is
+        // loaded whenever the order has one, because loyalty points also ACCRUE
+        // on a plain (non-redemption) settle.
+        $redeemPoints = (int) ($payment['redeem_points'] ?? 0);
+        $loyaltyDiscount = 0.0;
+        $loyaltyCustomer = $order->customer_id ? \App\Models\Customer::find($order->customer_id) : null;
+        if ($redeemPoints > 0 && ! $order->customer_id) {
+            throw ValidationException::withMessages([
+                'redeem_points' => 'A customer is required to redeem loyalty points.',
+            ]);
+        }
+        if ($redeemPoints > 0 && $order->customer_id) {
+            if (! $loyaltyCustomer) {
+                throw ValidationException::withMessages(['redeem_points' => 'The selected customer no longer exists.']);
+            }
+            if ((int) $loyaltyCustomer->loyalty_points < $redeemPoints) {
+                throw ValidationException::withMessages([
+                    'redeem_points' => 'The customer has only '.$loyaltyCustomer->loyalty_points.' points.',
+                ]);
+            }
+            $minRedeem = (int) round((float) Setting::value('loyalty_min_redeem', 0));
+            if ($minRedeem > 0 && $redeemPoints < $minRedeem) {
+                throw ValidationException::withMessages([
+                    'redeem_points' => "At least {$minRedeem} points must be redeemed per transaction.",
+                ]);
+            }
+            $loyaltyDiscount = round((float) $redeemPoints * (float) Setting::value('loyalty_redeem_rate', 1), 2);
+            $available = round((float) $order->subtotal - max(0, (float) $order->discount_amount), 2);
+            if ($loyaltyDiscount > $available) {
+                throw ValidationException::withMessages([
+                    'redeem_points' => 'Discount plus redeemed points cannot exceed the subtotal.',
+                ]);
+            }
+        }
+        $order->loyalty_points_used = $redeemPoints;
+        $order->loyalty_discount = $loyaltyDiscount;
+
+        // Service charge: the caller may pass an explicit rate; otherwise keep
+        // whatever the order already carries. Gated by the vertical's
+        // `service_charge_enabled` flag (same rule as the counter checkout) and
+        // computed on the TAXABLE amount (after discounts), not the raw subtotal.
+        $serviceChargeEnabled = \App\Support\BusinessType::activeFlagEnabled('service_charge_enabled');
+        $serviceRate = $serviceChargeEnabled
+            ? (array_key_exists('service_charge_rate', $payment)
+                ? min(max((float) $payment['service_charge_rate'], 0), 100)
+                : (float) ($order->service_charge_rate ?? 0))
+            : 0;
+        $taxable = $this->taxableAmount($order);
+        $serviceCharge = round($taxable * $serviceRate / 100, 2);
+
+        $order->tip_amount = $tip;
+        if ($tip > 0) {
+            $order->tip_waiter_id = $tipWaiterId;
+        }
+        $order->service_charge_rate = $serviceRate;
+        $order->service_charge = $serviceCharge;
+
+        // Recompute so the order total reflects discount, loyalty, service
+        // charge and tip before we derive paid/credit from it.
+        $this->recomputeTotals($order);
+        $order->refresh();
+
+        // Apply the payment to the order's running total. Credit / room tenders
+        // collect nothing at the till; partial pays part in cash and leaves the
+        // rest on the customer's account (same rule as the counter checkout).
         $method = $payment['method'] ?? 'cash';
-        $paidAmount = (float) ($payment['paid_amount'] ?? $order->total);
-        $paidAmount = min($paidAmount, (float) $order->total);
+        if (in_array($method, ['credit', 'room'], true)) {
+            $paidAmount = 0.0;
+        } else {
+            $paidAmount = (float) ($payment['paid_amount'] ?? $order->total);
+            $paidAmount = min(max($paidAmount, 0), (float) $order->total);
+        }
         $creditAmount = max(0, round((float) $order->total - $paidAmount, 2));
 
-        $order->payment_method = $method;
-        $order->paid_amount = $paidAmount;
-        $order->credit_amount = $creditAmount;
+        if ($method === 'partial' && ($paidAmount <= 0 || $paidAmount >= (float) $order->total)) {
+            throw ValidationException::withMessages([
+                'paid_amount' => 'Partial payment must be greater than 0 and less than the total.',
+            ]);
+        }
+
+        // Credit / partial payment leaves a balance on the customer's account,
+        // so a customer is required (same rule as the counter checkout).
+        if ($creditAmount > 0 && $method !== 'room' && ! $order->customer_id) {
+            throw ValidationException::withMessages([
+                'customer_id' => 'A customer is required for credit or partial payment.',
+            ]);
+        }
+
+        // Optional split-tender lines (POS sends `payments[]`). When present,
+        // PaymentService records one tender per method and keeps the legacy
+        // single-method column consistent; we do NOT double-post the GL here.
+        $splitLines = $payment['payments'] ?? null;
+        $isSplit = is_array($splitLines) && count($splitLines) > 0;
+
+        if (! $isSplit) {
+            $order->payment_method = $this->legacyMethodCode($method);
+            $order->paid_amount = $paidAmount;
+            $order->credit_amount = $creditAmount;
+        }
         $order->status = 'paid';
         $order->save();
 
-        // A settle posts the sale through the double-entry ledger.
-        app(\App\Services\AccountService::class)->post('SALES', 'credit', (float) $order->total, now()->toDateString(), 'Sale '.$order->order_number, $order->order_number, $userId);
-        if ($method === 'cash' || $paidAmount > 0) {
-            app(\App\Services\AccountService::class)->post('CASH', 'debit', $paidAmount, now()->toDateString(), 'Sale '.$order->order_number, $order->order_number, $userId);
+        // Split-tender: record Payment lines (and let the service keep the
+        // legacy method/paid/credit columns in step). The ledger is posted by
+        // the service when postLedger=true.
+        if ($isSplit) {
+            app(\App\Services\PaymentService::class)->recordForOrder(
+                $order,
+                $splitLines,
+                $order->cash_register_id,
+                $userId,
+                true
+            );
+        } else {
+            // Single-tender: post the sale through the double-entry ledger.
+            // Paid tender → CASH (cash) or BANK (card / wallet / transfer);
+            // unpaid balance → AR.
+            app(\App\Services\AccountService::class)->post('SALES', 'credit', (float) $order->total, now()->toDateString(), 'Sale '.$order->order_number, $order->order_number, $userId);
+            if ($paidAmount > 0) {
+                $paidAccount = $method === 'cash' ? 'CASH' : 'BANK';
+                app(\App\Services\AccountService::class)->post($paidAccount, 'debit', $paidAmount, now()->toDateString(), 'Sale '.$order->order_number, $order->order_number, $userId);
+            }
+            if ($creditAmount > 0) {
+                app(\App\Services\AccountService::class)->post('AR', 'debit', $creditAmount, now()->toDateString(), 'Sale '.$order->order_number, $order->order_number, $userId);
+            }
         }
-        if ($creditAmount > 0) {
-            app(\App\Services\AccountService::class)->post('AR', 'debit', $creditAmount, now()->toDateString(), 'Sale '.$order->order_number, $order->order_number, $userId);
+
+        // Credit balance → post it to the customer's ledger so the udhaar is
+        // collected later (mirrors the counter checkout). Skip for room charges
+        // (the hotel folio collects those).
+        if ($creditAmount > 0 && $order->customer_id && $method !== 'room') {
+            $creditCustomer = \App\Models\Customer::find($order->customer_id);
+            if ($creditCustomer) {
+                $creditCustomer->charge($creditAmount, $order->order_number, 'Credit sale '.$order->order_number, $userId);
+            }
         }
+
+        // Loyalty: redeem the points and accrue on the net paid amount
+        // (excluding the tip). Best-effort so a loyalty hiccup never blocks a bill.
+        $this->applyLoyalty($order, $loyaltyCustomer, $redeemPoints, $userId);
 
         // Release the table (cleaning step when enabled).
         if ($order->order_type === 'dine_in' && $order->restaurant_table_id) {
@@ -698,7 +880,50 @@ class RestaurantService
             }
         }
 
-        return $order->fresh('items.modifiers', 'table', 'waiter');
+        return $order->fresh('items.modifiers', 'table', 'waiter', 'payments');
+    }
+
+    /**
+     * Map a tender code to the legacy `pos_orders.payment_method` enum value.
+     * The enum is ('card','cash','mobile','credit','partial','bank_transfer',
+     * 'easypaisa','jazzcash','room'); `mobile_wallet` (the canonical
+     * PaymentMethod code) is stored as the legacy `mobile` value.
+     */
+    private function legacyMethodCode(string $method): string
+    {
+        $method = strtolower(trim($method));
+        $valid = ['card', 'cash', 'mobile', 'credit', 'partial', 'bank_transfer', 'easypaisa', 'jazzcash', 'room'];
+        if (in_array($method, $valid, true)) {
+            return $method;
+        }
+        if ($method === 'mobile_wallet') {
+            return 'mobile';
+        }
+
+        return 'card';
+    }
+
+    /**
+     * Apply loyalty redemption + accrual on a settled order. Best-effort: never
+     * throws so a loyalty problem can never block a bill.
+     */
+    private function applyLoyalty(PosOrder $order, ?\App\Models\Customer $customer, int $redeemPoints, int $userId): void
+    {
+        if (! $customer) {
+            return;
+        }
+
+        try {
+            if ($redeemPoints > 0) {
+                $customer->redeemLoyalty($redeemPoints, $order->order_number, 'Loyalty redeemed on '.$order->order_number, $userId);
+            }
+
+            // Accrue on the net paid amount (excluding the tip).
+            $earnBase = max(0, round((float) $order->total - (float) $order->tip_amount, 2));
+            $customer->accrueLoyalty($earnBase, $order->order_number, 'Loyalty earned on '.$order->order_number, $userId);
+        } catch (\Throwable $e) {
+            report($e);
+        }
     }
 
     /**

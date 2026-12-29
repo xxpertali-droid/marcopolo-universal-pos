@@ -110,7 +110,7 @@ class PaymentService
         }
 
         $order->update([
-            'payment_method' => $dominant ?: 'card',
+            'payment_method' => $this->legacyMethodCode($dominant ?: 'card'),
             'paid_amount' => round($paidTotal, 2),
             'credit_amount' => round($creditTotal, 2),
         ]);
@@ -160,6 +160,26 @@ class PaymentService
         }
 
         AccountService::post('SALES', 'credit', (float) $order->total, $date, $desc, $order->order_number, $userId);
+    }
+
+    /**
+     * Map a tender code to the legacy `pos_orders.payment_method` enum value.
+     * The enum is ('card','cash','mobile','credit','partial','bank_transfer',
+     * 'easypaisa','jazzcash','room'); the canonical `mobile_wallet` code is
+     * stored as the legacy `mobile` value.
+     */
+    private function legacyMethodCode(string $method): string
+    {
+        $method = strtolower(trim($method));
+        $valid = ['card', 'cash', 'mobile', 'credit', 'partial', 'bank_transfer', 'easypaisa', 'jazzcash', 'room'];
+        if (in_array($method, $valid, true)) {
+            return $method;
+        }
+        if ($method === 'mobile_wallet') {
+            return 'mobile';
+        }
+
+        return 'card';
     }
 
     /**

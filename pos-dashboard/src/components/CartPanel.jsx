@@ -38,6 +38,11 @@ export default function CartPanel({
   onCustomerChange,
   onClear,
   touch = false,
+  readOnly = false,
+  checkoutLabel = null,
+  discountDisabled = false,
+  serviceCharge = 0,
+  serviceChargeRate = 0,
 }) {
   const { config } = useCurrency()
   // Effective currency (base fallback when the display currency has no rate) so
@@ -86,11 +91,13 @@ export default function CartPanel({
             <p>{t('pos.cartEmpty')}</p>            <p className="text-xs mt-1">{t('pos.tapToAdd')}</p>
           </div>
         ) : (
-          items.map(({ product, qty, variant }) => {
+          items.map(({ product, qty, variant, weight }) => {
             const lineMods = mods[product.id] || []
             // A variant line prices at the variant price and shows the variant
             // label; a plain line uses the product price/name.
             const unitPrice = Number(variant?.price ?? product.selling_price)
+            const lineQty = weight ? weight.baseQty : qty
+            const lineTotal = weight?.fixed_price ? weight.fixed_price : unitPrice * lineQty
             return (
               <div key={product.id} className="flex items-center gap-3 rounded-xl p-1.5 -m-1.5 transition-colors hover:bg-slate-50/80">
                 <span className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-xl ${tintFor(product.category?.name)}`}>
@@ -103,6 +110,11 @@ export default function CartPanel({
                       {variant.name || [variant.size, variant.color].filter(Boolean).join(' / ')}
                     </p>
                   )}
+                  {weight && (
+                    <p className="text-[11px] font-medium text-emerald-600 truncate">
+                      {weight.weight} {weight.weight_unit}
+                    </p>
+                  )}
                   {lineMods.length > 0 && (
                     <p className="text-[11px] text-slate-400 truncate">
                       {lineMods.map((m) => m.option_name || m.name).filter(Boolean).join(', ')}
@@ -111,18 +123,24 @@ export default function CartPanel({
                   <p className="text-xs text-slate-500">{t('pos.each', { price: fmt(unitPrice) })}</p>
                 </div>
                 <div className="flex items-center gap-1">
-                  <button onClick={() => onDec(product.id)} className={`${btn} rounded-full bg-slate-100 text-slate-600 font-bold hover:bg-navy-50 hover:text-navy transition`}>
-                    −
-                  </button>
-                  <span className={`${touch ? 'w-8' : 'w-6'} text-center text-sm font-bold tabular-nums`}>{qty}</span>
-                  <button onClick={() => onInc(product.id)} className={`${btn} rounded-full bg-crimson text-white font-bold hover:bg-crimson-600 transition`}>
-                    +
-                  </button>
+                  {!readOnly && (
+                    <button onClick={() => onDec(product.id)} className={`${btn} rounded-full bg-slate-100 text-slate-600 font-bold hover:bg-navy-50 hover:text-navy transition`}>
+                      −
+                    </button>
+                  )}
+                  <span className={`${touch ? 'w-8' : 'w-6'} text-center text-sm font-bold tabular-nums`}>{weight ? weight.weight : qty}</span>
+                  {!readOnly && (
+                    <button onClick={() => onInc(product.id)} className={`${btn} rounded-full bg-crimson text-white font-bold hover:bg-crimson-600 transition`}>
+                      +
+                    </button>
+                  )}
                 </div>
-                <span className="w-14 text-right text-sm font-semibold tabular-nums">{fmt(unitPrice * qty)}</span>
-                <button onClick={() => onRemove(product.id)} className="text-slate-300 hover:text-red-500 text-sm transition-colors">
-                  ✕
-                </button>
+                <span className="w-14 text-right text-sm font-semibold tabular-nums">{fmt(lineTotal)}</span>
+                {!readOnly && (
+                  <button onClick={() => onRemove(product.id)} className="text-slate-300 hover:text-red-500 text-sm transition-colors">
+                    ✕
+                  </button>
+                )}
               </div>
             )
           })
@@ -130,7 +148,7 @@ export default function CartPanel({
       </div>
 
       <div className="p-5 border-t border-slate-100 space-y-2 shrink-0 bg-slate-50/50">
-        {items.length > 0 && (
+        {items.length > 0 && !discountDisabled && (
           <div className="flex items-center justify-between gap-3">
             <label className="text-sm text-slate-500 whitespace-nowrap">{t('pos.discount')}</label>
             <div className="flex items-center gap-1">
@@ -191,6 +209,12 @@ export default function CartPanel({
           <span>{t('pos.tax')} ({taxPct}%)</span>
           <span className="tabular-nums">{fmt(tax)}</span>
         </div>
+        {Number(serviceCharge) > 0 && (
+          <div className="flex justify-between text-sm text-slate-500">
+            <span>{t('pos.serviceCharge')} {Number(serviceChargeRate) > 0 ? `(${Number(serviceChargeRate)}%)` : ''}</span>
+            <span className="tabular-nums">{fmt(serviceCharge)}</span>
+          </div>
+        )}
         <div className="flex justify-between items-center pt-3 border-t border-dashed border-slate-200">
           <span className="font-semibold">{t('pos.total')}</span>
           <span className={`font-extrabold tracking-tight text-navy tabular-nums ${touch ? 'text-3xl' : 'text-2xl'}`}>{fmt(total)}</span>
@@ -204,7 +228,7 @@ export default function CartPanel({
             disabled={items.length === 0}
             className="flex-1 rounded-xl bg-crimson py-3 text-sm font-bold text-white shadow-[0_8px_20px_-8px_rgba(239,62,56,0.7)] hover:bg-crimson-600 active:scale-[0.99] disabled:bg-slate-200 disabled:text-slate-400 disabled:shadow-none transition"
           >
-            {t('pos.checkout')} · {fmt(total)}
+            {checkoutLabel || `${t('pos.checkout')} · ${fmt(total)}`}
           </button>
         </div>
       </div>

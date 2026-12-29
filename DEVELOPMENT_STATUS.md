@@ -1,23 +1,72 @@
 # DEVELOPMENT_STATUS.md — MarcoPolo Universal POS — Verified Current State
 
-> **Last verified:** 2026-12-27 (latest session). Every claim below was re-checked
+> **Last verified:** 2026-12-29 (latest session). Every claim below was re-checked
 > against the code and git state, **not** copied from a prior summary. Where a prior
 > doc said something stale, this file corrects it.
 
-## Verified test baselines (ground truth, re-run 2026-12-28)
+## Verified test baselines (ground truth, re-run 2026-12-29)
 
 | Suite | Result |
 |---|---|
-| Backend full `php artisan test` | **860 passed / 9248 assertions** |
-| Frontend `npx vitest run` | **337 passed (53 files)** |
-| Frontend production `npm run build` | **green** |
-| Backend test DB isolation | `karachi_food_test` in `.env.testing` + `phpunit.xml` |
+| Backend full `php artisan test` | **983 passed / 9921 assertions** (isolated DB `karachi_food_test_retail`) |
+| Backend `ModuleGatingTest` (re-run 2026-12-29) | **11 passed / 53 assertions** |
+| Backend `BatchSerialTest` (re-run 2026-12-29) | **6 passed / 21 assertions** |
+| Frontend `npx vitest run` (re-run 2026-12-29) | **365 passed (59 files)** |
+| Frontend production `npm run build` (re-run 2026-12-29) | **green** |
+| Backend test DB isolation | `karachi_food_test` in `.env.testing` + `phpunit.xml`; isolated DBs used for parallel sessions |
 | i18n | full parity across en / roman-ur / ur |
 
 > **Warning (2026-12-28):** a second process on this machine was concurrently running
 > `artisan test` against the shared `karachi_food_test` DB during this session, causing
 > intermittent full-suite schema-collision failures. All failures were environmental;
 > clean re-runs pass.
+
+## 2026-12-29 session — Universal module registration & activation (COMPLETE)
+
+Investigated why business modules were not appearing. Root cause: activation was
+hardcoded in two static maps (`BusinessType::verticalModules()` backend,
+`BUSINESS_MODULES` frontend) with no UI to toggle; the frontend map had drifted
+(grocery missing `batches/wastage/expiry_alerts/delivery`, restaurant missing
+`wastage`); 8 enabled modules were gated nowhere; 3 were fully inert
+(`advance_orders`, `bulk_menus`, `expiry_alerts`); the `warranty` label was dead.
+
+All 10 implementation tasks delivered, additive and business-scoped — no System
+Reset, no data deletion, no uncommitted changes discarded. Backend runs used the
+isolated DB `karachi_food_test_retail` (another session was on `karachi_food_test`).
+
+- **Authoritative catalog**: `BusinessConfigService` + `SettingsController::all()`
+  now expose `module_catalog` (`BusinessType::modules()`); the wizard
+  (`SetupWizardPage`), the selector (`BusinessTypeSelector`) and the activation
+  panel all read it, so they always agree.
+- **Activation UI**: `BusinessModules` panel in Settings → Business — a checkbox per
+  catalog module for the ACTIVE vertical, `PUT /settings { module_overrides }`,
+  immediate `reload()` (sidebar/nav/route/API gate update with no refresh).
+- **Override handling**: `SettingsController` validates keys against
+  `MODULE_LABELS`, rejects unknown keys, merges per business type (no cross-vertical
+  leakage). Fixed a real "Array to string conversion" bug (the generic persistence
+  loop cast the `module_overrides` array to string).
+- **Gating**: all 6 batch routes → `module:batches` (Medical preserved); catering
+  advance route → `module:advance_orders` (+ `Advance` button gated); 4 new
+  menu-template routes → `module:bulk_menus`.
+- **bulk_menus implemented end-to-end**: `CateringMenuTemplateController` (CRUD),
+  `MenuTemplatesPage` (full UI), nav tab + `RequireModule` route guard.
+- **expiry_alerts wired**: `SendVerticalAlerts` gates near-expiry batch alerts on
+  `expiry_alerts` **or** `batches`.
+- **Map sync**: grocery gained `batches/wastage/expiry_alerts/delivery`; restaurant
+  gained `wastage`; dead `warranty` label removed.
+- **Tests**: `ModuleGatingTest` **11 passed / 53 assertions** (5 new);
+  `BatchSerialTest` **6 passed / 21 assertions** (new gating test, restaurant 403 /
+  medical 201); full backend suite **983 passed / 9921 assertions**; frontend
+  **365 passed (59 files)**; `npm run build` green.
+- **Test fix**: `moduleActivation.test.jsx` had a timing-dependent flake —
+  `getByText('Advance Orders')` matched two nodes because `BusinessTypeSelector`
+  renders the same module names as chips next to the activation toggles. Root-caused
+  (not a component bug) and fixed by scoping the query to the checkbox role; now
+  **5/5 deterministic**.
+
+No migration was added (module system reuses `settings.business_type` /
+`module_overrides` JSON / `business_flags`). No module is registered-but-inert
+anymore; `variant_matrix` remains garments-scoped by design.
 
 ## 2026-12-28 session — Restaurant vertical completion (operational)
 

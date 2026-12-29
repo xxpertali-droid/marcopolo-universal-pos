@@ -23,6 +23,11 @@ import { useLocale } from '../../i18n/LocaleContext.jsx'
 const toList = (d) => (Array.isArray(d) ? d : (d?.items || []))
 const toMeta = (d) => (Array.isArray(d) ? { total: d.length, last_page: 1, current_page: 1 } : (d?.meta || { total: 0, last_page: 1, current_page: 1 }))
 const STATUSES = ['dispensed', 'partial', 'awaiting']
+const VERIFICATION_BADGE = {
+  verified: 'bg-emerald-100 text-emerald-700',
+  rejected: 'bg-rose-100 text-rose-700',
+  unverified: 'bg-slate-100 text-slate-600',
+}
 
 const emptyForm = { patient_name: '', patient_phone: '', doctor_name: '', status: 'dispensed', items: [] }
 const emptyItem = { product_id: '', quantity: '1', unit_price: '' }
@@ -117,18 +122,6 @@ export default function MedicalPage() {
     } catch (e) { setError(backendError(e) || t('medical.errDelete')) } finally { setBusy(false) }
   }
 
-  const runBulk = async (action, extra = {}) => {
-    setBulkBusy(true); setError('')
-    try {
-      const res = await bulk('prescriptions', sel.selectedIds, action, extra)
-      sel.clear(); setConfirmBulk(false)
-      setBulkResult(res.data.data)
-      await load()
-    } catch (e) {
-      setError(backendError(e) || t('bulk.error')); setConfirmBulk(false)
-    } finally { setBulkBusy(false) }
-  }
-
   // Pharmacist verification workflow: verify / reject / reset.
   const setVerification = async (row, status) => {
     setBusy(true); setError('')
@@ -157,6 +150,7 @@ export default function MedicalPage() {
         tabs={[
           { id: 'dashboard', label: t('medical.tabDashboard'), icon: 'chart' },
           { id: 'prescriptions', label: t('medical.tabPrescriptions'), icon: 'management' },
+          { id: 'batches', label: t('medical.tabBatches'), icon: 'tag' },
           { id: 'doctors', label: t('medical.tabDoctors'), icon: 'user' },
           { id: 'patients', label: t('medical.tabPatients'), icon: 'users' },
           { id: 'profiles', label: t('pharmacy.tabProfiles'), icon: 'user' },
@@ -170,6 +164,7 @@ export default function MedicalPage() {
       />
 
       {tab === 'dashboard' && <MedicalDashboard />}
+      {tab === 'batches' && <BatchesTab />}
       {tab === 'doctors' && <DoctorsTab />}
       {tab === 'patients' && <PatientsTab />}
       {tab === 'profiles' && <PatientProfilesTab />}
@@ -197,6 +192,7 @@ export default function MedicalPage() {
                   <th className="px-5 py-3 text-start">{t('medical.items')}</th>
                   <th className="px-5 py-3 text-start">{t('medical.total')}</th>
                   <th className="px-5 py-3 text-start">{t('common.status')}</th>
+                  <th className="px-5 py-3 text-start">{t('medical.verification')}</th>
                   <th className="px-5 py-3 text-end">{t('common.actions')}</th>
                 </tr>
               </thead>
@@ -211,6 +207,11 @@ export default function MedicalPage() {
                     <td className="px-5 py-3 text-sm text-slate-600">{(row.items || []).length}</td>
                     <td className="px-5 py-3 text-sm font-semibold text-slate-800">{fmt(row.total)}</td>
                     <td className="px-5 py-3"><StatusBadge value={row.status} /></td>
+                    <td className="px-5 py-3">
+                      <span className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${VERIFICATION_BADGE[row.verification_status] || VERIFICATION_BADGE.unverified}`}>
+                        {t(`medical.${row.verification_status === 'unverified' ? 'unverified' : row.verification_status}`)}
+                      </span>
+                    </td>
                     <td className="px-5 py-3">
                       <div className="flex items-center justify-end gap-2">
                         {row.verification_status !== 'verified' && (
@@ -343,6 +344,12 @@ export default function MedicalPage() {
               <p><span className="text-slate-500">{t('medical.patient')}:</span> <span className="font-semibold">{viewing.patient_name}</span>{viewing.patient_phone ? ` · ${viewing.patient_phone}` : ''}</p>
               {viewing.doctor_name && <p><span className="text-slate-500">{t('medical.doctor')}:</span> {viewing.doctor_name}</p>}
               <p><span className="text-slate-500">{t('common.status')}:</span> <StatusBadge value={viewing.status} /></p>
+              <p>
+                <span className="text-slate-500">{t('medical.verification')}:</span>{' '}
+                <span className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${VERIFICATION_BADGE[viewing.verification_status] || VERIFICATION_BADGE.unverified}`}>
+                  {t(`medical.${viewing.verification_status === 'unverified' ? 'unverified' : viewing.verification_status}`)}
+                </span>
+              </p>
               <p className="text-slate-500 pt-2">{t('medical.medicines')}</p>
               <ul className="divide-y divide-slate-100 rounded-xl ring-1 ring-slate-200">
                 {(viewing.items || []).map((it, i) => (

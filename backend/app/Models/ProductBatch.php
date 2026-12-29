@@ -15,7 +15,9 @@ class ProductBatch extends Model
 
     protected $fillable = [
         'product_id',
+        'branch_id',
         'purchase_id',
+        'supplier_id',
         'batch_number',
         'manufacturing_date',
         'expiry_date',
@@ -114,3 +116,4 @@ class ProductBatch extends Model
         return $this->hasMany(ProductSerial::class);
     }
 }
+

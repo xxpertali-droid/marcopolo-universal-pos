@@ -8,7 +8,9 @@ import { useSelectableTable } from '../../hooks/useSelectableTable.js'
 import { SelectionCheckbox } from '../../components/SelectionCheckbox.jsx'
 import { BulkSelectionToolbar } from '../../components/BulkSelectionToolbar.jsx'
 import { BulkConfirmModal } from '../../components/BulkConfirmModal.jsx'
-import { bulk } from '../../utils/bulkApi.js'
+import { BulkEditModal } from '../../components/BulkEditModal.jsx'
+import { BulkResultModal } from '../../components/BulkResultModal.jsx'
+import { bulk, bulkEdit } from '../../utils/bulkApi.js'
 
 const emptyForm = { name: '', phone: '', email: '', address: '' }
 
@@ -46,6 +48,7 @@ export default function CustomersPage() {
   useCurrency()
   const { t } = useLocale()
   const [rows, setRows] = useState([])
+  const [groups, setGroups] = useState([])
   const [q, setQ] = useState('')
   const [error, setError] = useState('')
   const [showForm, setShowForm] = useState(false)
@@ -55,6 +58,8 @@ export default function CustomersPage() {
   const [confirmDelete, setConfirmDelete] = useState(null)
   const [confirmBulk, setConfirmBulk] = useState(false)
   const [bulkBusy, setBulkBusy] = useState(false)
+  const [bulkEditOpen, setBulkEditOpen] = useState(false)
+  const [bulkResult, setBulkResult] = useState(null)
 
   const filtered = rows.filter((c) => String(c.name || '').toLowerCase().includes(q.toLowerCase()) || String(c.phone || '').includes(q))
   const sel = useSelectableTable({ rows: filtered, getId: (c) => c.id })
@@ -67,6 +72,9 @@ export default function CustomersPage() {
     } catch (e) { setError(e.response?.data?.message || t('customers.loadError')) }
   }, [t])
   useEffect(() => { load() }, [load])
+  useEffect(() => {
+    api.get('/customer-groups').then((r) => setGroups(Array.isArray(r.data?.data) ? r.data.data : (r.data?.data?.items || []))).catch(() => {})
+  }, [])
 
   const field = (k) => ({ value: form[k], onChange: (e) => setForm((f) => ({ ...f, [k]: e.target.value })) })
 
@@ -86,13 +94,40 @@ export default function CustomersPage() {
     catch (e) { setError(e.response?.data?.message || t('customers.deleteError')) }
   }
 
-  const runBulk = async () => {
+  const runBulk = async (action, extra = {}) => {
     setBulkBusy(true); setError('')
     try {
-      await bulk('customers', sel.selectedIds, 'delete')
-      sel.clear(); setConfirmBulk(false); await load()
+      const res = await bulk('customers', sel.selectedIds, action, extra)
+      sel.clear(); setConfirmBulk(false); setBulkEditOpen(false)
+      setBulkResult(res.data.data)
+      await load()
     } catch (e) {
       setError(e.response?.data?.message || t('bulk.error')); setConfirmBulk(false)
+    } finally { setBulkBusy(false) }
+  }
+
+  const editFields = [
+    { key: 'group_id', label: t('bulk.fieldGroup'), type: 'select', options: groups.map((g) => ({ value: g.id, label: g.name })) },
+    { key: 'price_level', label: t('bulk.fieldPriceLevel'), type: 'select', options: [
+      { value: 'retail', label: t('bulk.levelRetail') },
+      { value: 'wholesale', label: t('bulk.levelWholesale') },
+      { value: 'dealer', label: t('bulk.levelDealer') },
+    ] },
+    { key: 'credit_limit', label: t('bulk.fieldCreditLimit'), type: 'number', numeric: true },
+    { key: 'credit_due_days', label: t('bulk.fieldCreditDays'), type: 'number' },
+    { key: 'is_active', label: t('common.status'), type: 'boolean' },
+  ]
+
+  const applyBulkEdit = async ({ fields, strategy }) => {
+    setBulkBusy(true); setError('')
+    try {
+      const res = await bulkEdit('customers', sel.selectedIds, fields, strategy)
+      setBulkEditOpen(false)
+      setBulkResult(res.data.data)
+      sel.clear()
+      await load()
+    } catch (e) {
+      setError(e.response?.data?.message || t('bulk.error'))
     } finally { setBulkBusy(false) }
   }
 
@@ -111,6 +146,9 @@ export default function CustomersPage() {
       <BulkSelectionToolbar
         {...sel.toolbarProps}
         actions={[
+          { key: 'edit', label: t('bulk.edit'), icon: 'edit', tone: 'primary', onClick: () => setBulkEditOpen(true) },
+          { key: 'activate', label: t('bulk.activate'), icon: 'power', tone: 'default', onClick: () => runBulk('activate') },
+          { key: 'deactivate', label: t('bulk.deactivate'), icon: 'power', tone: 'default', onClick: () => runBulk('deactivate') },
           { key: 'delete', label: t('bulk.delete'), icon: 'trash', tone: 'danger', onClick: () => setConfirmBulk(true) },
         ]}
       />
@@ -170,8 +208,17 @@ export default function CustomersPage() {
         message={t('bulk.confirmDelete').replace('{count}', sel.selectedCount)}
         busy={bulkBusy}
         onCancel={() => setConfirmBulk(false)}
-        onConfirm={runBulk}
+        onConfirm={() => runBulk('delete')}
       />
+      <BulkEditModal
+        open={bulkEditOpen}
+        onClose={() => setBulkEditOpen(false)}
+        onApply={applyBulkEdit}
+        busy={bulkBusy}
+        fields={editFields}
+        rows={filtered.filter((r) => sel.isSelected(r.id))}
+      />
+      <BulkResultModal result={bulkResult} onClose={() => setBulkResult(null)} />
     </div>
   )
 }

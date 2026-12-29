@@ -11,7 +11,7 @@ class BranchStock extends Model
 
     protected $fillable = ['branch_id', 'product_id', 'quantity'];
 
-    protected $casts = ['quantity' => 'integer'];
+    protected $casts = ['quantity' => \App\Casts\Quantity::class];
 
     public function branch(): BelongsTo
     {
@@ -23,3 +23,4 @@ class BranchStock extends Model
         return $this->belongsTo(Product::class);
     }
 }
+

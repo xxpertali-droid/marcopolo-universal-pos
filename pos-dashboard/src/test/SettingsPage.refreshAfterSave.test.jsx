@@ -102,4 +102,25 @@ describe('SettingsPage — refresh rates after a base-currency save', () => {
     await screen.findByText(/Save the settings first, then refresh rates/i)
     expect(api.post).not.toHaveBeenCalled()
   })
+
+  // REGRESSION: the guard message carries the chosen base currency through
+  // `t('settings.refreshSaveBaseFirst', { base })`. The dictionary entry used
+  // `{{base}}` (double braces) while `t()` interpolates single-brace `{base}`,
+  // so the user saw the literal `{USD}` — the inner placeholder was replaced,
+  // the outer braces survived. The message must interpolate to the bare code
+  // and never leak an unresolved placeholder.
+  it('interpolates the new base currency into the guard message (no literal braces)', async () => {
+    render(<LocaleProvider><SettingsPage /></LocaleProvider>)
+
+    fireEvent.click(await screen.findByRole('button', { name: /currency/i }))
+    const baseSelect = await screen.findByLabelText(/base currency/i)
+    fireEvent.change(baseSelect, { target: { value: 'USD' } })
+
+    fireEvent.click(screen.getByRole('button', { name: /refresh rates from provider/i }))
+
+    const msg = await screen.findByText(/Save the settings first, then refresh rates/i)
+    expect(msg.textContent).toContain('USD')
+    expect(msg.textContent).not.toMatch(/\{.*\}/)
+    expect(msg.textContent).not.toContain('{{base}}')
+  })
 })

@@ -4,6 +4,8 @@ import { Card, EmptyState, GhostBtn, PrimaryBtn, fmt, ErrorBanner, LoadingState 
 import { Icon } from '../../../icons.jsx'
 import { toList, RES_COLORS, backendError, todayLocal, addDays, fmtShort, dayLabel } from './helpers.js'
 import { useLocale } from '../../../i18n/LocaleContext.jsx'
+import { useCurrency } from '../../../utils/currency.js'
+
 
 // A reservation occupies a day when check_in <= day < check_out (check-out is a
 // fresh day; the guest leaves that morning). Cancelled / no-show never occupy.
@@ -23,6 +25,7 @@ const startOfWeek = (iso) => {
 }
 
 export default function CalendarTab() {
+  useCurrency()
   const { t } = useLocale()
   const [weekStart, setWeekStart] = useState(startOfWeek(todayLocal()))
   const [rooms, setRooms] = useState([])
@@ -154,6 +157,7 @@ export default function CalendarTab() {
 }
 
 function ReservationPopover({ res, onClose }) {
+  useCurrency()
   const nights = res.check_in && res.check_out
     ? Math.max(1, Math.round((new Date(`${res.check_out}T00:00:00`) - new Date(`${res.check_in}T00:00:00`)) / 86400000))
     : 1

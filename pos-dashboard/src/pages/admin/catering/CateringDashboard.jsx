@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import api from '../../../api/client.js'
 import { Card, EmptyState, StatusBadge, fmt, LoadingState } from '../../../components/ui.jsx'
 import { useLocale } from '../../../i18n/LocaleContext.jsx'
+import { useCurrency } from '../../../utils/currency.js'
 
 // Live, database-driven Catering dashboard. Every figure comes from
 // GET /catering-events/stats — no hardcoded or placeholder numbers.
@@ -15,6 +16,7 @@ function Stat({ label, value, accent = 'text-slate-900' }) {
 }
 
 export default function CateringDashboard() {
+  useCurrency()
   const { t } = useLocale()
   const [stats, setStats] = useState(null)
   const [loading, setLoading] = useState(true)

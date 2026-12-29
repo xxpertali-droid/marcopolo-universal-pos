@@ -40,7 +40,7 @@ class ProductController extends Controller
     public function index(Request $request)
     {
         $branchId = $request->user()->branch_id;
-        $query = Product::with('category', 'brand', 'unit', 'variants', 'batches', 'serials', 'branchStock')
+        $query = Product::with('category', 'brand', 'unit', 'variants', 'batches', 'serials', 'branchStock', 'productUnits.unit')
             ->withCount('modifierGroups')
             ->when($request->filled('category'), function ($q) use ($request) {
                 $q->whereHas('category', fn ($cq) => $cq->where('slug', $request->string('category')));
@@ -131,11 +131,27 @@ class ProductController extends Controller
             ], 422);
         }
 
+        // Weight-embedded scale barcode (e.g. 20 12345 00150 7): resolve the
+        // PLU to a product and return the parsed weight for the POS to add.
+        $weightInfo = app(\App\Services\Grocery\WeightBarcodeService::class)->parse($code);
+        $lookupCode = $code;
+        $parsedWeight = null;
+        if ($weightInfo['is_weight_barcode'] && $weightInfo['plu']) {
+            $lookupCode = $weightInfo['plu'];
+            $parsedWeight = [
+                'weight' => $weightInfo['weight'],
+                'weight_unit' => $weightInfo['weight_unit'],
+                'price' => $weightInfo['price'],
+                'value_type' => $weightInfo['value_type'],
+            ];
+        }
+
         $product = Product::with('category', 'branchStock')
             ->where('is_active', true)
             ->where(fn ($q) => $q
-                ->where('barcode', $code)
-                ->orWhere('sku', $code))
+                ->where('barcode', $lookupCode)
+                ->orWhere('sku', $lookupCode)
+                ->orWhere('plu', $lookupCode))
             ->where(Setting::activeBusinessScope())
             ->first();
 
@@ -146,10 +162,16 @@ class ProductController extends Controller
             ], 404);
         }
 
+        $payload = $product->setSaleBranch($request->user()->branch_id)->toArray();
+        if ($parsedWeight) {
+            $payload['weight_barcode'] = $parsedWeight;
+            $payload['weighable'] = true;
+        }
+
         return response()->json([
             'success' => true,
             'message' => 'Product found',
-            'data' => $product->setSaleBranch($request->user()->branch_id),
+            'data' => $payload,
         ]);
     }
 
@@ -160,7 +182,7 @@ class ProductController extends Controller
         return response()->json([
             'success' => true,
             'message' => 'Product retrieved successfully',
-            'data' => $product->load('category', 'brand', 'unit', 'variants', 'batches', 'serials', 'branchStock')->setSaleBranch($request->user()->branch_id),
+            'data' => $product->load('category', 'brand', 'unit', 'variants', 'batches', 'serials', 'branchStock', 'productUnits.unit')->setSaleBranch($request->user()->branch_id),
         ]);
     }
 
@@ -190,7 +212,7 @@ class ProductController extends Controller
             return response()->json(['success' => false, 'message' => $ownership], 422);
         }
 
-        $initialStock = (int) ($data['stock_quantity'] ?? 0);
+        $initialStock = round((float) ($data['stock_quantity'] ?? 0), 3);
         $data['stock_quantity'] = 0; // applied via adjustStock below so history is accurate
 
         $product = Product::create($data);
@@ -231,7 +253,7 @@ class ProductController extends Controller
             return response()->json(['success' => false, 'message' => $ownership], 422);
         }
 
-        $oldStock = (int) $product->stock_quantity;
+        $oldStock = round((float) $product->stock_quantity, 3);
         $product->update($data);
 
         if (array_key_exists('product_units', $data)) {
@@ -240,7 +262,7 @@ class ProductController extends Controller
 
         // Record a stock adjustment when the quantity changes outside a sale,
         // and mirror it onto the acting user's branch allocation.
-        $newStock = (int) $product->stock_quantity;
+        $newStock = round((float) $product->stock_quantity, 3);
         if ($newStock !== $oldStock) {
             $delta = $newStock - $oldStock;
             $product->stockAdjustments()->create([
@@ -807,8 +829,8 @@ class ProductController extends Controller
                 }
 
                 if ($existing) {
-                    $oldStock = (int) $existing->stock_quantity;
-                    $targetStock = (int) ($data['stock_quantity'] ?? $oldStock);
+                    $oldStock = round((float) $existing->stock_quantity, 3);
+                    $targetStock = round((float) ($data['stock_quantity'] ?? $oldStock), 3);
                     // update() must not change stock directly — adjustStock below
                     // applies the delta once (and records the history row).
                     $data['stock_quantity'] = $oldStock;
@@ -824,7 +846,7 @@ class ProductController extends Controller
                     }
                     $updated++;
                 } else {
-                    $initial = (int) ($data['stock_quantity'] ?? 0);
+                    $initial = round((float) ($data['stock_quantity'] ?? 0), 3);
                     $data['stock_quantity'] = 0; // applied below so history is accurate
                     $product = Product::create($data);
                     if ($initial > 0) {
@@ -916,7 +938,7 @@ class ProductController extends Controller
             'is_controlled' => $this->toBool($a['is_controlled'] ?? '0'),
             'discount_percent' => ($a['discount_percent'] ?? '') !== '' ? min(100, max(0, (float) $a['discount_percent'])) : null,
             'loyalty_points' => max(0, (int) ($a['loyalty_points'] ?? 0)),
-            'stock_quantity' => max(0, (int) ($a['stock_quantity'] ?? 0)),
+            'stock_quantity' => max(0, (float) ($a['stock_quantity'] ?? 0)),
             'low_stock_threshold' => max(0, (int) ($a['low_stock_threshold'] ?? 0)),
             'is_active' => $this->toBool($a['is_active'] ?? '1'),
         ];

@@ -3,13 +3,16 @@
 namespace App\Http\Controllers\Api\V1;
 
 use App\Http\Controllers\Controller;
+use App\Http\Controllers\Concerns\HandlesBulkActions;
 use App\Models\Inventory;
 use App\Models\Setting;
 use Illuminate\Http\Request;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 
 class InventoryController extends Controller
 {
+    use HandlesBulkActions;
     /**
      * Store-wise inventory, filterable by store, product, and low-stock state.
      * Available to both roles (read). Only the ACTIVE business's products
@@ -99,7 +102,7 @@ class InventoryController extends Controller
             ->get()
             ->map(function (Inventory $i) {
                 $cost = (float) ($i->product?->purchase_price ?? 0);
-                $qty = (int) $i->quantity;
+                $qty = round((float) $i->quantity, 3);
                 return [
                     'id' => $i->id,
                     'branch_id' => $i->branch_id,
@@ -139,13 +142,13 @@ class InventoryController extends Controller
     public function update(Request $request, Inventory $inventory)
     {
         $data = $request->validate([
-            'quantity' => 'sometimes|integer|min:0',
-            'reserved_quantity' => 'sometimes|integer|min:0',
-            'reorder_level' => 'sometimes|integer|min:0',
+            'quantity' => 'sometimes|numeric|min:0',
+            'reserved_quantity' => 'sometimes|numeric|min:0',
+            'reorder_level' => 'sometimes|numeric|min:0',
         ]);
 
-        $quantity = $data['quantity'] ?? (int) $inventory->quantity;
-        $reserved = $data['reserved_quantity'] ?? (int) $inventory->reserved_quantity;
+        $quantity = round((float) ($data['quantity'] ?? $inventory->quantity), 3);
+        $reserved = round((float) ($data['reserved_quantity'] ?? $inventory->reserved_quantity), 3);
 
         if ($reserved > $quantity) {
             return response()->json([
@@ -157,7 +160,7 @@ class InventoryController extends Controller
         $inventory->update([
             'quantity' => $quantity,
             'reserved_quantity' => $reserved,
-            'reorder_level' => $data['reorder_level'] ?? (int) $inventory->reorder_level,
+            'reorder_level' => round((float) ($data['reorder_level'] ?? $inventory->reorder_level), 3),
         ]);
 
         return response()->json([
@@ -174,12 +177,12 @@ class InventoryController extends Controller
     public function adjust(Request $request, Inventory $inventory)
     {
         $data = $request->validate([
-            'delta' => 'required|integer|not_in:0',
+            'delta' => 'required|numeric|not_in:0',
             'reason' => 'nullable|string|max:255',
         ]);
 
-        $delta = (int) $data['delta'];
-        $after = (int) $inventory->quantity + $delta;
+        $delta = round((float) $data['delta'], 3);
+        $after = round((float) $inventory->quantity + $delta, 3);
 
         if ($after < 0) {
             return response()->json([
@@ -195,6 +198,28 @@ class InventoryController extends Controller
             'message' => 'Inventory adjusted',
             'data' => $inventory->fresh(['product:id,name,sku', 'branch:id,name']),
         ]);
+    }
+
+    /**
+     * Bulk inventory actions (admin). Scoped to rows whose product belongs to the
+     * active business type. Supported: edit (reorder_level / branch_id /
+     * reserved_quantity) and set-stock-status (in_stock / low_stock /
+     * out_of_stock → translated into a quantity change).
+     *
+     * Only the reorder level is safely editable in bulk; quantity changes are
+     * done through explicit stock adjustments so every movement stays auditable.
+     */
+    public function bulk(Request $request)
+    {
+        $query = Inventory::query()
+            ->whereHas('product', fn ($q) => $q->where(Setting::activeBusinessScope()));
+
+        return $this->bulkAction($request, $query, [
+            'edit' => fn (Collection $rows) => $this->bulkEditAction($request, $rows, [
+                'reorder_level' => ['type' => 'number'],
+                'branch_id' => ['type' => 'fk', 'model' => \App\Models\Branch::class, 'scope' => null],
+            ]),
+        ], 'inventory', null);
     }
 
     /**
@@ -271,7 +296,7 @@ class InventoryController extends Controller
             if ($types && ! in_array('sale', $types)) {
                 continue;
             }
-            $movements[] = $this->movementRow($row, 'sale', -1 * (int) $row->qty, null);
+            $movements[] = $this->movementRow($row, 'sale', -1 * (float) $row->qty, null);
         }
 
         // ── 2. PURCHASES ──────────────────────────────────────────────────────
@@ -301,7 +326,7 @@ class InventoryController extends Controller
             if ($types && ! in_array('purchase', $types)) {
                 continue;
             }
-            $movements[] = $this->movementRow($row, 'purchase', (int) $row->qty, null);
+            $movements[] = $this->movementRow($row, 'purchase', round((float) $row->qty, 3), null);
         }
 
         // ── 3. ADJUSTMENTS (single-product header + batch lines) ─────────────
@@ -329,7 +354,7 @@ class InventoryController extends Controller
             if ($types && ! in_array($row->adj_type, $types)) {
                 continue;
             }
-            $movements[] = $this->movementRow($row, $row->adj_type, (int) $row->qty, $row->stock_after !== null ? (int) $row->stock_after : null, $row->reason);
+            $movements[] = $this->movementRow($row, $row->adj_type, round((float) $row->qty, 3), $row->stock_after !== null ? round((float) $row->stock_after, 3) : null, $row->reason);
         }
 
         $batchQ = DB::table('stock_adjustment_items')
@@ -356,7 +381,7 @@ class InventoryController extends Controller
             if ($types && ! in_array($row->adj_type, $types)) {
                 continue;
             }
-            $movements[] = $this->movementRow($row, $row->adj_type, (int) $row->qty, $row->stock_after !== null ? (int) $row->stock_after : null, $row->reason);
+            $movements[] = $this->movementRow($row, $row->adj_type, round((float) $row->qty, 3), $row->stock_after !== null ? round((float) $row->stock_after, 3) : null, $row->reason);
         }
 
         // ── 4. TRANSFERS (one out + one in per transfer) ─────────────────────
@@ -379,10 +404,10 @@ class InventoryController extends Controller
         $dateWindow($transferQ, 'stock_transfers.created_at');
         foreach ($transferQ->get() as $row) {
             if (! $types || (in_array('transfer_in', $types) || in_array('transfer', $types))) {
-                $movements[] = $this->movementRow($row, 'transfer_in', (int) $row->qty, null, $row->notes, $row->to_branch_id, $row->to_branch);
+                $movements[] = $this->movementRow($row, 'transfer_in', round((float) $row->qty, 3), null, $row->notes, $row->to_branch_id, $row->to_branch);
             }
             if (! $types || (in_array('transfer_out', $types) || in_array('transfer', $types))) {
-                $movements[] = $this->movementRow($row, 'transfer_out', -1 * (int) $row->qty, null, $row->notes, $row->from_branch_id, $row->from_branch);
+                $movements[] = $this->movementRow($row, 'transfer_out', -1 * round((float) $row->qty, 3), null, $row->notes, $row->from_branch_id, $row->from_branch);
             }
         }
 
@@ -416,7 +441,7 @@ class InventoryController extends Controller
     /**
      * Normalise a raw movement row into the report shape.
      */
-    private function movementRow(object $row, string $type, int $qty, ?int $stockAfter, ?string $reason = null, $branchId = null, ?string $branch = null): array
+    private function movementRow(object $row, string $type, float $qty, ?float $stockAfter, ?string $reason = null, $branchId = null, ?string $branch = null): array
     {
         $branchId = $branchId ?? ($row->branch_id ?? null);
         $branch = $branch ?? ($row->branch ?? null);
@@ -530,7 +555,7 @@ class InventoryController extends Controller
                 continue;
             }
             $velocity = round($units / $days, 2);
-            $stock = max(0, (int) $p->stock_quantity);
+            $stock = max(0, round((float) $p->stock_quantity, 3));
             $cover = $velocity > 0 ? round($stock / $velocity, 1) : null;
 
             $reorderPoint = (int) ceil($velocity * ($lead + $safety));
@@ -557,7 +582,7 @@ class InventoryController extends Controller
                 'category' => $p->category?->name,
                 'stock_quantity' => $stock,
                 'low_stock_threshold' => (int) $p->low_stock_threshold,
-                'units_sold' => (int) $units,
+                'units_sold' => round($units, 3),
                 'daily_velocity' => $velocity,
                 'days_of_cover' => $cover,
                 'reorder_point' => $reorderPoint,

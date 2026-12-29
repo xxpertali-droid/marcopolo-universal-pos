@@ -5,6 +5,7 @@ import { Card, EmptyState, inputCls, labelCls, PrimaryBtn, GhostBtn, fmt } from 
 import { ModuleHeader, ModuleTabs } from '../../components/admin/ModuleShell.jsx'
 import { useBusiness } from '../../context/BusinessContext.jsx'
 import { matchesBusinessType } from '../../utils/business.js'
+import { useCurrency } from '../../utils/currency.js'
 
 // Garments vertical (module: variant_matrix / season_collections / exchange_policy
 // / tailoring / gift_vouchers):
@@ -189,6 +190,7 @@ function CollectionsTab() {
 
 // ---- Exchange --------------------------------------------------------------
 function ExchangeTab() {
+  useCurrency()
   const { t } = useLocale()
   const [days, setDays] = useState('7')
   const [rows, setRows] = useState([])
@@ -246,6 +248,7 @@ function ExchangeTab() {
 
 // ---- Tailoring -------------------------------------------------------------
 function TailoringTab() {
+  useCurrency()
   const { t } = useLocale()
   const [rows, setRows] = useState([])
   const [form, setForm] = useState({ customer_name: '', customer_phone: '', description: '', charges: '0', advance_paid: '0', delivery_date: '' })
@@ -320,6 +323,7 @@ function TailoringTab() {
 
 // ---- Gift vouchers ---------------------------------------------------------
 function VouchersTab() {
+  useCurrency()
   const { t } = useLocale()
   const [rows, setRows] = useState([])
   const [form, setForm] = useState({ issued_to: '', value: '', expiry_date: '' })
@@ -404,6 +408,7 @@ function VouchersTab() {
 
 // ---- Reports ---------------------------------------------------------------
 function ReportsTab() {
+  useCurrency()
   const { t } = useLocale()
   const [days, setDays] = useState(30)
   const [tab, setTab] = useState('size')

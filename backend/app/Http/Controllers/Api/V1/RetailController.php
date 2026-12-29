@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Api\V1;
 
 use App\Http\Controllers\Controller;
+use App\Http\Controllers\Concerns\HandlesBulkActions;
 use App\Models\Customer;
 use App\Models\CustomerLoyaltyEntry;
 use App\Models\CustomerGroup;
@@ -14,6 +15,7 @@ use App\Models\Setting;
 use App\Services\AuditService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Collection;
 use Illuminate\Validation\Rule;
 
 /**
@@ -26,6 +28,8 @@ use Illuminate\Validation\Rule;
  */
 class RetailController extends Controller
 {
+    use HandlesBulkActions;
+
     /** Loyalty rule setting keys (configurable earn/redeem). */
     public const LOYALTY_RULE_KEYS = [
         'loyalty_earn_rate',      // points earned per currency unit spent
@@ -60,14 +64,19 @@ class RetailController extends Controller
             'name' => 'required|string|max:120',
             'type' => ['required', Rule::in(['category', 'product'])],
             'target_id' => 'required|integer',
+            'kind' => ['sometimes', Rule::in(Promotion::KINDS)],
             'discount_type' => ['required', Rule::in(['percent', 'fixed'])],
             'discount_value' => 'required|numeric|min:0',
+            'buy_qty' => 'nullable|integer|min:1|max:1000',
+            'get_qty' => 'nullable|integer|min:0|max:1000',
+            'min_quantity' => 'nullable|integer|min:1|max:1000',
             'start_date' => 'required|date',
             'end_date' => 'required|date|after_or_equal:start_date',
             'is_active' => 'sometimes|boolean',
         ]);
 
         $data['business_type'] = Setting::activeBusinessType();
+        $data['kind'] = $data['kind'] ?? 'standard';
         $promo = Promotion::create($data);
 
         app(AuditService::class)->log('retail.promotion.created', $request->user()->id, ['name' => $promo->name], 'Promotion created', Promotion::class, $promo->id);
@@ -82,8 +91,12 @@ class RetailController extends Controller
             'name' => 'sometimes|string|max:120',
             'type' => ['sometimes', Rule::in(['category', 'product'])],
             'target_id' => 'sometimes|integer',
+            'kind' => ['sometimes', Rule::in(Promotion::KINDS)],
             'discount_type' => ['sometimes', Rule::in(['percent', 'fixed'])],
             'discount_value' => 'sometimes|numeric|min:0',
+            'buy_qty' => 'nullable|integer|min:1|max:1000',
+            'get_qty' => 'nullable|integer|min:0|max:1000',
+            'min_quantity' => 'nullable|integer|min:1|max:1000',
             'start_date' => 'sometimes|date',
             'end_date' => 'sometimes|date|after_or_equal:start_date',
             'is_active' => 'sometimes|boolean',
@@ -99,6 +112,24 @@ class RetailController extends Controller
         $promotion->delete();
 
         return response()->json(['success' => true, 'message' => 'Promotion deleted']);
+    }
+
+    /**
+     * Bulk promotion actions (admin, module-gated). Supported: delete, activate,
+     * deactivate, edit (discount_value / end_date / is_active).
+     */
+    public function bulkPromotions(Request $request)
+    {
+        return $this->bulkAction($request, Promotion::query(), [
+            'delete' => fn (Collection $rows) => $this->bulkDelete($rows),
+            'activate' => fn (Collection $rows) => $this->bulkSetActive($rows, true),
+            'deactivate' => fn (Collection $rows) => $this->bulkSetActive($rows, false),
+            'edit' => fn (Collection $rows) => $this->bulkEditAction($request, $rows, [
+                'discount_value' => ['type' => 'number'],
+                'end_date' => ['type' => 'string'],
+                'is_active' => ['type' => 'bool'],
+            ]),
+        ], 'promotions');
     }
 
     // ---- Loyalty / membership rules ----------------------------------------
@@ -153,6 +184,12 @@ class RetailController extends Controller
 
         $rows = \App\Models\PosOrderItem::query()
             ->join('products', 'products.id', '=', 'pos_order_items.product_id')
+            ->join('pos_orders', 'pos_orders.id', '=', 'pos_order_items.pos_order_id')
+            ->where('pos_orders.status', 'paid')
+            // Scope to the ACTIVE business's orders. Ordering the order itself
+            // (not just the product) is what keeps other verticals' sales of
+            // untagged products (business_type NULL) out of this report.
+            ->where(fn ($q) => $q->where('pos_orders.business_type', $type)->orWhereNull('pos_orders.business_type'))
             ->where('pos_order_items.created_at', '>=', $since)
             ->where(fn ($q) => $q->where('products.business_type', $type)->orWhereNull('products.business_type'))
             ->groupBy('products.id', 'products.name', 'products.sku')
@@ -202,6 +239,11 @@ class RetailController extends Controller
         $since = now()->subDays($days)->startOfDay();
 
         $entries = CustomerLoyaltyEntry::where('created_at', '>=', $since)
+            // Scope the ledger to the active business's customers so a retail
+            // report never leaks another vertical's loyalty entries.
+            ->whereHas('customer', fn ($q) => $q->where(fn ($w) => $w
+                ->where('business_type', Setting::activeBusinessType())
+                ->orWhereNull('business_type')))
             ->with('customer')
             ->orderBy('created_at', 'desc')
             ->get()
@@ -209,7 +251,7 @@ class RetailController extends Controller
                 'customer_id' => $e->customer_id,
                 'customer_name' => $e->customer?->name ?? '—',
                 'points' => (int) $e->points,
-                'balance' => (int) $e->balance,
+                'balance' => (int) $e->balance_after,
                 'reference' => $e->reference,
                 'created_at' => $e->created_at?->toDateTimeString(),
             ]);
@@ -244,27 +286,65 @@ class RetailController extends Controller
      *
      * @return array{0:float,1:?int}
      */
-    public static function linePromotion(Product $product, float $lineTotal): array
+    public static function linePromotion(Product $product, float $lineTotal, float $quantity = 1.0): array
     {
-        $promo = Promotion::query()
+        $promos = Promotion::query()
             ->where('business_type', \App\Support\BusinessType::resolve($product->business_type))
             ->inForce()
             ->where(function ($q) use ($product) {
                 $q->where(fn ($x) => $x->where('type', 'product')->where('target_id', $product->id))
                   ->orWhere(fn ($x) => $x->where('type', 'category')->where('target_id', $product->category_id));
             })
-            ->orderBy('discount_value', 'desc')
-            ->first();
+            ->get();
 
-        if (! $promo) {
-            return [0.0, null];
+        $bestDiscount = 0.0;
+        $bestId = null;
+
+        foreach ($promos as $promo) {
+            $discount = self::promotionDiscountFor($promo, $lineTotal, $quantity);
+            if ($discount > $bestDiscount) {
+                $bestDiscount = $discount;
+                $bestId = $promo->id;
+            }
         }
 
-        $discount = $promo->discount_type === 'percent'
-            ? round($lineTotal * (float) $promo->discount_value / 100, 2)
-            : min((float) $promo->discount_value, $lineTotal);
+        return [round($bestDiscount, 2), $bestId];
+    }
 
-        return [$discount, $promo->id];
+    /**
+     * The discount a single promotion produces for a line of the given quantity.
+     *   - standard: percent of the line total, or a fixed amount off
+     *   - bogo:     buy `buy_qty` get `get_qty` free (proportional to the units)
+     *   - quantity_tier: apply the discount only once the line reaches min_quantity
+     */
+    private static function promotionDiscountFor(Promotion $promo, float $lineTotal, float $quantity): float
+    {
+        $kind = $promo->kind ?: 'standard';
+
+        if ($kind === 'bogo') {
+            $buy = max(1, (int) ($promo->buy_qty ?? 1));
+            $get = max(0, (int) ($promo->get_qty ?? 0));
+            $group = $buy + $get;
+            if ($get === 0 || $quantity < $group) {
+                return 0.0;
+            }
+            $unitPrice = $quantity > 0 ? $lineTotal / $quantity : 0.0;
+            // Every full group of (buy + get) units earns `get` free units.
+            $freeUnits = (int) floor($quantity / $group) * $get;
+
+            return min($freeUnits * $unitPrice, $lineTotal);
+        }
+
+        if ($kind === 'quantity_tier') {
+            $minQty = (int) ($promo->min_quantity ?? 0);
+            if ($minQty > 0 && $quantity < $minQty) {
+                return 0.0;
+            }
+        }
+
+        return $promo->discount_type === 'percent'
+            ? $lineTotal * (float) $promo->discount_value / 100
+            : min((float) $promo->discount_value, $lineTotal);
     }
 
     private function assertOwnsPromotion(Promotion $promotion): void

@@ -118,7 +118,7 @@ class BakeryService
      * with its value (qty × purchase price). The stock deduction is audited as a
      * `wastage` stock adjustment.
      */
-    public function recordWastage(Product $product, float $quantity, string $reason, string $entryDate, int $userId, ?int $branchId, ?string $notes = null): Wastage
+    public function recordWastage(Product $product, float $quantity, string $reason, string $entryDate, int $userId, ?int $branchId, ?string $notes = null, ?string $spoilageType = null, ?int $batchId = null): Wastage
     {
         if ($quantity <= 0) {
             throw ValidationException::withMessages(['quantity' => 'Quantity must be greater than zero.']);
@@ -126,7 +126,7 @@ class BakeryService
 
         $value = round((float) $product->purchase_price * $quantity, 2);
 
-        return DB::transaction(function () use ($product, $quantity, $reason, $entryDate, $userId, $branchId, $notes, $value) {
+        return DB::transaction(function () use ($product, $quantity, $reason, $entryDate, $userId, $branchId, $notes, $value, $spoilageType, $batchId) {
             $product->adjustStock(
                 -$quantity,
                 'wastage',
@@ -135,10 +135,22 @@ class BakeryService
                 $branchId
             );
 
+            // Batch-tracked grocery products: pull the written-off units from
+            // the lots as well so batch and aggregate stock stay consistent.
+            $batchTracked = \App\Models\ProductBatch::where('product_id', $product->id)
+                ->where('quantity', '>', 0)
+                ->exists();
+            if ($batchTracked) {
+                app(\App\Services\Grocery\FefoBatchService::class)
+                    ->deductFromBatches($product, $quantity, $batchId);
+            }
+
             return Wastage::create([
                 'product_id' => $product->id,
+                'batch_id' => $batchId,
                 'quantity' => $quantity,
                 'reason' => $reason,
+                'spoilage_type' => $spoilageType,
                 'value' => $value,
                 'entry_date' => $entryDate,
                 'notes' => $notes,

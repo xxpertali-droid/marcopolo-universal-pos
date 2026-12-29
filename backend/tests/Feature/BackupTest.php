@@ -177,6 +177,75 @@ class BackupTest extends TestCase
         $this->assertFalse(is_file($backup->path));
     }
 
+    public function test_admin_can_bulk_delete_backups(): void
+    {
+        $admin = $this->admin();
+        $a = $this->seedCompletedBackup();
+        $b = $this->seedCompletedBackup();
+        $keep = $this->seedCompletedBackup();
+
+        $res = $this->actingAs($admin, 'sanctum')
+            ->postJson('/api/v1/backups/bulk', [
+                'ids' => [$a->id, $b->id],
+                'action' => 'delete',
+            ])
+            ->assertOk()
+            ->assertJsonPath('success', true)
+            ->assertJsonPath('data.processed', 2)
+            ->assertJsonPath('data.failed', 0);
+
+        $this->assertDatabaseMissing('backups', ['id' => $a->id]);
+        $this->assertDatabaseMissing('backups', ['id' => $b->id]);
+        $this->assertDatabaseHas('backups', ['id' => $keep->id]);
+        $this->assertFalse(is_file($a->path));
+        $this->assertFalse(is_file($b->path));
+        $this->assertTrue(is_file($keep->path));
+    }
+
+    public function test_bulk_delete_rejects_unknown_backup_ids(): void
+    {
+        $admin = $this->admin();
+        $a = $this->seedCompletedBackup();
+
+        $this->actingAs($admin, 'sanctum')
+            ->postJson('/api/v1/backups/bulk', [
+                'ids' => [$a->id, 999999],
+                'action' => 'delete',
+            ])
+            ->assertStatus(404)
+            ->assertJsonPath('success', false);
+
+        // Nothing deleted on a partial miss.
+        $this->assertDatabaseHas('backups', ['id' => $a->id]);
+    }
+
+    public function test_bulk_delete_is_idempotent_on_replay(): void
+    {
+        $admin = $this->admin();
+        $a = $this->seedCompletedBackup();
+        $requestId = 'bulk-test-'.uniqid();
+
+        $first = $this->actingAs($admin, 'sanctum')
+            ->postJson('/api/v1/backups/bulk', [
+                'ids' => [$a->id],
+                'action' => 'delete',
+                'request_id' => $requestId,
+            ])
+            ->assertOk()
+            ->assertJsonPath('data.processed', 1);
+
+        $this->actingAs($admin, 'sanctum')
+            ->postJson('/api/v1/backups/bulk', [
+                'ids' => [$a->id],
+                'action' => 'delete',
+                'request_id' => $requestId,
+            ])
+            ->assertOk()
+            ->assertJsonPath('data.processed', 1);
+
+        $this->assertDatabaseMissing('backups', ['id' => $a->id]);
+    }
+
     public function test_restoring_a_files_backup_creates_a_safety_backup(): void
     {
         $admin = $this->admin();

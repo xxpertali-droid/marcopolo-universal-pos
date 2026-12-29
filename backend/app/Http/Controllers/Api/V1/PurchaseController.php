@@ -73,8 +73,11 @@ class PurchaseController extends Controller
             'supplier_id' => 'required|integer|exists:suppliers,id',
             'items' => 'required|array|min:1',
             'items.*.product_id' => 'required|integer|exists:products,id',
-            'items.*.quantity' => 'required|integer|min:1',
+            'items.*.quantity' => 'required|numeric|gt:0|max:1000000',
             'items.*.unit_cost' => 'required|numeric|min:0',
+            'items.*.expiry_date' => 'nullable|date',
+            'items.*.batch_number' => 'nullable|string|max:64',
+            'items.*.unit' => 'nullable|string|max:16',
             'paid_amount' => 'nullable|numeric|min:0',
             'tax' => 'nullable|numeric|min:0',
             'expenses' => 'nullable|numeric|min:0',
@@ -110,7 +113,18 @@ class PurchaseController extends Controller
                             'items' => "Product \"{$product->name}\" belongs to another business type.",
                         ]);
                     }
-                    $subtotal += $line['unit_cost'] * $line['quantity'];
+                    $conversion = app(\App\Services\UnitConversionService::class);
+                    $purchaseQty = (float) $line['quantity'];
+                    $productBaseUnit = $conversion->unitKeyFromProduct($product);
+                    if (! empty($line['unit'])) {
+                        try {
+                            $purchaseQty = $conversion->convert($purchaseQty, $line['unit'], $productBaseUnit);
+                        } catch (\InvalidArgumentException $e) {
+                            throw ValidationException::withMessages(['items' => "Purchase unit for \"{$product->name}\" is incompatible with its stock unit."]);
+                        }
+                    }
+                    $line['quantity'] = $purchaseQty;
+                    $subtotal += $line['unit_cost'] * (float) $line['quantity'];
                 }
                 $subtotal = round($subtotal, 2);
                 $tax = round((float) ($data['tax'] ?? 0), 2);
@@ -142,22 +156,39 @@ class PurchaseController extends Controller
 
                 foreach ($lines as $line) {
                     $product = $products->get($line['product_id']);
-                    PurchaseItem::create([
+                    $purchaseItem = PurchaseItem::create([
                         'purchase_id' => $purchase->id,
                         'product_id' => $product->id,
                         'product_name' => $product->name,
-                        'quantity' => $line['quantity'],
-                        'received_quantity' => $receiveNow ? (int) $line['quantity'] : 0,
+                        'quantity' => round((float) $line['quantity'], 3),
+                        'received_quantity' => $receiveNow ? round((float) $line['quantity'], 3) : 0,
                         'unit_cost' => $line['unit_cost'],
-                        'line_total' => round($line['unit_cost'] * $line['quantity'], 2),
+                        'line_total' => round($line['unit_cost'] * (float) $line['quantity'], 2),
+                        'expiry_date' => $line['expiry_date'] ?? null,
+                        'batch_number' => $line['batch_number'] ?? null,
                     ]);
                     if ($receiveNow) {
+                        $qty = round((float) $line['quantity'], 3);
                         $product->adjustStock(
-                            (int) $line['quantity'],
+                            $qty,
                             'purchase',
                             'Purchase '.$ref,
                             $request->user()->id
                         );
+
+                        // Expiry / batch-tracked grocery purchases create a real
+                        // lot so FEFO sales and near-expiry reporting work.
+                        if (! empty($line['expiry_date']) || ! empty($line['batch_number']) || $product->batch_tracking || $product->expiry_date) {
+                            $batch = $product->batches()->create([
+                                'purchase_id' => $purchase->id,
+                                'batch_number' => $line['batch_number'] ?? ('PUR-'.$purchase->id),
+                                'expiry_date' => $line['expiry_date'] ?? $product->expiry_date,
+                                'cost_price' => $line['unit_cost'],
+                                'quantity' => $qty,
+                                'received_at' => now(),
+                            ]);
+                            $purchaseItem->update(['product_batch_id' => $batch->id]);
+                        }
                     }
                 }
 
@@ -215,7 +246,9 @@ class PurchaseController extends Controller
         $data = $request->validate([
             'items' => 'required|array|min:1',
             'items.*.id' => 'required|integer|exists:purchase_items,id',
-            'items.*.quantity' => 'required|integer|min:0',
+            'items.*.quantity' => 'required|numeric|min:0',
+            'items.*.expiry_date' => 'nullable|date',
+            'items.*.batch_number' => 'nullable|string|max:64',
         ]);
 
         try {
@@ -229,12 +262,12 @@ class PurchaseController extends Controller
                     if (! $item || $item->purchase_id !== $purchase->id) {
                         throw ValidationException::withMessages(['items' => 'A received line does not belong to this purchase.']);
                     }
-                    $qty = (int) $line['quantity'];
+                    $qty = round((float) $line['quantity'], 3);
                     if ($qty <= 0) {
                         continue;
                     }
-                    $remaining = (int) $item->quantity - (int) $item->received_quantity;
-                    if ($qty > $remaining) {
+                    $remaining = round((float) $item->quantity - (float) $item->received_quantity, 3);
+                    if ($qty > $remaining + 0.000001) {
                         throw ValidationException::withMessages([
                             'items' => "Item \"{$item->product_name}\" already has {$item->received_quantity} received; only {$remaining} more allowed.",
                         ]);
@@ -252,6 +285,20 @@ class PurchaseController extends Controller
 
                     $product->adjustStock($qty, 'purchase', 'Receive '.$purchase->reference, $request->user()->id);
                     $item->increment('received_quantity', $qty);
+
+                    // Create a lot when expiry / batch info is supplied (or the
+                    // product is batch-managed) so FEFO and expiry reports work.
+                    if (! empty($line['expiry_date']) || ! empty($line['batch_number']) || $product->batch_tracking) {
+                        $batch = $product->batches()->create([
+                            'purchase_id' => $purchase->id,
+                            'batch_number' => $line['batch_number'] ?? $item->batch_number ?? ('PUR-'.$purchase->id),
+                            'expiry_date' => $line['expiry_date'] ?? $item->expiry_date ?? $product->expiry_date,
+                            'cost_price' => $item->unit_cost,
+                            'quantity' => $qty,
+                            'received_at' => now(),
+                        ]);
+                        $item->update(['product_batch_id' => $batch->id]);
+                    }
 
                     $value = round($qty * (float) $item->unit_cost, 2);
                     $totalReceivedValue += $value;
@@ -336,7 +383,7 @@ class PurchaseController extends Controller
             // is reversed — never the full ordered amount.
             $receivedValue = 0;
             foreach ($purchase->items as $item) {
-                $received = (int) $item->received_quantity;
+                $received = round((float) $item->received_quantity, 3);
                 if ($received <= 0) {
                     continue;
                 }
@@ -348,6 +395,15 @@ class PurchaseController extends Controller
                         'Purchase return '.$purchase->reference,
                         $request->user()->id
                     );
+
+                    // Pull the returned quantity back out of its lot, if tracked.
+                    if ($item->product_batch_id) {
+                        $batch = \App\Models\ProductBatch::find($item->product_batch_id);
+                        if ($batch) {
+                            $batch->quantity = round(max(0, (float) $batch->quantity - $received), 3);
+                            $batch->save();
+                        }
+                    }
                 }
                 $receivedValue += round($received * (float) $item->unit_cost, 2);
             }

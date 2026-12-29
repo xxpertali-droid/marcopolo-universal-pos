@@ -49,12 +49,13 @@ class ProductBatchController extends Controller
 
         $batch = $product->batches()->create([
             ...$data,
+            'quantity' => $quantity,
             'received_at' => now(),
         ]);
 
         // Add the batch quantity onto the product's aggregate stock.
-        if ((int) $data['quantity'] > 0) {
-            $product->adjustStock((int) $data['quantity'], 'restock', 'Batch received '.($data['batch_number'] ?? ''), $request->user()->id, $request->user()->branch_id);
+        if ($quantity > 0) {
+            $product->adjustStock($quantity, 'restock', 'Batch received '.($data['batch_number'] ?? ''), $request->user()->id, $request->user()->branch_id);
         }
 
         return response()->json([
@@ -78,7 +79,7 @@ class ProductBatchController extends Controller
 
         $oldQty = round((float) $batch->quantity, 3);
         $batch->update($data);
-        $newQty = (int) $batch->quantity;
+        $newQty = round((float) $batch->quantity, 3);
 
         // Mirror the batch quantity change onto the product's aggregate stock.
         if ($newQty !== $oldQty) {
@@ -102,7 +103,7 @@ class ProductBatchController extends Controller
     public function destroy(ProductBatch $batch)
     {
         $this->assertProductInActiveBusiness($batch->product);
-        $qty = (int) $batch->quantity;
+        $qty = round((float) $batch->quantity, 3);
         $product = $batch->product;
         $batch->delete();
         if ($qty > 0 && $product) {

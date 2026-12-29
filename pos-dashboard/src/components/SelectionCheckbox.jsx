@@ -7,6 +7,7 @@
 // matches the app's crimson/navy palette and works on mobile without shifting
 // layout.
 
+import { useEffect, useRef } from 'react'
 import { useLocale } from '../i18n/LocaleContext.jsx'
 
 export function SelectionCheckbox({
@@ -19,12 +20,20 @@ export function SelectionCheckbox({
 }) {
   const { t } = useLocale()
   const ariaLabel = label || t('bulk.selectRow')
+  const ref = useRef(null)
+
+  // `indeterminate` is a DOM property, not an HTML attribute — set it via the ref
+  // so React never emits it as an invalid attribute (and the header "some
+  // selected" state renders correctly).
+  useEffect(() => {
+    if (ref.current) ref.current.indeterminate = !!indeterminate
+  }, [indeterminate])
 
   return (
     <input
+      ref={ref}
       type="checkbox"
       checked={checked}
-      indeterminate={indeterminate}
       onChange={onChange}
       disabled={disabled}
       aria-label={ariaLabel}

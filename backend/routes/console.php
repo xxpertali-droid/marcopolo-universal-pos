@@ -29,3 +29,12 @@ Schedule::call(fn () => app(BackupService::class)->cleanup())->dailyAt('03:30')-
 // kept). Override the interval via the Currency settings. Run with:
 // `php artisan schedule:run` (cron: every minute) or `php artisan schedule:work`.
 Schedule::command('currency:refresh')->hourly();
+
+// Automatic business alerts (Asia/Karachi). Idempotent + deduped, so running
+// them frequently never spams a user: a given subject fires once per period.
+// Run with `php artisan schedule:run` (cron: every minute) or
+// `php artisan schedule:work`.
+Schedule::command('reminders:overdue')->hourly();
+Schedule::command('alerts:vertical')->dailyAt('08:00')->timezone('Asia/Karachi');
+// End-of-day closing summary for admins (paid sales, expenses, net, per-branch).
+Schedule::command('closing:daily')->dailyAt('22:00')->timezone('Asia/Karachi');

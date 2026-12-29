@@ -30,6 +30,11 @@ class Product extends Model
         'name',
         'sku',
         'barcode',
+        'plu',
+        'food_type',
+        'storage_type',
+        'shelf_life_days',
+        'batch_tracking',
         'description',
         'image',
         'emoji',
@@ -88,6 +93,7 @@ class Product extends Model
         'active_ingredient_id' => 'integer',
         'dosage_form_id' => 'integer',
         'tracks_stock' => 'boolean',
+        'batch_tracking' => 'boolean',
         'shelf_life_days' => 'integer',
         'is_seasonal' => 'boolean',
         'is_packaging' => 'boolean',
@@ -366,7 +372,7 @@ class Product extends Model
     {
         $allocated = (float) BranchStock::where('product_id', $this->id)->sum('quantity');
 
-        return max(0, (float) $this->stock_quantity - $allocated);
+        return round(max(0, (float) $this->stock_quantity - $allocated), 3);
     }
 
     /**
@@ -446,12 +452,14 @@ class Product extends Model
     /**
      * Add stock to a branch's allocation (used by stock transfers).
      */
-    public function addToBranchStock(int $branchId, int $quantity): void
+    public function addToBranchStock(int $branchId, float $quantity): void
     {
+        $quantity = round($quantity, 3);
         $row = BranchStock::where('branch_id', $branchId)->where('product_id', $this->id)->first();
 
         if ($row) {
-            $row->increment('quantity', $quantity);
+            $row->quantity = round((float) $row->quantity + $quantity, 3);
+            $row->save();
         } else {
             BranchStock::create([
                 'branch_id' => $branchId,
@@ -465,16 +473,18 @@ class Product extends Model
      * Remove stock from a branch's allocation. Returns false if the branch
      * does not hold enough stock to satisfy the request.
      */
-    public function removeFromBranchStock(int $branchId, int $quantity): bool
+    public function removeFromBranchStock(int $branchId, float $quantity): bool
     {
+        $quantity = round($quantity, 3);
         $row = BranchStock::where('branch_id', $branchId)->where('product_id', $this->id)->first();
-        $available = $row ? (int) $row->quantity : 0;
+        $available = $row ? round((float) $row->quantity, 3) : 0.0;
 
-        if ($available < $quantity) {
+        if ($available + 0.000001 < $quantity) {
             return false;
         }
 
-        $row->decrement('quantity', $quantity);
+        $row->quantity = max(0, round($available - $quantity, 3));
+        $row->save();
 
         return true;
     }

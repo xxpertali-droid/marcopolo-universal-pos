@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import api from '../../api/client.js'
 import { Card, PageHeader, inputCls, labelCls, PrimaryBtn, ErrorBanner } from '../../components/ui.jsx'
 import { CURRENCIES, applyCurrencyConfig } from '../../utils/currency.js'
-import { BUSINESS_FLAG_LABELS, businessTypeLabel } from '../../utils/business.js'
+import { BUSINESS_FLAG_LABELS, MODULE_LABELS, businessTypeLabel, normalizeBusinessType, modulesForBusinessType } from '../../utils/business.js'
 import { useBusiness } from '../../context/BusinessContext.jsx'
 import BusinessTypeSelector from '../../components/admin/BusinessTypeSelector.jsx'
 import { formatDateTime } from '../../utils/date.js'
@@ -229,6 +229,7 @@ export default function SettingsPage() {
       </div>
 
       {tab === 'business' && <BusinessTypeSelector />}
+      {tab === 'business' && <BusinessModules />}
       {tab === 'business' && <BusinessFlags />}
 
       <form onSubmit={save} className="bg-white rounded-2xl p-6 shadow-sm ring-1 ring-slate-200/60 max-w-2xl space-y-4">
@@ -489,6 +490,70 @@ export default function SettingsPage() {
         </div>
       </form>
     </div>
+  )
+}
+
+// Module activation for the ACTIVE business type. The module list comes from
+// the backend's authoritative module_catalog (the per-vertical map that also
+// drives nav + route + API gating), so the wizard, the selector and this
+// activation panel always agree. Toggling persists an admin override for the
+// active vertical only (PUT /settings { module_overrides: { key: bool } }) and
+// reloads the business context — the sidebar, route guard and API gate update
+// immediately with no browser refresh.
+function BusinessModules() {
+  const { businessType, settings: biz, reload } = useBusiness()
+  const { t } = useLocale()
+  const [busy, setBusy] = useState(false)
+  const [msg, setMsg] = useState('')
+  const [err, setErr] = useState('')
+
+  // Authoritative per-vertical map from the backend, falling back to the
+  // mirrored static map when the snapshot has not loaded yet.
+  const type = normalizeBusinessType(businessType)
+  const catalog = biz?.module_catalog?.[businessType] || biz?.module_catalog?.[type] || modulesForBusinessType(type)
+  const active = biz?.active_modules || {}
+  const entries = Object.entries(catalog || {})
+
+  const toggle = async (key) => {
+    const next = !active[key]
+    setBusy(true); setMsg(''); setErr('')
+    try {
+      await api.put('/settings', { module_overrides: { [key]: next } })
+      await reload()
+      setMsg(t('settings.msgModuleUpdated'))
+    } catch (e) {
+      setErr(e.response?.data?.message || t('settings.errModule'))
+    } finally { setBusy(false) }
+  }
+
+  if (entries.length === 0) return null
+
+  return (
+    <Card className="p-6 max-w-2xl mt-4">
+      <div className="flex items-center justify-between gap-3">
+        <h3 className="text-base font-bold text-slate-900">{t('settings.bizModules')}</h3>
+        <span className="rounded-full bg-emerald-50 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wide text-emerald-700">
+          {businessTypeLabel(businessType)}
+        </span>
+      </div>
+      <p className="text-sm text-slate-500 mt-0.5">{t('settings.bizModulesNote')}</p>
+      {msg && <div className="mt-3 bg-emerald-50 text-emerald-700 rounded-xl px-4 py-3 text-sm">{msg}</div>}
+      {err && <ErrorBanner message={err} className="mt-3" />}
+      <div className="mt-4 space-y-3">
+        {entries.map(([key]) => {
+          // Translated label when a settings.module.<key> entry exists, else
+          // the canonical MODULE_LABELS name (never the raw key).
+          const tr = t(`settings.module.${key}`)
+          const text = tr === `settings.module.${key}` ? (MODULE_LABELS[key] || key) : tr
+          return (
+            <label key={key} className="flex items-center justify-between gap-3 rounded-xl border border-slate-200 px-4 py-3">
+              <span className="text-sm text-slate-700">{text}</span>
+              <input type="checkbox" checked={!!active[key]} disabled={busy} onChange={() => toggle(key)} className="h-4 w-4 rounded" />
+            </label>
+          )
+        })}
+      </div>
+    </Card>
   )
 }
 

@@ -47,6 +47,18 @@ class Setting extends Model
     }
 
     /**
+     * Reset the in-request memo and the cached settings set. Used by tests
+     * (between cases, since RefreshDatabase rolls the table back but not the
+     * static memo / cache store) so a setting written by one test never leaks
+     * into the next.
+     */
+    public static function flushMemo(): void
+    {
+        self::$memo = null;
+        Cache::forget('settings.all');
+    }
+
+    /**
      * Delete a setting by key, busting the cache and the in-request memo. The
      * only route for removing a setting row, so a direct DB delete (which would
      * bypass model events and leave a stale memo) is never used for settings.

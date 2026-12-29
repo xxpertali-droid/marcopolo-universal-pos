@@ -4,6 +4,13 @@ import { Card, EmptyState, inputCls, labelCls, PrimaryBtn, GhostBtn, Badge, Erro
 import { ModuleHeader, moduleTd, moduleTdRight } from '../../components/admin/ModuleShell.jsx'
 import { Icon } from '../../icons.jsx'
 import { useLocale } from '../../i18n/LocaleContext.jsx'
+import { useSelectableTable } from '../../hooks/useSelectableTable.js'
+import { SelectionCheckbox } from '../../components/SelectionCheckbox.jsx'
+import { BulkSelectionToolbar } from '../../components/BulkSelectionToolbar.jsx'
+import { BulkConfirmModal } from '../../components/BulkConfirmModal.jsx'
+import { BulkEditModal } from '../../components/BulkEditModal.jsx'
+import { BulkResultModal } from '../../components/BulkResultModal.jsx'
+import { bulk, bulkEdit } from '../../utils/bulkApi.js'
 
 const toList = (d) => (Array.isArray(d) ? d : (d?.items || []))
 const emptyForm = { name: '', sort_order: 0, is_active: true }
@@ -17,6 +24,12 @@ export default function KitchenStationsPage() {
   const [editing, setEditing] = useState(null) // 'new' | station object
   const [form, setForm] = useState(emptyForm)
   const [confirmDelete, setConfirmDelete] = useState(null)
+  const [confirmBulk, setConfirmBulk] = useState(false)
+  const [bulkBusy, setBulkBusy] = useState(false)
+  const [bulkEditOpen, setBulkEditOpen] = useState(false)
+  const [bulkResult, setBulkResult] = useState(null)
+
+  const sel = useSelectableTable({ rows, getId: (s) => s.id })
 
   const load = useCallback(async () => {
     setLoading(true)
@@ -56,6 +69,37 @@ export default function KitchenStationsPage() {
     catch (e) { setError(e.response?.data?.message || t("kitchenStations.couldNotDeleteStation")) } finally { setBusy(false) }
   }
 
+  const runBulk = async (action, extra = {}) => {
+    setBulkBusy(true); setError('')
+    try {
+      const res = await bulk('kitchen/stations', sel.selectedIds, action, extra)
+      sel.clear(); setConfirmBulk(false); setBulkEditOpen(false)
+      setBulkResult(res.data.data)
+      await load()
+    } catch (e) {
+      setError(e.response?.data?.message || t('bulk.error')); setConfirmBulk(false)
+    } finally { setBulkBusy(false) }
+  }
+
+  const editFields = [
+    { key: 'name', label: t('common.name'), type: 'text' },
+    { key: 'sort_order', label: t('bulk.fieldSortOrder'), type: 'number' },
+    { key: 'is_active', label: t('common.status'), type: 'boolean' },
+  ]
+
+  const applyBulkEdit = async ({ fields, strategy }) => {
+    setBulkBusy(true); setError('')
+    try {
+      const res = await bulkEdit('kitchen/stations', sel.selectedIds, fields, strategy)
+      setBulkEditOpen(false)
+      setBulkResult(res.data.data)
+      sel.clear()
+      await load()
+    } catch (e) {
+      setError(e.response?.data?.message || t('bulk.error'))
+    } finally { setBulkBusy(false) }
+  }
+
   const activeCount = rows.filter((s) => s.is_active).length
 
   return (
@@ -65,6 +109,16 @@ export default function KitchenStationsPage() {
       </ModuleHeader>
 
       {error && <ErrorBanner message={error} />}
+
+      <BulkSelectionToolbar
+        {...sel.toolbarProps}
+        actions={[
+          { key: 'edit', label: t('bulk.edit'), icon: 'edit', tone: 'primary', onClick: () => setBulkEditOpen(true) },
+          { key: 'activate', label: t('bulk.activate'), icon: 'power', tone: 'default', onClick: () => runBulk('activate') },
+          { key: 'deactivate', label: t('bulk.deactivate'), icon: 'power', tone: 'default', onClick: () => runBulk('deactivate') },
+          { key: 'delete', label: t('bulk.delete'), icon: 'trash', tone: 'danger', onClick: () => setConfirmBulk(true) },
+        ]}
+      />
 
       {loading ? (
         <Card><LoadingState /></Card>
@@ -79,6 +133,7 @@ export default function KitchenStationsPage() {
             <table className="w-full text-sm">
               <thead>
                 <tr className="bg-slate-50 text-left text-xs uppercase tracking-wide text-slate-500">
+                  <th className="px-5 py-3 w-10"><SelectionCheckbox {...sel.headerProps} label={t('bulk.selectAll')} /></th>
                   <th className="px-5 py-3">{t('kitchenStations.stationColumn')}</th>
                   <th className="px-5 py-3">{t("kitchenStations.sortOrder")}</th>
                   <th className="px-5 py-3">{t('common.status')}</th>
@@ -87,7 +142,8 @@ export default function KitchenStationsPage() {
               </thead>
               <tbody className="divide-y divide-slate-100">
                 {rows.map((s) => (
-                  <tr key={s.id}>
+                  <tr key={s.id} className={sel.isSelected(s.id) ? 'bg-navy-50/60' : ''}>
+                    <td className={moduleTd}><SelectionCheckbox checked={sel.isSelected(s.id)} onChange={() => sel.toggle(s.id)} /></td>
                     <td className={moduleTd}>
                       <p className="font-medium">{s.name}</p>
                     </td>
@@ -148,6 +204,24 @@ export default function KitchenStationsPage() {
           </div>
         </form>
       )}
+
+      <BulkConfirmModal
+        open={confirmBulk}
+        count={sel.selectedCount}
+        message={t('bulk.confirmDelete').replace('{count}', sel.selectedCount)}
+        busy={bulkBusy}
+        onCancel={() => setConfirmBulk(false)}
+        onConfirm={() => runBulk('delete')}
+      />
+      <BulkEditModal
+        open={bulkEditOpen}
+        onClose={() => setBulkEditOpen(false)}
+        onApply={applyBulkEdit}
+        busy={bulkBusy}
+        fields={editFields}
+        rows={rows.filter((r) => sel.isSelected(r.id))}
+      />
+      <BulkResultModal result={bulkResult} onClose={() => setBulkResult(null)} />
     </div>
   )
 }

@@ -8,6 +8,7 @@ import { roleAtLeast } from '../../utils/business.js'
 import ProfileMenu from './ProfileMenu.jsx'
 import NotificationBell from '../notifications/NotificationBell.jsx'
 import FontSizeControl from '../FontSizeControl.jsx'
+import CurrencySelector from '../CurrencySelector.jsx'
 import SelectMenu from '../SelectMenu.jsx'
 import { Icon } from '../../icons.jsx'
 
@@ -57,9 +58,6 @@ export default function Topbar({ search, setSearch, onMenu }) {
 
         <div className="flex-1" />
 
-        {/* Font-size control — scales the whole admin console (rem-based). */}
-        <FontSizeControl />
-
         {/* Language switcher — persisted, flips RTL for Urdu */}
         <div className="hidden sm:block">
           <SelectMenu
@@ -70,6 +68,13 @@ export default function Topbar({ search, setSearch, onMenu }) {
             options={SUPPORTED_LOCALES.map((l) => ({ value: l, label: LOCALE_LABELS[l] }))}
           />
         </div>
+
+        {/* Font-size control — scales the whole admin console (rem-based). */}
+        <FontSizeControl />
+
+        {/* Display-currency picker — drives the Global Currency Engine
+            (every visible amount re-renders immediately, no reload). */}
+        <CurrencySelector />
 
         {/* Branch selector — real data. Admins pick a branch context; cashiers see theirs. */}
         <div className="hidden sm:block">

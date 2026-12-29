@@ -124,7 +124,7 @@ class DealController extends Controller
 
     /**
      * Bulk deal actions (admin only). Scoped to the active business type.
-     * Supported actions: delete, activate, deactivate.
+     * Supported actions: delete, activate, deactivate, edit.
      */
     public function bulk(Request $request)
     {
@@ -132,6 +132,11 @@ class DealController extends Controller
             'delete' => fn (Collection $rows) => $this->bulkDelete($rows),
             'activate' => fn (Collection $rows) => $rows->each->update(['is_active' => true])->count(),
             'deactivate' => fn (Collection $rows) => $rows->each->update(['is_active' => false])->count(),
+            'edit' => fn (Collection $rows) => $this->bulkEditAction($request, $rows, [
+                'price' => ['type' => 'number'],
+                'is_active' => ['type' => 'bool'],
+                'sort_order' => ['type' => 'number'],
+            ]),
         ], 'deals');
     }
 

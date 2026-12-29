@@ -132,6 +132,10 @@ class CategoryController extends Controller
 
                 return ['processed' => $deleted, 'skipped' => $skipped];
             },
+            'edit' => fn (Collection $rows) => $this->bulkEditAction($request, $rows, [
+                'parent_id' => ['type' => 'fk', 'model' => Category::class, 'scope' => 'business_type', 'self_ref' => true],
+                'description' => ['type' => 'string'],
+            ]),
         ], 'categories');
     }
 

@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Api\V1;
 
 use App\Http\Controllers\Concerns\GuardsBusinessType;
+use App\Http\Controllers\Concerns\HandlesBulkActions;
 use App\Http\Controllers\Controller;
 use App\Models\BakeryDiscountRule;
 use App\Models\Product;
@@ -13,12 +14,14 @@ use App\Models\RecipeIngredient;
 use App\Models\Setting;
 use App\Services\BakeryService;
 use Illuminate\Http\Request;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
 class BakeryController extends Controller
 {
     use GuardsBusinessType;
+    use HandlesBulkActions;
 
     public function __construct(private BakeryService $bakery) {}
 
@@ -141,6 +144,26 @@ class BakeryController extends Controller
             'success' => true,
             'message' => 'Recipe deleted successfully',
         ]);
+    }
+
+    /**
+     * Bulk recipe actions (admin). Recipes have no business_type column — scope
+     * through the linked product. Supported: delete, edit (name / yield_qty /
+     * cost).
+     */
+    public function bulkRecipes(Request $request)
+    {
+        $query = Recipe::query()
+            ->whereHas('product', fn ($q) => $q->where(Setting::activeBusinessScope()));
+
+        return $this->bulkAction($request, $query, [
+            'delete' => fn (Collection $rows) => $this->bulkDelete($rows),
+            'edit' => fn (Collection $rows) => $this->bulkEditAction($request, $rows, [
+                'name' => ['type' => 'string'],
+                'yield_qty' => ['type' => 'number'],
+                'cost' => ['type' => 'number'],
+            ]),
+        ], 'recipes', null);
     }
 
     /**

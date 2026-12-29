@@ -28,6 +28,7 @@ class Customer extends Model
         'credit_due_days',
         'loyalty_points',
         'total_spent',
+        'is_active',
     ];
 
     protected $casts = [
@@ -35,6 +36,7 @@ class Customer extends Model
         'credit_limit' => 'decimal:2',
         'loyalty_points' => 'integer',
         'total_spent' => 'decimal:2',
+        'is_active' => 'boolean',
     ];
 
     /**
@@ -78,17 +80,27 @@ class Customer extends Model
      * The price a product is billed at for this customer, based on their price
      * level. Wholesale / Dealer customers use the product's wholesale_price when
      * set; Retail customers (and anything without a level) use selling_price.
+     * A customer-group discount (e.g. VIP / member) is then applied on top.
      */
     public function priceFor(Product $product): float
     {
+        $price = (float) $product->selling_price;
+
         if (in_array($this->price_level, ['wholesale', 'dealer'], true)) {
             $wholesale = (float) $product->wholesale_price;
             if ($wholesale > 0) {
-                return $wholesale;
+                $price = $wholesale;
             }
         }
 
-        return (float) $product->selling_price;
+        // Customer-group discount: a group configured with a discount_percent
+        // (membership / VIP) reduces the effective unit price for its members.
+        $groupDiscount = (float) ($this->group?->discount_percent ?? 0);
+        if ($groupDiscount > 0) {
+            $price = round($price * (1 - $groupDiscount / 100), 2);
+        }
+
+        return $price;
     }
 
     public function loyaltyEntries(): HasMany
@@ -119,15 +131,18 @@ class Customer extends Model
     }
 
     /**
-     * Accrue loyalty points (1 point per whole currency unit spent) and track
-     * lifetime spend, writing an auditable ledger entry. Call inside a
-     * transaction on a completed sale. Returns the ledger row (or null when the
-     * amount accrues no whole points).
+     * Accrue loyalty points (default 1 point per whole currency unit spent, or
+     * the configured earn rate) and track lifetime spend, writing an auditable
+     * ledger entry. Call inside a transaction on a completed sale. Returns the
+     * ledger row (or null when the amount accrues no whole points).
      */
     public function accrueLoyalty(float $amount, ?string $reference = null, ?string $description = null, ?int $userId = null): ?CustomerLoyaltyEntry
     {
         $this->total_spent = round((float) $this->total_spent + $amount, 2);
-        $points = (int) floor($amount);
+        // Configurable earn rate (Retail loyalty rules): points = floor(amount × rate).
+        // Defaults to 1 so existing 1-point-per-currency behaviour is unchanged.
+        $earnRate = (float) \App\Models\Setting::value('loyalty_earn_rate', 1);
+        $points = (int) floor($amount * $earnRate);
         if ($points > 0) {
             $this->loyalty_points = (int) $this->loyalty_points + $points;
         }

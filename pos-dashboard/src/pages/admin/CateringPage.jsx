@@ -4,7 +4,16 @@ import { Card, EmptyState, inputCls, labelCls, PrimaryBtn, GhostBtn, StatusBadge
 import { Icon } from '../../icons.jsx'
 import { useBusiness } from '../../context/BusinessContext.jsx'
 import { matchesBusinessType } from '../../utils/business.js'
+import { isModuleActive } from '../../components/admin/nav.js'
 import { useLocale } from '../../i18n/LocaleContext.jsx'
+import { useCurrency } from '../../utils/currency.js'
+import { useSelectableTable } from '../../hooks/useSelectableTable.js'
+import { SelectionCheckbox } from '../../components/SelectionCheckbox.jsx'
+import { BulkSelectionToolbar } from '../../components/BulkSelectionToolbar.jsx'
+import { BulkConfirmModal } from '../../components/BulkConfirmModal.jsx'
+import { BulkEditModal } from '../../components/BulkEditModal.jsx'
+import { BulkResultModal } from '../../components/BulkResultModal.jsx'
+import { bulk, bulkEdit } from '../../utils/bulkApi.js'
 
 // Catering / Pakwan vertical: events, custom menus, advances and convert-to-order.
 // GET/POST/PUT/DELETE /catering-events · POST /catering-events/{id}/advance · /convert
@@ -24,8 +33,12 @@ const emptyItem = { product_id: '', quantity: '1', unit_price: '' }
 const emptyExtra = { description: '', amount: '' }
 
 export default function CateringPage() {
-  const { businessType } = useBusiness()
+  useCurrency()
+  const { businessType, activeModules } = useBusiness()
   const { t } = useLocale()
+  // The backend gates the advance endpoint with `module:advance_orders`, so the
+  // Advance button is hidden when that module is off (no 403 surprise).
+  const advanceEnabled = isModuleActive(activeModules, 'advance_orders')
   const [rows, setRows] = useState([])
   const [meta, setMeta] = useState({ total: 0, last_page: 1, current_page: 1 })
   const [page, setPage] = useState(1)
@@ -41,6 +54,12 @@ export default function CateringPage() {
   const [convertFor, setConvertFor] = useState(null) // event row
   const [payMethod, setPayMethod] = useState('cash')
   const [confirmDelete, setConfirmDelete] = useState(null)
+  const [confirmBulk, setConfirmBulk] = useState(false)
+  const [bulkBusy, setBulkBusy] = useState(false)
+  const [bulkEditOpen, setBulkEditOpen] = useState(false)
+  const [bulkResult, setBulkResult] = useState(null)
+
+  const sel = useSelectableTable({ rows, getId: (r) => r.id })
 
   const load = useCallback(async () => {
     setLoading(true)
@@ -129,6 +148,37 @@ export default function CateringPage() {
     catch (e) { setError(backendError(e) || t('catering.errDelete')) } finally { setBusy(false) }
   }
 
+  const runBulk = async (action, extra = {}) => {
+    setBulkBusy(true); setError('')
+    try {
+      const res = await bulk('catering-events', sel.selectedIds, action, extra)
+      sel.clear(); setConfirmBulk(false); setBulkEditOpen(false)
+      setBulkResult(res.data.data)
+      await load()
+    } catch (e) {
+      setError(backendError(e) || t('bulk.error')); setConfirmBulk(false)
+    } finally { setBulkBusy(false) }
+  }
+
+  const editFields = [
+    { key: 'venue', label: t('bulk.fieldWarehouse'), type: 'text' },
+    { key: 'guests', label: t('bulk.fieldCapacity'), type: 'number' },
+    { key: 'status', label: t('common.status'), type: 'select', options: STATUSES.map((s) => ({ value: s, label: s })) },
+  ]
+
+  const applyBulkEdit = async ({ fields, strategy }) => {
+    setBulkBusy(true); setError('')
+    try {
+      const res = await bulkEdit('catering-events', sel.selectedIds, fields, strategy)
+      setBulkEditOpen(false)
+      setBulkResult(res.data.data)
+      sel.clear()
+      await load()
+    } catch (e) {
+      setError(backendError(e) || t('bulk.error'))
+    } finally { setBulkBusy(false) }
+  }
+
   const recordAdvance = async (e) => {
     e.preventDefault()
     const amount = Number(advanceAmt)
@@ -159,6 +209,14 @@ export default function CateringPage() {
 
       {error && <ErrorBanner message={error} />}
 
+      <BulkSelectionToolbar
+        {...sel.toolbarProps}
+        actions={[
+          { key: 'edit', label: t('bulk.edit'), icon: 'edit', tone: 'primary', onClick: () => setBulkEditOpen(true) },
+          { key: 'delete', label: t('bulk.delete'), icon: 'trash', tone: 'danger', onClick: () => setConfirmBulk(true) },
+        ]}
+      />
+
       {loading ? (
         <Card><LoadingState /></Card>
       ) : rows.length === 0 ? (
@@ -169,6 +227,7 @@ export default function CateringPage() {
             <table className="min-w-full divide-y divide-slate-100">
               <thead>
                 <tr className="bg-slate-50 text-xs font-semibold uppercase tracking-wide text-slate-500">
+                  <th className="px-5 py-3 text-start w-10"><SelectionCheckbox {...sel.headerProps} label={t('bulk.selectAll')} /></th>
                   <th className="px-5 py-3 text-start">{t('catering.event')}</th>
                   <th className="px-5 py-3 text-start">{t('catering.client')}</th>
                   <th className="px-5 py-3 text-start">{t('catering.date')}</th>
@@ -181,7 +240,8 @@ export default function CateringPage() {
               </thead>
               <tbody className="divide-y divide-slate-100">
                 {rows.map((row) => (
-                  <tr key={row.id} className="hover:bg-slate-50/60">
+                  <tr key={row.id} className={`hover:bg-slate-50/60 ${sel.isSelected(row.id) ? 'bg-navy-50/60' : ''}`}>
+                    <td className="px-5 py-3"><SelectionCheckbox checked={sel.isSelected(row.id)} onChange={() => sel.toggle(row.id)} /></td>
                     <td className="px-5 py-3">
                       <p className="text-sm font-semibold text-slate-800">{row.title}</p>
                       {row.venue && <p className="text-xs text-slate-500">{row.venue}</p>}
@@ -195,7 +255,7 @@ export default function CateringPage() {
                     <td className="px-5 py-3">
                       <div className="flex items-center justify-end gap-2">
                         <button onClick={() => { setViewing(row) }} className="rounded-lg bg-white p-1.5 text-slate-500 ring-1 ring-slate-200 hover:text-navy" aria-label={t('catering.view')}><Icon name="eye" className="h-4 w-4" /></button>
-                        {row.status !== 'completed' && row.status !== 'cancelled' && (
+                        {advanceEnabled && row.status !== 'completed' && row.status !== 'cancelled' && (
                           <button onClick={() => { setAdvanceFor(row); setAdvanceAmt(''); setError('') }} className="rounded-lg bg-amber-100 px-2.5 py-1.5 text-xs font-semibold text-amber-800 hover:bg-amber-200">{t('catering.advanceBtn')}</button>
                         )}
                         {row.status !== 'confirmed' && row.status !== 'completed' && row.status !== 'cancelled' && (row.menu || []).length > 0 && (
@@ -423,6 +483,24 @@ export default function CateringPage() {
           </div>
         </form>
       )}
+
+      <BulkConfirmModal
+        open={confirmBulk}
+        count={sel.selectedCount}
+        message={t('bulk.confirmDelete').replace('{count}', sel.selectedCount)}
+        busy={bulkBusy}
+        onCancel={() => setConfirmBulk(false)}
+        onConfirm={() => runBulk('delete')}
+      />
+      <BulkEditModal
+        open={bulkEditOpen}
+        onClose={() => setBulkEditOpen(false)}
+        onApply={applyBulkEdit}
+        busy={bulkBusy}
+        fields={editFields}
+        rows={rows.filter((r) => sel.isSelected(r.id))}
+      />
+      <BulkResultModal result={bulkResult} onClose={() => setBulkResult(null)} />
     </div>
   )
 }

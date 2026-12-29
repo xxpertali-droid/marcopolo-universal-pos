@@ -62,6 +62,15 @@
   html[dir='rtl'] body {
     line-height: 1.9;
   }
+  /* Urdu (Nastaliq) is a tall script: the tight line-heights Tailwind sets on
+     text-* utilities make .truncate's overflow:hidden clip the TOPS of glyphs
+     (visible as cut-off Urdu labels in the admin sidebar — e.g. "فروخت" and
+     "ذخیرہ"). Give truncating elements in RTL a taller line box so nothing is
+     clipped. Applies everywhere a .truncate is used, which is exactly where
+     the same clipping would otherwise appear (brand name, labels, etc.). */
+  html[dir='rtl'] .truncate {
+    line-height: 1.9;
+  }
   html[dir='rtl'] h1, html[dir='rtl'] h2, html[dir='rtl'] h3,
   html[dir='rtl'] .font-extrabold, html[dir='rtl'] .font-bold {
     line-height: 1.7;

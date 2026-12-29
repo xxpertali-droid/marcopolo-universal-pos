@@ -2,12 +2,15 @@
 
 namespace App\Http\Controllers\Api\V1;
 
+use App\Http\Controllers\Concerns\HandlesBulkActions;
 use App\Http\Controllers\Controller;
 use App\Models\HotelRoom;
 use Illuminate\Http\Request;
+use Illuminate\Support\Collection;
 
 class HotelRoomController extends Controller
 {
+    use HandlesBulkActions;
     public function index(Request $request)
     {
         $per = min(max((int) $request->input('per_page', 20), 1), 100);
@@ -91,6 +94,23 @@ class HotelRoomController extends Controller
             'success' => true,
             'message' => 'Room deleted successfully',
         ]);
+    }
+
+    /**
+     * Bulk room actions (admin, module-gated). Rooms are platform-level rows.
+     * Supported: delete, activate, deactivate, edit (status / is_active).
+     */
+    public function bulk(Request $request)
+    {
+        return $this->bulkAction($request, HotelRoom::query(), [
+            'delete' => fn (Collection $rows) => $this->bulkDelete($rows),
+            'activate' => fn (Collection $rows) => $this->bulkSetActive($rows, true),
+            'deactivate' => fn (Collection $rows) => $this->bulkSetActive($rows, false),
+            'edit' => fn (Collection $rows) => $this->bulkEditAction($request, $rows, [
+                'status' => ['type' => 'string'],
+                'is_active' => ['type' => 'bool'],
+            ]),
+        ], 'rooms', null);
     }
 
     private function present(HotelRoom $r): array

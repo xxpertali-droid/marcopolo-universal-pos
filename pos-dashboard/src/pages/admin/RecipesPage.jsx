@@ -5,6 +5,13 @@ import { ModuleHeader, moduleTd, moduleTdRight } from '../../components/admin/Mo
 import { Icon } from '../../icons.jsx'
 import { useCurrency } from '../../utils/currency.js'
 import { useLocale } from '../../i18n/LocaleContext.jsx'
+import { useSelectableTable } from '../../hooks/useSelectableTable.js'
+import { SelectionCheckbox } from '../../components/SelectionCheckbox.jsx'
+import { BulkSelectionToolbar } from '../../components/BulkSelectionToolbar.jsx'
+import { BulkConfirmModal } from '../../components/BulkConfirmModal.jsx'
+import { BulkEditModal } from '../../components/BulkEditModal.jsx'
+import { BulkResultModal } from '../../components/BulkResultModal.jsx'
+import { bulk, bulkEdit } from '../../utils/bulkApi.js'
 
 const toList = (d) => (Array.isArray(d) ? d : (d?.items || []))
 const UNITS = ['unit', 'kg', 'g', 'liter', 'ml', 'dozen']
@@ -24,6 +31,12 @@ export default function RecipesPage() {
   const [editing, setEditing] = useState(null)
   const [form, setForm] = useState(emptyForm)
   const [confirmDelete, setConfirmDelete] = useState(null)
+  const [confirmBulk, setConfirmBulk] = useState(false)
+  const [bulkBusy, setBulkBusy] = useState(false)
+  const [bulkEditOpen, setBulkEditOpen] = useState(false)
+  const [bulkResult, setBulkResult] = useState(null)
+
+  const sel = useSelectableTable({ rows, getId: (r) => r.id })
 
   const load = useCallback(async () => {
     setLoading(true)
@@ -91,6 +104,37 @@ export default function RecipesPage() {
     catch (e) { setError(e.response?.data?.message || t("recipes.couldNotDeleteRecipe")) } finally { setBusy(false) }
   }
 
+  const runBulk = async (action, extra = {}) => {
+    setBulkBusy(true); setError('')
+    try {
+      const res = await bulk('recipes', sel.selectedIds, action, extra)
+      sel.clear(); setConfirmBulk(false); setBulkEditOpen(false)
+      setBulkResult(res.data.data)
+      await load()
+    } catch (e) {
+      setError(e.response?.data?.message || t('bulk.error')); setConfirmBulk(false)
+    } finally { setBulkBusy(false) }
+  }
+
+  const editFields = [
+    { key: 'name', label: t('common.name'), type: 'text' },
+    { key: 'yield_qty', label: t('bulk.fieldYield'), type: 'number' },
+    { key: 'cost', label: t('bulk.fieldCost'), type: 'number', numeric: true },
+  ]
+
+  const applyBulkEdit = async ({ fields, strategy }) => {
+    setBulkBusy(true); setError('')
+    try {
+      const res = await bulkEdit('recipes', sel.selectedIds, fields, strategy)
+      setBulkEditOpen(false)
+      setBulkResult(res.data.data)
+      sel.clear()
+      await load()
+    } catch (e) {
+      setError(e.response?.data?.message || t('bulk.error'))
+    } finally { setBulkBusy(false) }
+  }
+
   return (
     <div className="p-6 max-w-7xl mx-auto space-y-6">
       <ModuleHeader accent="restaurant" icon="recipe" title={t("recipes.recipesIngredients")} subtitle={t("recipes.defineRecipeYieldsIngredientCostsFoodCostMarginT")}>
@@ -98,6 +142,14 @@ export default function RecipesPage() {
       </ModuleHeader>
 
       {error && <ErrorBanner message={error} />}
+
+      <BulkSelectionToolbar
+        {...sel.toolbarProps}
+        actions={[
+          { key: 'edit', label: t('bulk.edit'), icon: 'edit', tone: 'primary', onClick: () => setBulkEditOpen(true) },
+          { key: 'delete', label: t('bulk.delete'), icon: 'trash', tone: 'danger', onClick: () => setConfirmBulk(true) },
+        ]}
+      />
 
       {loading ? (
         <Card><LoadingState /></Card>
@@ -109,6 +161,7 @@ export default function RecipesPage() {
             <table className="w-full text-sm">
               <thead>
                 <tr className="bg-slate-50 text-left text-xs uppercase tracking-wide text-slate-500">
+                  <th className="px-5 py-3 w-10"><SelectionCheckbox {...sel.headerProps} label={t('bulk.selectAll')} /></th>
                   <th className="px-5 py-3">{t('common.name')}</th>
                   <th className="px-5 py-3">{t('recipes.yieldColumn')}</th>
                   <th className="px-5 py-3">{t('recipes.ingredientsColumn')}</th>
@@ -118,7 +171,8 @@ export default function RecipesPage() {
               </thead>
               <tbody className="divide-y divide-slate-100">
                 {rows.map((r) => (
-                  <tr key={r.id}>
+                  <tr key={r.id} className={sel.isSelected(r.id) ? 'bg-navy-50/60' : ''}>
+                    <td className={moduleTd}><SelectionCheckbox checked={sel.isSelected(r.id)} onChange={() => sel.toggle(r.id)} /></td>
                     <td className={moduleTd}>
                       <p className="font-medium">{r.name}</p>
                       <p className="text-xs text-slate-400">{r.product?.name || r.product_name || t("recipes.noLinkedProduct")}</p>
@@ -225,6 +279,24 @@ export default function RecipesPage() {
           </div>
         </form>
       )}
+
+      <BulkConfirmModal
+        open={confirmBulk}
+        count={sel.selectedCount}
+        message={t('bulk.confirmDelete').replace('{count}', sel.selectedCount)}
+        busy={bulkBusy}
+        onCancel={() => setConfirmBulk(false)}
+        onConfirm={() => runBulk('delete')}
+      />
+      <BulkEditModal
+        open={bulkEditOpen}
+        onClose={() => setBulkEditOpen(false)}
+        onApply={applyBulkEdit}
+        busy={bulkBusy}
+        fields={editFields}
+        rows={rows.filter((r) => sel.isSelected(r.id))}
+      />
+      <BulkResultModal result={bulkResult} onClose={() => setBulkResult(null)} />
     </div>
   )
 }

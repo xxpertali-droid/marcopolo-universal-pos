@@ -5,6 +5,7 @@ import { Card, EmptyState, inputCls, labelCls, PrimaryBtn, GhostBtn, fmt } from 
 import { ModuleHeader, ModuleTabs } from '../../components/admin/ModuleShell.jsx'
 import { useBusiness } from '../../context/BusinessContext.jsx'
 import { matchesBusinessType } from '../../utils/business.js'
+import { useCurrency } from '../../utils/currency.js'
 
 // Electronics Store vertical (module: electronics_store):
 //  1. Serials / IMEI (register, duplicate-block, lifecycle history)
@@ -43,6 +44,7 @@ export default function ElectronicsPage() {
 
 // ---- Serials / IMEI --------------------------------------------------------
 function SerialsTab() {
+  useCurrency()
   const { t } = useLocale()
   const { businessType } = useBusiness()
   const [rows, setRows] = useState([])
@@ -234,6 +236,7 @@ function WarrantiesTab() {
 // ---- Repair jobs -----------------------------------------------------------
 const REPAIR_STATUS = ['received', 'diagnosed', 'in_progress', 'ready', 'delivered', 'cancelled']
 function RepairsTab() {
+  useCurrency()
   const { t } = useLocale()
   const [rows, setRows] = useState([])
   const [form, setForm] = useState({ customer_name: '', customer_phone: '', device_brand: '', device_model: '', issue_description: '', labour_charges: '0', advance_paid: '0', part_name: '', part_price: '0' })
@@ -319,6 +322,7 @@ function RepairsTab() {
 
 // ---- Installments ----------------------------------------------------------
 function InstallmentsTab() {
+  useCurrency()
   const { t } = useLocale()
   const { businessType } = useBusiness()
   const [rows, setRows] = useState([])
@@ -411,6 +415,7 @@ function InstallmentsTab() {
 
 // ---- Trade-ins -------------------------------------------------------------
 function TradeInsTab() {
+  useCurrency()
   const { t } = useLocale()
   const { businessType } = useBusiness()
   const [rows, setRows] = useState([])
@@ -499,6 +504,7 @@ function TradeInsTab() {
 
 // ---- Reports ---------------------------------------------------------------
 function ReportsTab() {
+  useCurrency()
   const { t } = useLocale()
   const [days, setDays] = useState(30)
   const [tab, setTab] = useState('serial')

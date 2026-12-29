@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Api\V1;
 
 use App\Http\Controllers\Concerns\GuardsBusinessType;
+use App\Http\Controllers\Concerns\HandlesBulkActions;
 use App\Http\Controllers\Controller;
 use App\Models\CateringEvent;
 use App\Models\PosOrder;
@@ -10,6 +11,7 @@ use App\Models\PosOrderItem;
 use App\Models\Product;
 use App\Models\Setting;
 use Illuminate\Http\Request;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
@@ -17,6 +19,7 @@ use Illuminate\Validation\ValidationException;
 class CateringEventController extends Controller
 {
     use GuardsBusinessType;
+    use HandlesBulkActions;
 
     public function index(Request $request)
     {
@@ -158,6 +161,53 @@ class CateringEventController extends Controller
             'success' => true,
             'message' => 'Catering event deleted successfully',
         ]);
+    }
+
+    /**
+     * Bulk catering-event actions (admin, module-gated), scoped to the active
+     * business type. Supported: delete (completed events are skipped — they are
+     * financial history), set-status, edit (status / venue / guests).
+     */
+    public function bulk(Request $request)
+    {
+        return $this->bulkAction($request, CateringEvent::query(), [
+            'delete' => function (Collection $rows) {
+                $deleted = 0;
+                $skipped = [];
+                foreach ($rows as $row) {
+                    if ($row->status === 'completed') {
+                        $skipped[] = $row->id;
+                        continue;
+                    }
+                    $row->delete();
+                    $deleted++;
+                }
+
+                return ['processed' => $deleted, 'skipped' => $skipped];
+            },
+            'set-status' => function (Collection $rows) use ($request) {
+                $data = $request->validate([
+                    'status' => ['required', Rule::in(CateringEvent::STATUSES)],
+                ]);
+                $updated = 0;
+                $skipped = [];
+                foreach ($rows as $row) {
+                    if ($row->status === 'completed') {
+                        $skipped[] = $row->id;
+                        continue;
+                    }
+                    $row->update(['status' => $data['status']]);
+                    $updated++;
+                }
+
+                return ['processed' => $updated, 'skipped' => $skipped];
+            },
+            'edit' => fn (Collection $rows) => $this->bulkEditAction($request, $rows, [
+                'venue' => ['type' => 'string'],
+                'guests' => ['type' => 'number'],
+                'status' => ['type' => 'string'],
+            ]),
+        ], 'catering events');
     }
 
     /**

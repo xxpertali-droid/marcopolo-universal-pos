@@ -4,6 +4,13 @@ import { Card, EmptyState, inputCls, labelCls, PrimaryBtn, GhostBtn, Badge, Erro
 import { ModuleHeader, moduleTd, moduleTdRight } from '../../components/admin/ModuleShell.jsx'
 import { Icon } from '../../icons.jsx'
 import { useLocale } from '../../i18n/LocaleContext.jsx'
+import { useSelectableTable } from '../../hooks/useSelectableTable.js'
+import { SelectionCheckbox } from '../../components/SelectionCheckbox.jsx'
+import { BulkSelectionToolbar } from '../../components/BulkSelectionToolbar.jsx'
+import { BulkConfirmModal } from '../../components/BulkConfirmModal.jsx'
+import { BulkEditModal } from '../../components/BulkEditModal.jsx'
+import { BulkResultModal } from '../../components/BulkResultModal.jsx'
+import { bulk, bulkEdit } from '../../utils/bulkApi.js'
 
 const toList = (d) => (Array.isArray(d) ? d : (d?.items || []))
 const STATUSES = ['available', 'busy', 'offline']
@@ -20,6 +27,12 @@ export default function RidersManagementPage() {
   const [editing, setEditing] = useState(null)
   const [form, setForm] = useState(emptyForm)
   const [confirmDelete, setConfirmDelete] = useState(null)
+  const [confirmBulk, setConfirmBulk] = useState(false)
+  const [bulkBusy, setBulkBusy] = useState(false)
+  const [bulkEditOpen, setBulkEditOpen] = useState(false)
+  const [bulkResult, setBulkResult] = useState(null)
+
+  const sel = useSelectableTable({ rows, getId: (r) => r.id })
 
   const load = useCallback(async () => {
     setLoading(true)
@@ -66,6 +79,39 @@ export default function RidersManagementPage() {
     catch (e) { setError(e.response?.data?.message || t("riders.couldNotDeleteRider")) } finally { setBusy(false) }
   }
 
+  const runBulk = async (action, extra = {}) => {
+    setBulkBusy(true); setError('')
+    try {
+      const res = await bulk('riders', sel.selectedIds, action, extra)
+      sel.clear(); setConfirmBulk(false); setBulkEditOpen(false)
+      setBulkResult(res.data.data)
+      await load()
+    } catch (e) {
+      setError(e.response?.data?.message || t('bulk.error')); setConfirmBulk(false)
+    } finally { setBulkBusy(false) }
+  }
+
+  const editFields = [
+    { key: 'status', label: t('common.status'), type: 'select', options: STATUSES.map((s) => ({ value: s, label: s })) },
+    { key: 'vehicle_type', label: t('bulk.fieldVehicle'), type: 'text' },
+    { key: 'vehicle_number', label: t('bulk.fieldVehicleNumber'), type: 'text' },
+    { key: 'phone', label: t('bulk.fieldPhone'), type: 'text' },
+    { key: 'is_active', label: t('common.status'), type: 'boolean' },
+  ]
+
+  const applyBulkEdit = async ({ fields, strategy }) => {
+    setBulkBusy(true); setError('')
+    try {
+      const res = await bulkEdit('riders', sel.selectedIds, fields, strategy)
+      setBulkEditOpen(false)
+      setBulkResult(res.data.data)
+      sel.clear()
+      await load()
+    } catch (e) {
+      setError(e.response?.data?.message || t('bulk.error'))
+    } finally { setBulkBusy(false) }
+  }
+
   const available = rows.filter((r) => r.status === 'available').length
 
   return (
@@ -75,6 +121,16 @@ export default function RidersManagementPage() {
       </ModuleHeader>
 
       {error && <ErrorBanner message={error} />}
+
+      <BulkSelectionToolbar
+        {...sel.toolbarProps}
+        actions={[
+          { key: 'edit', label: t('bulk.edit'), icon: 'edit', tone: 'primary', onClick: () => setBulkEditOpen(true) },
+          { key: 'activate', label: t('bulk.activate'), icon: 'power', tone: 'default', onClick: () => runBulk('activate') },
+          { key: 'deactivate', label: t('bulk.deactivate'), icon: 'power', tone: 'default', onClick: () => runBulk('deactivate') },
+          { key: 'delete', label: t('bulk.delete'), icon: 'trash', tone: 'danger', onClick: () => setConfirmBulk(true) },
+        ]}
+      />
 
       {loading ? (
         <Card><LoadingState /></Card>
@@ -89,6 +145,7 @@ export default function RidersManagementPage() {
             <table className="w-full text-sm">
               <thead>
                 <tr className="bg-slate-50 text-left text-xs uppercase tracking-wide text-slate-500">
+                  <th className="px-5 py-3 w-10"><SelectionCheckbox {...sel.headerProps} label={t('bulk.selectAll')} /></th>
                   <th className="px-5 py-3">{t('riders.riderColumn')}</th>
                   <th className="px-5 py-3">{t('riders.contactColumn')}</th>
                   <th className="px-5 py-3">{t('common.vehicle')}</th>
@@ -98,7 +155,8 @@ export default function RidersManagementPage() {
               </thead>
               <tbody className="divide-y divide-slate-100">
                 {rows.map((r) => (
-                  <tr key={r.id}>
+                  <tr key={r.id} className={sel.isSelected(r.id) ? 'bg-navy-50/60' : ''}>
+                    <td className={moduleTd}><SelectionCheckbox checked={sel.isSelected(r.id)} onChange={() => sel.toggle(r.id)} /></td>
                     <td className={moduleTd}>
                       <p className="font-medium">{r.name}</p>
                     </td>
@@ -180,6 +238,24 @@ export default function RidersManagementPage() {
           </div>
         </form>
       )}
+
+      <BulkConfirmModal
+        open={confirmBulk}
+        count={sel.selectedCount}
+        message={t('bulk.confirmDelete').replace('{count}', sel.selectedCount)}
+        busy={bulkBusy}
+        onCancel={() => setConfirmBulk(false)}
+        onConfirm={() => runBulk('delete')}
+      />
+      <BulkEditModal
+        open={bulkEditOpen}
+        onClose={() => setBulkEditOpen(false)}
+        onApply={applyBulkEdit}
+        busy={bulkBusy}
+        fields={editFields}
+        rows={rows.filter((r) => sel.isSelected(r.id))}
+      />
+      <BulkResultModal result={bulkResult} onClose={() => setBulkResult(null)} />
     </div>
   )
 }

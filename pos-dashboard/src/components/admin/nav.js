@@ -33,6 +33,7 @@ export const NAV = [
       { label: 'Menu Modifiers', tk: 'nav.menuModifiers', icon: 'settings', path: '/admin/modifiers', module: 'modifiers' },
       { label: 'Deals & Combos', tk: 'nav.deals', icon: 'tag', path: '/admin/deals', module: 'deals' },
       { label: 'Restaurant Reports', tk: 'nav.restaurantReports', icon: 'reports', path: '/admin/restaurant-reports', module: 'tables' },
+      { label: 'Restaurant Operations', tk: 'nav.restaurantOperations', icon: 'settings', path: '/admin/restaurant-operations', module: 'tables' },
       { label: 'Recipes & Ingredients', tk: 'nav.recipes', icon: 'recipe', path: '/admin/recipes', module: 'recipes' },
       // Gated by `cake_orders` (bakery-UNIQUE) — NOT `recipes`, which is shared
       // with the Restaurant vertical (recipe/BOM) and would leak the Bakery page
@@ -117,6 +118,7 @@ export const NAV = [
       { label: 'Tax Reports', tk: 'nav.taxReports', icon: 'reports', path: '/admin/tax-reports' },
       { label: 'Branch Comparison', tk: 'nav.comparisonReports', icon: 'reports', path: '/admin/comparison-reports' },
       { label: 'Aging Reports', tk: 'nav.agingReports', icon: 'reports', path: '/admin/aging-reports' },
+      { label: 'Business Intelligence', tk: 'nav.biReports', icon: 'reports', path: '/admin/bi-reports' },
     ],
   },
   {

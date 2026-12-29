@@ -25,6 +25,7 @@ class Supplier extends Model
         'business_type',
         'payable',
         'group_id',
+        'is_active',
     ];
 
     protected $casts = [

@@ -2,6 +2,8 @@ import { useEffect, useState } from 'react'
 import api from '../api/client.js'
 import { PrimaryBtn, GhostBtn, fmt, ErrorBanner } from './ui.jsx'
 import { useLocale } from '../i18n/LocaleContext.jsx'
+import { useCurrency } from '../utils/currency.js'
+
 
 // Product option (modifier) picker shown when a cashier adds a product that has
 // modifier groups attached (e.g. required "Size"). Required groups must have a
@@ -10,6 +12,7 @@ import { useLocale } from '../i18n/LocaleContext.jsx'
 const toList = (d) => (Array.isArray(d) ? d : (d?.items || []))
 
 export default function ModifierModal({ product, onClose, onConfirm }) {
+  useCurrency()
   const { t } = useLocale()
   const [groups, setGroups] = useState([])
   const [loading, setLoading] = useState(true)

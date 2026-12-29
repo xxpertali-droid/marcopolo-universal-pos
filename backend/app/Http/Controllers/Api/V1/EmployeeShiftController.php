@@ -3,13 +3,39 @@
 namespace App\Http\Controllers\Api\V1;
 
 use App\Http\Controllers\Controller;
+use App\Http\Controllers\Concerns\HandlesBulkActions;
 use App\Models\EmployeeShift;
 use App\Models\Register;
+use App\Models\Setting;
 use App\Models\User;
 use Illuminate\Http\Request;
+use Illuminate\Support\Collection;
 
 class EmployeeShiftController extends Controller
 {
+    use HandlesBulkActions;
+
+    /**
+     * Bulk shift actions (admin). Shifts have no business_type column — scope
+     * through the owning employee instead.
+     * Supported: delete, status (scheduled/completed/cancelled), edit (notes).
+     */
+    public function bulk(Request $request)
+    {
+        $query = EmployeeShift::query()
+            ->whereHas('employee', fn ($q) => $q->where(Setting::activeBusinessScope()));
+
+        return $this->bulkAction($request, $query, [
+            'delete' => fn (Collection $rows) => $this->bulkDelete($rows),
+            'status' => fn (Collection $rows) => $this->bulkEditAction($request, $rows, [
+                'status' => ['type' => 'string'],
+            ]),
+            'edit' => fn (Collection $rows) => $this->bulkEditAction($request, $rows, [
+                'notes' => ['type' => 'string'],
+                'break_minutes' => ['type' => 'number'],
+            ]),
+        ], 'shifts', null);
+    }
     public function index(Request $request)
     {
         $per = min(max((int) $request->input('per_page', 20), 1), 100);

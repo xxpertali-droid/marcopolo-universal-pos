@@ -6,10 +6,19 @@ import { toList, toMeta, RES_STATUSES, RES_COLORS, backendError, todayLocal } fr
 import FolioModal from './FolioModal.jsx'
 import GuestProfileModal from './GuestProfileModal.jsx'
 import { useLocale } from '../../../i18n/LocaleContext.jsx'
+import { useCurrency } from '../../../utils/currency.js'
+import { useSelectableTable } from '../../../hooks/useSelectableTable.js'
+import { SelectionCheckbox } from '../../../components/SelectionCheckbox.jsx'
+import { BulkSelectionToolbar } from '../../../components/BulkSelectionToolbar.jsx'
+import { BulkConfirmModal } from '../../../components/BulkConfirmModal.jsx'
+import { BulkResultModal } from '../../../components/BulkResultModal.jsx'
+import { bulk } from '../../../utils/bulkApi.js'
+
 
 const emptyRes = { room_id: '', guest_name: '', guest_phone: '', cnic_number: '', guests_count: 1, extra_beds: 0, check_in: '', check_out: '', rate: '', advance_paid: '', status: 'reserved' }
 
 export default function ReservationsTab() {
+  useCurrency()
   const { t } = useLocale()
   const [rows, setRows] = useState([])
   const [meta, setMeta] = useState({ total: 0, last_page: 1, current_page: 1 })
@@ -24,6 +33,11 @@ export default function ReservationsTab() {
   const [folioFor, setFolioFor] = useState(null)
   const [guestFor, setGuestFor] = useState(null)
   const [statusFilter, setStatusFilter] = useState('')
+  const [confirmBulk, setConfirmBulk] = useState(null) // 'delete' | 'cancel'
+  const [bulkBusy, setBulkBusy] = useState(false)
+  const [bulkResult, setBulkResult] = useState(null)
+
+  const sel = useSelectableTable({ rows, getId: (r) => r.id })
 
   const load = useCallback(async () => {
     setLoading(true)
@@ -73,6 +87,18 @@ export default function ReservationsTab() {
     try { await api.delete(`/hotel-reservations/${id}`); setConfirmDelete(null); await load() }
     catch (e) { setError(backendError(e) || t("resv.couldNotDeleteReservation")) } finally { setBusy(false) }
   }
+
+  const runBulk = async (action) => {
+    setBulkBusy(true); setError('')
+    try {
+      const res = await bulk('hotel-reservations', sel.selectedIds, action)
+      sel.clear(); setConfirmBulk(null)
+      setBulkResult(res.data.data)
+      await load()
+    } catch (e) {
+      setError(backendError(e) || t('bulk.error')); setConfirmBulk(null)
+    } finally { setBulkBusy(false) }
+  }
   const checkIn = async (row) => {
     setBusy(true); setError('')
     try { await api.patch(`/hotel-reservations/${row.id}/check-in`); await load() }
@@ -112,6 +138,14 @@ export default function ReservationsTab() {
         ))}
       </div>
       {error && <ErrorBanner message={error} />}
+
+      <BulkSelectionToolbar
+        {...sel.toolbarProps}
+        actions={[
+          { key: 'cancel', label: t('common.cancel'), icon: 'x', tone: 'default', onClick: () => setConfirmBulk('cancel') },
+          { key: 'delete', label: t('bulk.delete'), icon: 'trash', tone: 'danger', onClick: () => setConfirmBulk('delete') },
+        ]}
+      />
       {loading ? (
         <Card><LoadingState label={t("resv.loadingReservations")} /></Card>
       ) : rows.length === 0 ? (
@@ -122,6 +156,7 @@ export default function ReservationsTab() {
             <table className="min-w-full divide-y divide-slate-100">
               <thead>
                 <tr className="bg-slate-50 text-xs font-semibold uppercase tracking-wide text-slate-500">
+                  <th className="px-5 py-3 text-start w-10"><SelectionCheckbox {...sel.headerProps} label={t('bulk.selectAll')} /></th>
                   <th className="px-5 py-3 text-start">{t("resv.guest")}</th>
                   <th className="px-5 py-3 text-start">{t("resv.room")}</th>
                   <th className="px-5 py-3 text-start">{t("resv.stay")}</th>
@@ -133,7 +168,8 @@ export default function ReservationsTab() {
               </thead>
               <tbody className="divide-y divide-slate-100">
                 {rows.map((row) => (
-                  <tr key={row.id} className="hover:bg-slate-50/60">
+                  <tr key={row.id} className={`hover:bg-slate-50/60 ${sel.isSelected(row.id) ? 'bg-navy-50/60' : ''}`}>
+                    <td className="px-5 py-3"><SelectionCheckbox checked={sel.isSelected(row.id)} onChange={() => sel.toggle(row.id)} /></td>
                     <td className="px-5 py-3">
                       <p className="text-sm font-semibold text-slate-800">{row.guest_name}</p>
                       <p className="text-xs text-slate-500">{row.guest_phone || (row.guest?.phone) || '—'}</p>
@@ -237,6 +273,21 @@ export default function ReservationsTab() {
 
       {folioFor && <FolioModal reservation={folioFor} onClose={() => setFolioFor(null)} onSettled={load} />}
       {guestFor && <GuestProfileModal reservation={guestFor} onClose={() => setGuestFor(null)} onSaved={load} />}
+
+      <BulkConfirmModal
+        open={!!confirmBulk}
+        count={sel.selectedCount}
+        title={confirmBulk === 'cancel' ? t('common.cancel') : t('bulk.confirmTitle')}
+        message={confirmBulk === 'cancel'
+          ? t('bulk.selected').replace('{count}', sel.selectedCount)
+          : t('bulk.confirmDelete').replace('{count}', sel.selectedCount)}
+        confirmLabel={confirmBulk === 'cancel' ? t('common.cancel') : t('bulk.delete')}
+        tone={confirmBulk === 'cancel' ? 'primary' : 'danger'}
+        busy={bulkBusy}
+        onCancel={() => setConfirmBulk(null)}
+        onConfirm={() => runBulk(confirmBulk === 'cancel' ? 'cancel' : 'delete')}
+      />
+      <BulkResultModal result={bulkResult} onClose={() => setBulkResult(null)} />
     </div>
   )
 }

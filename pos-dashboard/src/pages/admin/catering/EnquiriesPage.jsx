@@ -3,6 +3,7 @@ import api from '../../../api/client.js'
 import { Card, EmptyState, PrimaryBtn, GhostBtn, StatusBadge, fmt, inputCls, labelCls, ErrorBanner, LoadingState } from '../../../components/ui.jsx'
 import { useLocale } from '../../../i18n/LocaleContext.jsx'
 import { Icon } from '../../../icons.jsx'
+import { useCurrency } from '../../../utils/currency.js'
 
 // Catering funnel: enquiry → quotation → booking. Full CRUD, search/filter,
 // archive/restore, and one-click convert into a catering booking (idempotent).
@@ -18,6 +19,7 @@ const emptyForm = {
 }
 
 export default function EnquiriesPage() {
+  useCurrency()
   const { t } = useLocale()
   const [rows, setRows] = useState([])
   const [meta, setMeta] = useState({ total: 0, last_page: 1, current_page: 1 })

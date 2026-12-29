@@ -37,8 +37,10 @@ export const SUPPORTED_BUSINESS_TYPES = [
 // lets an admin explicitly enable an extra module for the active type.
 export const BUSINESS_MODULES = {
   retail: { barcode: true, weight_pricing: false, variants: true, serials: true, retail_store: true },
-  grocery: { barcode: true, weight_pricing: true, variants: false, serials: false, grocery_store: true },
-  restaurant: { tables: true, kitchen_display: true, delivery: true, recipes: true, modifiers: true, deals: true, kot: true },
+  // Mirrors backend BusinessType::verticalModules() EXACTLY — the wizard and
+  // BusinessTypeSelector diff "modules lost on switch" from this map.
+  grocery: { barcode: true, weight_pricing: true, variants: false, serials: false, batches: true, wastage: true, expiry_alerts: true, delivery: true, grocery_store: true },
+  restaurant: { tables: true, kitchen_display: true, delivery: true, recipes: true, modifiers: true, deals: true, kot: true, wastage: true },
   bakery: { recipes: true, batch_production: true, weight_pricing: true, cake_orders: true, wastage: true, discount_rules: true },
   medical: { batches: true, serials: true, prescriptions: true, expiry_alerts: true },
   hotel: { rooms: true, reservations: true, folio_billing: true, housekeeping: true },
@@ -84,7 +86,6 @@ export const MODULE_LABELS = {
   events: 'Events',
   advance_orders: 'Advance Orders',
   bulk_menus: 'Bulk Menus',
-  warranty: 'Warranty',
   grocery_store: 'Grocery Store',
   retail_store: 'Retail Store',
   wholesale_store: 'Wholesale Store',

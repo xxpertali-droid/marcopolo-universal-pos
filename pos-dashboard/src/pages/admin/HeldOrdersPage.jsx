@@ -6,6 +6,12 @@ import { Icon } from '../../icons.jsx'
 import { useLocale } from '../../i18n/LocaleContext.jsx'
 import { useCurrency } from '../../utils/currency.js'
 import { formatDateTime } from '../../utils/date.js'
+import { useSelectableTable } from '../../hooks/useSelectableTable.js'
+import { SelectionCheckbox } from '../../components/SelectionCheckbox.jsx'
+import { BulkSelectionToolbar } from '../../components/BulkSelectionToolbar.jsx'
+import { BulkConfirmModal } from '../../components/BulkConfirmModal.jsx'
+import { BulkResultModal } from '../../components/BulkResultModal.jsx'
+import { bulk } from '../../utils/bulkApi.js'
 
 const dt = (iso) => (iso ? formatDateTime(iso, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : '—')
 
@@ -22,6 +28,11 @@ export default function HeldOrdersPage() {
   const [editing, setEditing] = useState(null) // held order being edited
   const [confirmDelete, setConfirmDelete] = useState(null)
   const [busy, setBusy] = useState(false)
+  const [confirmBulk, setConfirmBulk] = useState(false)
+  const [bulkBusy, setBulkBusy] = useState(false)
+  const [bulkResult, setBulkResult] = useState(null)
+
+  const sel = useSelectableTable({ rows, getId: (h) => h.id })
 
   const load = useCallback(async (p = 1) => {
     setLoading(true)
@@ -55,6 +66,18 @@ export default function HeldOrdersPage() {
     } finally { setBusy(false) }
   }
 
+  const runBulk = async () => {
+    setBulkBusy(true); setError('')
+    try {
+      const res = await bulk('held-orders', sel.selectedIds, 'delete')
+      sel.clear(); setConfirmBulk(false)
+      setBulkResult(res.data.data)
+      await load(page)
+    } catch (e) {
+      setError(e.response?.data?.message || t('bulk.error')); setConfirmBulk(false)
+    } finally { setBulkBusy(false) }
+  }
+
   const saveEdit = async (e) => {
     e.preventDefault()
     setBusy(true); setError('')
@@ -82,9 +105,17 @@ export default function HeldOrdersPage() {
 
       {error && <ErrorBanner message={error} />}
 
+      <BulkSelectionToolbar
+        {...sel.toolbarProps}
+        actions={[
+          { key: 'delete', label: t('bulk.delete'), icon: 'trash', tone: 'danger', onClick: () => setConfirmBulk(true) },
+        ]}
+      />
+
       <TableShell>
         <thead>
           <tr className="border-b border-slate-100 bg-slate-50/60">
+            <th className={`${thCls} w-10`}><SelectionCheckbox {...sel.headerProps} label={t('bulk.selectAll')} /></th>
             <th className={thCls}>{t('held.heldAt')}</th>
             <th className={thCls}>{t('held.cashier')}</th>
             <th className={thCls}>{t('held.customer')}</th>
@@ -96,7 +127,8 @@ export default function HeldOrdersPage() {
         </thead>
         <tbody className="divide-y divide-slate-100">
           {rows.map((h) => (
-            <tr key={h.id} className="hover:bg-slate-50">
+            <tr key={h.id} className={`hover:bg-slate-50 ${sel.isSelected(h.id) ? 'bg-navy-50/60' : ''}`}>
+              <td className={tdCls}><SelectionCheckbox checked={sel.isSelected(h.id)} onChange={() => sel.toggle(h.id)} /></td>
               <td className={`${tdCls} text-slate-500 whitespace-nowrap`}>{dt(h.held_at)}</td>
               <td className={`${tdCls} font-medium text-slate-900`}>{h.cashier || '—'}</td>
               <td className={`${tdCls} text-slate-600`}>{h.customer || t('held.walkIn')}</td>
@@ -201,6 +233,16 @@ export default function HeldOrdersPage() {
           </div>
         </form>
       )}
+
+      <BulkConfirmModal
+        open={confirmBulk}
+        count={sel.selectedCount}
+        message={t('bulk.confirmDelete').replace('{count}', sel.selectedCount)}
+        busy={bulkBusy}
+        onCancel={() => setConfirmBulk(false)}
+        onConfirm={runBulk}
+      />
+      <BulkResultModal result={bulkResult} onClose={() => setBulkResult(null)} />
     </div>
   )
 }

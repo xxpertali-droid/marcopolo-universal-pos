@@ -3,15 +3,18 @@
 namespace App\Http\Controllers\Api\V1;
 
 use App\Http\Controllers\Concerns\GuardsBusinessType;
+use App\Http\Controllers\Concerns\HandlesBulkActions;
 use App\Http\Controllers\Controller;
 use App\Models\Doctor;
 use App\Models\Prescription;
 use App\Models\Product;
 use Illuminate\Http\Request;
+use Illuminate\Support\Collection;
 
 class PrescriptionController extends Controller
 {
     use GuardsBusinessType;
+    use HandlesBulkActions;
 
     public function index(Request $request)
     {
@@ -415,6 +418,7 @@ class PrescriptionController extends Controller
             'patient_age' => $p->patient_age,
             'doctor_name' => $p->doctor_name,
             'doctor_id' => $p->doctor_id,
+            'note' => $p->note,
             'items' => $p->items,
             'total' => $p->total,
             'user_id' => $p->user_id,

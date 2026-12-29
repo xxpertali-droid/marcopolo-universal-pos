@@ -12,11 +12,12 @@ class StockTransfer extends Model
         'from_branch_id',
         'to_branch_id',
         'quantity',
+        'batch_id',
         'user_id',
         'notes',
     ];
 
-    protected $casts = ['quantity' => 'integer'];
+    protected $casts = ['quantity' => \App\Casts\Quantity::class];
 
     public function product(): BelongsTo
     {
@@ -40,3 +41,4 @@ class StockTransfer extends Model
         return $this->belongsTo(User::class);
     }
 }
+

@@ -16,10 +16,15 @@ import { Icon } from '../icons.jsx'
  * is never clipped by a scrolling/overflow-hidden ancestor.
  *
  * @param {{
- *   options: { value: string, label: string }[],
+ *   options: { value: string, label: string, description?: string, leading?: React.ReactNode, trigger?: string }[],
+ *            // `description` renders a secondary line under the label; `leading`
+ *            // renders a node before the label; `trigger` overrides the text
+ *            // shown in the closed trigger (defaults to `label`).
  *   value: string,
  *   onChange: (value: string) => void,
  *   label?: string,          // accessible name for the trigger
+ *   title?: string,          // native tooltip for the trigger
+ *   menuMinWidth?: number,   // minimum popover width in px (default 160)
  *   icon?: string,           // optional leading Icon name
  *   leading?: React.ReactNode, // optional leading node (overrides icon)
  *   className?: string,      // classes for the trigger button
@@ -53,6 +58,8 @@ export default function SelectMenu({
   anchorEl = null,
   triggerRef: externalRef,
   groups = null,
+  title,
+  menuMinWidth = 160,
   // The native-select proxy renders this trigger at the end of document.body so
   // it is always visible in the DOM. It must never be on-screen (it would look
   // like a stray control at the bottom of the page) — hide it visually but keep
@@ -106,12 +113,12 @@ export default function SelectMenu({
     const flip = spaceBelow < Math.min(MENU_MAX, 240) && r.top > spaceBelow
     setCoords({
       left: r.left,
-      width: Math.max(r.width, 160),
+      width: Math.max(r.width, menuMinWidth),
       top: flip ? undefined : r.bottom + GAP,
       bottom: flip ? window.innerHeight - r.top + GAP : undefined,
-      alignRight: r.left + Math.max(r.width, 160) > window.innerWidth - 12,
+      alignRight: r.left + Math.max(r.width, menuMinWidth) > window.innerWidth - 12,
     })
-  }, [anchorEl])
+  }, [anchorEl, menuMinWidth])
 
   useLayoutEffect(() => {
     if (!open) return
@@ -224,6 +231,7 @@ export default function SelectMenu({
         onClick={() => (open ? setOpen(false) : openMenu())}
         onKeyDown={onKeyDown}
         disabled={disabled}
+        title={title}
         aria-haspopup="listbox"
         aria-expanded={open}
         aria-controls={open ? listId : undefined}
@@ -241,7 +249,7 @@ export default function SelectMenu({
         <span className="pointer-events-none">
           {leading ?? (icon ? <Icon name={icon} className={`h-4 w-4 ${dark ? 'text-slate-200' : 'text-navy'}`} /> : null)}
         </span>
-        <span className="pointer-events-none truncate">{selected ? selected.label : placeholder}</span>
+        <span className="pointer-events-none truncate">{selected ? (selected.trigger ?? selected.label) : placeholder}</span>
         <span className="pointer-events-none ms-auto shrink-0">
           <Icon
             name="chevronDown"
@@ -303,7 +311,15 @@ function renderOptions(groups, options, selectedIndex, active, setActive, commit
           isActive ? 'bg-navy-50 text-navy-800' : 'text-slate-600'
         } ${isSelected ? 'font-semibold' : 'font-medium'}`}
       >
-        <span className="truncate">{opt.label}</span>
+        <span className="pointer-events-none flex min-w-0 items-center gap-2.5">
+          {opt.leading && <span className="pointer-events-none shrink-0">{opt.leading}</span>}
+          <span className="pointer-events-none min-w-0 flex-1">
+            <span className="block truncate">{opt.label}</span>
+            {opt.description && (
+              <span className="block truncate text-[11px] font-normal text-slate-400">{opt.description}</span>
+            )}
+          </span>
+        </span>
         {isSelected && <Icon name="check" className="h-4 w-4 shrink-0 text-crimson" strokeWidth={2.4} />}
       </div>
     )

@@ -15,6 +15,13 @@ import { Icon } from '../../icons.jsx'
 import { useBusiness } from '../../context/BusinessContext.jsx'
 import { matchesBusinessType } from '../../utils/business.js'
 import { useLocale } from '../../i18n/LocaleContext.jsx'
+import { useCurrency } from '../../utils/currency.js'
+import { useSelectableTable } from '../../hooks/useSelectableTable.js'
+import { SelectionCheckbox } from '../../components/SelectionCheckbox.jsx'
+import { BulkSelectionToolbar } from '../../components/BulkSelectionToolbar.jsx'
+import { BulkConfirmModal } from '../../components/BulkConfirmModal.jsx'
+import { BulkResultModal } from '../../components/BulkResultModal.jsx'
+import { bulk } from '../../utils/bulkApi.js'
 
 // Prescription management for the Medical / Pharmacy vertical.
 // GET /prescriptions · POST|PUT /prescriptions · DELETE /prescriptions/{id}
@@ -33,6 +40,7 @@ const emptyForm = { patient_name: '', patient_phone: '', doctor_name: '', status
 const emptyItem = { product_id: '', quantity: '1', unit_price: '' }
 
 export default function MedicalPage() {
+  useCurrency()
   const { businessType } = useBusiness()
   const { t } = useLocale()
   const [tab, setTab] = useState('dashboard')
@@ -47,6 +55,11 @@ export default function MedicalPage() {
   const [form, setForm] = useState(emptyForm)
   const [viewing, setViewing] = useState(null) // row | null
   const [confirmDelete, setConfirmDelete] = useState(null)
+  const [confirmBulk, setConfirmBulk] = useState(false)
+  const [bulkBusy, setBulkBusy] = useState(false)
+  const [bulkResult, setBulkResult] = useState(null)
+
+  const sel = useSelectableTable({ rows, getId: (r) => r.id })
 
   const load = useCallback(async () => {
     setLoading(true)
@@ -122,6 +135,18 @@ export default function MedicalPage() {
     } catch (e) { setError(backendError(e) || t('medical.errDelete')) } finally { setBusy(false) }
   }
 
+  const runBulk = async (action, extra = {}) => {
+    setBulkBusy(true); setError('')
+    try {
+      const res = await bulk('prescriptions', sel.selectedIds, action, extra)
+      sel.clear(); setConfirmBulk(false)
+      setBulkResult(res.data.data)
+      await load()
+    } catch (e) {
+      setError(backendError(e) || t('bulk.error')); setConfirmBulk(false)
+    } finally { setBulkBusy(false) }
+  }
+
   // Pharmacist verification workflow: verify / reject / reset.
   const setVerification = async (row, status) => {
     setBusy(true); setError('')
@@ -177,6 +202,13 @@ export default function MedicalPage() {
         <>
       {error && <ErrorBanner message={error} />}
 
+      <BulkSelectionToolbar
+        {...sel.toolbarProps}
+        actions={[
+          { key: 'delete', label: t('bulk.delete'), icon: 'trash', tone: 'danger', onClick: () => setConfirmBulk(true) },
+        ]}
+      />
+
       {loading ? (
         <Card><LoadingState /></Card>
       ) : rows.length === 0 ? (
@@ -187,6 +219,7 @@ export default function MedicalPage() {
             <table className="min-w-full divide-y divide-slate-100">
               <thead>
                 <tr className="bg-slate-50 text-xs font-semibold uppercase tracking-wide text-slate-500">
+                  <th className="px-5 py-3 text-start w-10"><SelectionCheckbox {...sel.headerProps} label={t('bulk.selectAll')} /></th>
                   <th className="px-5 py-3 text-start">{t('medical.patient')}</th>
                   <th className="px-5 py-3 text-start">{t('medical.doctor')}</th>
                   <th className="px-5 py-3 text-start">{t('medical.items')}</th>
@@ -198,7 +231,8 @@ export default function MedicalPage() {
               </thead>
               <tbody className="divide-y divide-slate-100">
                 {rows.map((row) => (
-                  <tr key={row.id} className="hover:bg-slate-50/60">
+                  <tr key={row.id} className={`hover:bg-slate-50/60 ${sel.isSelected(row.id) ? 'bg-navy-50/60' : ''}`}>
+                    <td className="px-5 py-3"><SelectionCheckbox checked={sel.isSelected(row.id)} onChange={() => sel.toggle(row.id)} /></td>
                     <td className="px-5 py-3">
                       <p className="text-sm font-semibold text-slate-800">{row.patient_name}</p>
                       {row.patient_phone && <p className="text-xs text-slate-500">{row.patient_phone}</p>}
@@ -372,6 +406,16 @@ export default function MedicalPage() {
       )}
         </>
       )}
+
+      <BulkConfirmModal
+        open={confirmBulk}
+        count={sel.selectedCount}
+        message={t('bulk.confirmDelete').replace('{count}', sel.selectedCount)}
+        busy={bulkBusy}
+        onCancel={() => setConfirmBulk(false)}
+        onConfirm={() => runBulk('delete')}
+      />
+      <BulkResultModal result={bulkResult} onClose={() => setBulkResult(null)} />
     </div>
   )
 }

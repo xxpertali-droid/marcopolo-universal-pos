@@ -22,6 +22,7 @@ export default function BusinessTypeSelector({ className = '' }) {
   const [types, setTypes] = useState([])
   const [current, setCurrent] = useState('')
   const [modules, setModules] = useState({})
+  const [catalog, setCatalog] = useState({})
   const [loading, setLoading] = useState(true)
   const [busy, setBusy] = useState(false)
   const [msg, setMsg] = useState('')
@@ -29,11 +30,12 @@ export default function BusinessTypeSelector({ className = '' }) {
   const [confirm, setConfirm] = useState(null) // { value, prev } when a change is pending
   const [safety, setSafety] = useState('')
 
-  const apply = useCallback((bt, bts, am) => {
+  const apply = useCallback((bt, bts, am, cat) => {
     const map = bts || {}
     setTypes(Object.entries(map).map(([value]) => ({ value, label: t(`business.${normalizeBusinessType(value)}`) })))
     setCurrent(bt || '')
     setModules(am || {})
+    if (cat) setCatalog(cat)
   }, [t])
 
   // Seed from the shared context, then refresh the selectable list from /settings
@@ -43,7 +45,7 @@ export default function BusinessTypeSelector({ className = '' }) {
     try {
       const r = await api.get('/settings')
       const d = r.data?.data
-      apply(normalizeBusinessType(d?.business_type), d?.business_types, d?.active_modules)
+      apply(normalizeBusinessType(d?.business_type), d?.business_types, d?.active_modules, d?.module_catalog)
     } catch (e) {
       setErr(e.response?.data?.message || t('bizType.couldNotLoad'))
     } finally { setLoading(false) }
@@ -74,7 +76,7 @@ export default function BusinessTypeSelector({ className = '' }) {
       // 3. Reload settings for refreshed active_modules + business_types.
       const r = await api.get('/settings')
       const d = r.data?.data
-      apply(normalizeBusinessType(d?.business_type), d?.business_types, d?.active_modules)
+      apply(normalizeBusinessType(d?.business_type), d?.business_types, d?.active_modules, d?.module_catalog)
       await reload()
       setMsg(t('bizType.updated'))
       setConfirm(null)
@@ -85,8 +87,11 @@ export default function BusinessTypeSelector({ className = '' }) {
   }
 
   const activeModuleList = Object.entries(modules).filter(([, on]) => !!on)
+  // Modules lost on switch — read from the backend's authoritative catalog when
+  // available, falling back to the mirrored static map.
+  const modsFor = (type) => catalog?.[type] || modulesForBusinessType(type)
   const losingModules = confirm
-    ? Object.keys(modulesForBusinessType(confirm.prev)).filter((k) => !modulesForBusinessType(confirm.value)[k])
+    ? Object.keys(modsFor(confirm.prev)).filter((k) => !modsFor(confirm.value)[k])
     : []
 
   return (

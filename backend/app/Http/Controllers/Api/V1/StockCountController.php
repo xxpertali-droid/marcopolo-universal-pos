@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Api\V1;
 
 use App\Http\Controllers\Controller;
+use App\Http\Controllers\Concerns\HandlesBulkActions;
 use App\Models\Inventory;
 use App\Models\Product;
 use App\Models\Setting;
@@ -10,11 +11,13 @@ use App\Models\StockAdjustment;
 use App\Models\StockCount;
 use App\Models\StockCountItem;
 use Illuminate\Http\Request;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
 class StockCountController extends Controller
 {
+    use HandlesBulkActions;
     /**
      * List stock counts (newest first), with branch/user/item count + variance.
      * Admin-only (a stocktake is a sensitive inventory operation).
@@ -69,10 +72,10 @@ class StockCountController extends Controller
 
             $products = Product::where(Setting::activeBusinessScope())->where('is_active', true)->get();
             foreach ($products as $product) {
-                $system = (int) $product->stock_quantity;
+                $system = round((float) $product->stock_quantity, 3);
                 if (! empty($data['branch_id'])) {
-                    $system = (int) Inventory::where('branch_id', $data['branch_id'])
-                        ->where('product_id', $product->id)->value('quantity') ?? 0;
+                    $system = round((float) (Inventory::where('branch_id', $data['branch_id'])
+                        ->where('product_id', $product->id)->value('quantity') ?? 0), 3);
                 }
                 StockCountItem::create([
                     'stock_count_id' => $count->id,
@@ -115,11 +118,12 @@ class StockCountController extends Controller
             return response()->json(['success' => false, 'message' => 'Item does not belong to this count.'], 422);
         }
 
-        $data = $request->validate(['counted_quantity' => 'required|integer|min:0']);
+        $data = $request->validate(['counted_quantity' => 'required|numeric|min:0']);
+        $counted = round((float) $data['counted_quantity'], 3);
 
         $item->update([
-            'counted_quantity' => $data['counted_quantity'],
-            'variance' => $data['counted_quantity'] - (int) $item->system_quantity,
+            'counted_quantity' => $counted,
+            'variance' => round($counted - (float) $item->system_quantity, 3),
         ]);
 
         return response()->json([
@@ -149,8 +153,8 @@ class StockCountController extends Controller
                 if ($item->counted_quantity === null) {
                     continue; // not counted — leave on-hand unchanged
                 }
-                $delta = (int) $item->variance;
-                if ($delta === 0) {
+                $delta = round((float) $item->variance, 3);
+                if (abs($delta) < 0.0005) {
                     continue;
                 }
 
@@ -163,12 +167,12 @@ class StockCountController extends Controller
                     $inv = Inventory::where('branch_id', $stockCount->branch_id)
                         ->where('product_id', $product->id)->first();
                     if ($inv) {
-                        $inv->update(['quantity' => (int) $item->counted_quantity]);
+                        $inv->update(['quantity' => round((float) $item->counted_quantity, 3)]);
                     } else {
                         Inventory::create([
                             'branch_id' => $stockCount->branch_id,
                             'product_id' => $product->id,
-                            'quantity' => (int) $item->counted_quantity,
+                            'quantity' => round((float) $item->counted_quantity, 3),
                         ]);
                     }
                     StockAdjustment::create([
@@ -177,8 +181,8 @@ class StockCountController extends Controller
                         'branch_id' => $stockCount->branch_id,
                         'type' => 'stocktake',
                         'quantity_change' => $delta,
-                        'stock_before' => (int) $item->system_quantity,
-                        'stock_after' => (int) $item->counted_quantity,
+                        'stock_before' => round((float) $item->system_quantity, 3),
+                        'stock_after' => round((float) $item->counted_quantity, 3),
                         'reason' => 'Stock count #'.$stockCount->id,
                     ]);
                 } else {
@@ -225,5 +229,49 @@ class StockCountController extends Controller
         $stockCount->delete();
 
         return response()->json(['success' => true, 'message' => 'Stock count deleted']);
+    }
+
+    /**
+     * Bulk stock-count actions (admin). Stock counts are operational snapshots,
+     * not financial history; only OPEN counts can be deleted/cancelled (a
+     * completed count has already adjusted stock). Scoped via the count's items'
+     * products belonging to the active business type.
+     * Supported: delete, cancel.
+     */
+    public function bulk(Request $request)
+    {
+        $query = StockCount::query()
+            ->whereHas('items.product', fn ($q) => $q->where(Setting::activeBusinessScope()));
+
+        return $this->bulkAction($request, $query, [
+            'delete' => function (Collection $rows) {
+                $deleted = 0;
+                $skipped = [];
+                foreach ($rows as $row) {
+                    if ($row->status !== 'open') {
+                        $skipped[] = $row->id;
+                        continue;
+                    }
+                    $row->delete();
+                    $deleted++;
+                }
+
+                return ['processed' => $deleted, 'skipped' => $skipped];
+            },
+            'cancel' => function (Collection $rows) {
+                $cancelled = 0;
+                $skipped = [];
+                foreach ($rows as $row) {
+                    if ($row->status !== 'open') {
+                        $skipped[] = $row->id;
+                        continue;
+                    }
+                    $row->update(['status' => 'cancelled', 'completed_at' => now()]);
+                    $cancelled++;
+                }
+
+                return ['processed' => $cancelled, 'skipped' => $skipped];
+            },
+        ], 'stock counts', null);
     }
 }

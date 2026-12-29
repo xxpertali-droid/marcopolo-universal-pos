@@ -206,6 +206,34 @@ class PurchaseTest extends TestCase
         ])->assertStatus(401);
     }
 
+    /**
+     * Regression: a purchase whose line total exceeds Rs 99,999,999.99 must not
+     * fail with SQLSTATE[22003] "Out of range value for column 'subtotal'".
+     * decimal(10,2) capped money at ~100M; widened to decimal(12,2) so large
+     * wholesale/catering purchases (unit_cost × quantity) persist.
+     */
+    public function test_purchase_accepts_line_total_beyond_100_million(): void
+    {
+        $admin = $this->user('admin');
+        Sanctum::actingAs($admin);
+        $supplier = Supplier::create(['name' => 'Bulk Co.', 'phone' => '+1000111000']);
+        $product = $this->product(stock: 5);
+
+        // 150,000 units × 1,000 = 150,000,000 — past the old decimal(10,2) cap.
+        $r = $this->postJson('/api/v1/purchases', [
+            'supplier_id' => $supplier->id,
+            'items' => [['product_id' => $product->id, 'quantity' => 150000, 'unit_cost' => 1000]],
+            'paid_amount' => 0,
+            'reference' => 'PUR-BULK',
+        ]);
+
+        $r->assertStatus(201)
+            ->assertJsonPath('data.subtotal', '150000000.00')
+            ->assertJsonPath('data.total', '150000000.00');
+        $this->assertDatabaseHas('purchases', ['reference' => 'PUR-BULK', 'subtotal' => '150000000.00', 'total' => '150000000.00']);
+        $this->assertDatabaseHas('purchase_items', ['purchase_id' => $r->json('data.id'), 'quantity' => 150000, 'unit_cost' => '1000.00', 'line_total' => '150000000.00']);
+    }
+
     public function test_index_filters_purchases_by_supplier(): void
     {
         Sanctum::actingAs($this->user('admin'));

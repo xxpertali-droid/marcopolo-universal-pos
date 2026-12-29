@@ -1,6 +1,8 @@
 import { useMemo, useState } from 'react'
 import { PrimaryBtn, GhostBtn, fmt } from './ui.jsx'
 import { useLocale } from '../i18n/LocaleContext.jsx'
+import { useCurrency } from '../utils/currency.js'
+
 
 // Product variant picker shown when a cashier adds a product that has variants
 // (e.g. a garment in sizes/colours, an electronic in storage options). The
@@ -10,6 +12,7 @@ import { useLocale } from '../i18n/LocaleContext.jsx'
 // required (no t("variantModal.baseProduct") fallback) because a variant-only product cannot
 // be sold as the plain product.
 export default function VariantModal({ product, onClose, onConfirm }) {
+  useCurrency()
   const { t } = useLocale()
   const [sel, setSel] = useState(null)
 

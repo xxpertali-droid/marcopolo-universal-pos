@@ -466,4 +466,169 @@ trait HandlesBulkActions
             'data' => $result,
         ]);
     }
+
+    /**
+     * Generic bulk-edit engine shared by every module.
+     *
+     * The caller passes the already-resolved, already-scoped collection plus a
+     * field spec. Only fields explicitly present in `$fields` are written — every
+     * other attribute on a record is preserved untouched. Numeric fields accept
+     * the replace / increase / decrease / percent_increase / percent_decrease
+     * strategies; a `preview` request returns the computed changes without
+     * writing anything.
+     *
+     * Field spec shape:
+     *   'key' => ['type' => 'string'|'number'|'bool'|'fk', 'numeric' => bool,
+     *             'model' => ModelClass, 'scope' => 'business'|null]
+     *
+     * Foreign-key fields are ownership-checked against the active business BEFORE
+     * any row is touched; an out-of-scope target fails the whole edit rather than
+     * silently writing a dangling reference.
+     *
+     * @param  array<string, array<string, mixed>>  $spec
+     * @return array{processed: int, failed: int, rows: array<int, array<string, mixed>>, errors: array<int, string>}
+     */
+    protected function bulkEditFields(
+        Collection $rows,
+        array $fields,
+        array $spec,
+        string $strategy = 'replace',
+        bool $preview = false
+    ): array {
+        $allowed = array_keys($spec);
+        $strategy = in_array($strategy, ['replace', 'increase', 'decrease', 'percent_increase', 'percent_decrease'], true)
+            ? $strategy
+            : 'replace';
+
+        // Reject unknown fields outright — never write an arbitrary column.
+        $unknown = array_diff(array_keys($fields), $allowed);
+        if ($unknown !== []) {
+            return [
+                'processed' => 0,
+                'failed' => $rows->count(),
+                'rows' => [],
+                'errors' => ['Unsupported field(s): '.implode(', ', $unknown).'.'],
+            ];
+        }
+
+        // Validate any foreign-key target belongs to the active business.
+        foreach ($spec as $key => $meta) {
+            if (($meta['type'] ?? null) !== 'fk' || empty($fields[$key])) {
+                continue;
+            }
+            $model = $meta['model'] ?? null;
+            if (! $model || ! class_exists($model)) {
+                return ['processed' => 0, 'failed' => $rows->count(), 'rows' => [], 'errors' => ["Invalid target for {$key}."]];
+            }
+            $target = $this->resolveBulkTarget($model, (int) $fields[$key], $meta['scope'] ?? 'business_type');
+            if ($target === null) {
+                return [
+                    'processed' => 0,
+                    'failed' => $rows->count(),
+                    'rows' => [],
+                    'errors' => ["The selected {$key} does not belong to the active business."],
+                ];
+            }
+        }
+
+        $processed = 0;
+        $failed = 0;
+        $previewRows = [];
+        $errors = [];
+
+        foreach ($rows as $row) {
+            try {
+                $changes = [];
+                foreach ($fields as $key => $value) {
+                    if ($value === null || $value === '') {
+                        continue;
+                    }
+                    $meta = $spec[$key];
+                    $type = $meta['type'] ?? 'string';
+
+                    if ($type === 'number') {
+                        if (! empty($meta['numeric'])) {
+                            $changes[$key] = $this->applyNumericStrategy($row->{$key}, $strategy, $value);
+                        } else {
+                            $changes[$key] = $value + 0;
+                        }
+                    } elseif ($type === 'bool') {
+                        $changes[$key] = filter_var($value, FILTER_VALIDATE_BOOLEAN, FILTER_NULL_ON_FAILURE) ?? (bool) $value;
+                    } elseif ($type === 'fk') {
+                        // Only a self-referencing field (e.g. category.parent_id)
+                        // must never point a record at itself — a normal FK like
+                        // group_id can legitimately equal the row's own id.
+                        if (! empty($meta['self_ref']) && (int) $value === (int) $row->getKey()) {
+                            continue;
+                        }
+                        $changes[$key] = (int) $value;
+                    } else {
+                        $changes[$key] = (string) $value;
+                    }
+                }
+
+                if ($preview) {
+                    $previewRows[] = ['id' => $row->id, 'name' => $this->bulkRowLabel($row), 'changes' => $changes];
+                    continue;
+                }
+
+                if ($changes !== []) {
+                    $row->update($changes);
+                    $processed++;
+                }
+            } catch (\Throwable $e) {
+                $failed++;
+                $errors[] = "Record #{$row->id}: {$e->getMessage()}";
+            }
+        }
+
+        return [
+            'processed' => $processed,
+            'failed' => $failed,
+            'rows' => $previewRows,
+            'errors' => $errors,
+        ];
+    }
+
+    /**
+     * Human label for a record in a bulk preview table (name / title / number).
+     */
+    protected function bulkRowLabel(Model $row): string
+    {
+        foreach (['name', 'title', 'order_number', 'quotation_number', 'reference', 'guest_name'] as $key) {
+            if (! empty($row->{$key})) {
+                return (string) $row->{$key};
+            }
+        }
+
+        return '#'.$row->getKey();
+    }
+
+    /**
+     * Convenience bulk-edit closure for a controller's `edit` action.
+     *
+     * @param  array<string, array<string, mixed>>  $spec
+     */
+    protected function bulkEditAction(Request $request, Collection $rows, array $spec): array
+    {
+        $data = $request->validate([
+            'fields' => 'required|array',
+            'strategy' => 'sometimes|string|in:replace,increase,decrease,percent_increase,percent_decrease',
+            'preview' => 'sometimes|boolean',
+        ]);
+
+        $result = $this->bulkEditFields(
+            $rows,
+            $data['fields'],
+            $spec,
+            $data['strategy'] ?? 'replace',
+            ! empty($data['preview'])
+        );
+
+        if (! empty($data['preview'])) {
+            return ['processed' => count($result['rows']), 'failed' => $result['failed'], 'rows' => $result['rows'], 'errors' => $result['errors']];
+        }
+
+        return $result;
+    }
 }

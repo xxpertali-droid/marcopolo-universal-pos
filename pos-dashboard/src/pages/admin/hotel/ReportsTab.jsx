@@ -3,8 +3,11 @@ import api from '../../../api/client.js'
 import { Card, EmptyState, inputCls, labelCls, GhostBtn, fmt, ErrorBanner, LoadingState } from '../../../components/ui.jsx'
 import { backendError, todayLocal, addDays, fmtShort } from './helpers.js'
 import { useLocale } from '../../../i18n/LocaleContext.jsx'
+import { useCurrency } from '../../../utils/currency.js'
+
 
 export default function ReportsTab() {
+  useCurrency()
   const { t } = useLocale()
   // Built inside the component because the labels need the active locale.
   const SUB_TABS = [

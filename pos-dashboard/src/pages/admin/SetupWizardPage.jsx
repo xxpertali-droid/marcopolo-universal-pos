@@ -14,7 +14,7 @@ import { useLocale } from '../../i18n/LocaleContext.jsx'
 // never deletes existing data. A full safety backup is taken first, and a
 // confirmation step explains which modules will become available/unavailable.
 export default function SetupWizardPage() {
-  const { businessType, businessTypes, activeModules, superOwner, reload } = useBusiness()
+  const { businessType, businessTypes, activeModules, superOwner, reload, settings } = useBusiness()
   const { t } = useLocale()
   const [pending, setPending] = useState(null) // type value awaiting confirmation
   const [busy, setBusy] = useState(false)
@@ -92,7 +92,9 @@ export default function SetupWizardPage() {
           const info = BUSINESS_TYPES[value]
           const enabled = supported.has(value)
           const isCurrent = normalizeBusinessType(businessType) === normalizeBusinessType(value)
-          const mods = BUSINESS_MODULES[value] || {}
+          // Authoritative module map from the backend (module_catalog); the
+          // static BUSINESS_MODULES is only a fallback before the snapshot loads.
+          const mods = settings?.module_catalog?.[value] || BUSINESS_MODULES[value] || {}
           return (
             <Card key={value} className={`p-5 flex flex-col ${isCurrent ? 'ring-2 ring-emerald-500' : ''}`}>
               <div className="flex items-center gap-3">

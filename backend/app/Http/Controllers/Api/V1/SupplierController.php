@@ -161,7 +161,20 @@ class SupplierController extends Controller
             'delete' => fn (Collection $rows) => $this->bulkDelete($rows),
             'activate' => fn (Collection $rows) => $this->bulkSetActive($rows, true),
             'deactivate' => fn (Collection $rows) => $this->bulkSetActive($rows, false),
+            'edit' => fn (Collection $rows) => $this->bulkEditSuppliers($request, $rows),
         ], 'suppliers');
+    }
+
+    /**
+     * Bulk-edit supplier segmentation fields. Only fields explicitly selected
+     * are written; everything else on the supplier is preserved.
+     */
+    private function bulkEditSuppliers(Request $request, Collection $rows): array
+    {
+        return $this->bulkEditAction($request, $rows, [
+            'group_id' => ['type' => 'fk', 'model' => \App\Models\SupplierGroup::class, 'scope' => null],
+            'is_active' => ['type' => 'bool'],
+        ]);
     }
 
     /**

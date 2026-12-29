@@ -5,6 +5,12 @@ import { Icon } from '../../icons.jsx'
 import { useBusiness } from '../../context/BusinessContext.jsx'
 import { formatDate, formatDateTime } from '../../utils/date.js'
 import { useLocale } from '../../i18n/LocaleContext.jsx'
+import { useSelectableTable } from '../../hooks/useSelectableTable.js'
+import { SelectionCheckbox } from '../../components/SelectionCheckbox.jsx'
+import { BulkSelectionToolbar } from '../../components/BulkSelectionToolbar.jsx'
+import { BulkConfirmModal } from '../../components/BulkConfirmModal.jsx'
+import { BulkResultModal } from '../../components/BulkResultModal.jsx'
+import { bulk } from '../../utils/bulkApi.js'
 
 // {t("backup.backupRestore")} module — real mysqldump + files ZIP, {t("backup.safetyBackup")} before
 // restore, scheduled + retention, history that doubles as the error log.
@@ -70,6 +76,11 @@ export default function BackupRestorePage() {
   const [verifyResult, setVerifyResult] = useState(null)
   const [confirmUpload, setConfirmUpload] = useState(null) // pending uploaded file
   const uploadRef = useRef(null)
+  const [confirmBulk, setConfirmBulk] = useState(false)
+  const [bulkBusy, setBulkBusy] = useState(false)
+  const [bulkResult, setBulkResult] = useState(null)
+
+  const sel = useSelectableTable({ rows: items, getId: (r) => r.id })
 
   const load = useCallback(async () => {
     setLoading(true)
@@ -156,6 +167,18 @@ export default function BackupRestorePage() {
     } catch (e) { setError(e.response?.data?.message || t("backup.couldNotDeleteBackup")) } finally { setBusy(false) }
   }
 
+  const runBulk = async (action) => {
+    setBulkBusy(true); setError(''); setMessage('')
+    try {
+      const res = await bulk('backups', sel.selectedIds, action)
+      sel.clear(); setConfirmBulk(false)
+      setBulkResult(res.data.data)
+      await load()
+    } catch (e) {
+      setError(backendError(e) || t('bulk.error')); setConfirmBulk(false)
+    } finally { setBulkBusy(false) }
+  }
+
   const runCleanup = async () => {
     setBusy(true); setError(''); setMessage('')
     try {
@@ -220,6 +243,13 @@ export default function BackupRestorePage() {
       {error && <ErrorBanner message={error} />}
       {message && <div className="bg-emerald-50 text-emerald-700 rounded-xl px-4 py-3 text-sm">{message}</div>}
 
+      <BulkSelectionToolbar
+        {...sel.toolbarProps}
+        actions={canManageConfig ? [
+          { key: 'delete', label: t('bulk.delete'), icon: 'trash', tone: 'danger', onClick: () => setConfirmBulk(true) },
+        ] : []}
+      />
+
       {/* Stats */}
       <div className="grid grid-cols-2 lg:grid-cols-5 gap-4">
         <Stat label={t("backup.totalBackups")} value={stats.count ?? 0} />
@@ -245,6 +275,7 @@ export default function BackupRestorePage() {
               <table className="min-w-full divide-y divide-slate-100">
                 <thead>
                   <tr className="bg-slate-50 text-xs font-semibold uppercase tracking-wide text-slate-500">
+                    <th className="px-5 py-3 text-start w-10"><SelectionCheckbox {...sel.headerProps} label={t('bulk.selectAll')} /></th>
                     <th className="px-5 py-3 text-start">{t('common.name')}</th>
                     <th className="px-5 py-3 text-start">{t('common.type')}</th>
                     <th className="px-5 py-3 text-start">{t('common.scope')}</th>
@@ -256,7 +287,8 @@ export default function BackupRestorePage() {
                 </thead>
                 <tbody className="divide-y divide-slate-100">
                   {items.map((row) => (
-                    <tr key={row.id} className="hover:bg-slate-50/60">
+                    <tr key={row.id} className={`hover:bg-slate-50/60 ${sel.isSelected(row.id) ? 'bg-navy-50/60' : ''}`}>
+                      <td className="px-5 py-3"><SelectionCheckbox checked={sel.isSelected(row.id)} onChange={() => sel.toggle(row.id)} /></td>
                       <td className="px-5 py-3 text-sm font-medium text-slate-700">{row.filename}</td>
                       <td className="px-5 py-3 text-sm text-slate-600">{row.type}</td>
                       <td className="px-5 py-3 text-sm text-slate-600">{row.scope}</td>
@@ -448,6 +480,16 @@ export default function BackupRestorePage() {
           </div>
         </div>
       )}
+
+      <BulkConfirmModal
+        open={confirmBulk}
+        count={sel.selectedCount}
+        message={t('bulk.confirmDelete').replace('{count}', sel.selectedCount)}
+        busy={bulkBusy}
+        onCancel={() => setConfirmBulk(false)}
+        onConfirm={() => runBulk('delete')}
+      />
+      <BulkResultModal result={bulkResult} onClose={() => setBulkResult(null)} />
     </div>
   )
 }

@@ -5,6 +5,12 @@ import { Icon } from '../../icons.jsx'
 import { useLocale } from '../../i18n/LocaleContext.jsx'
 import { useCurrency } from '../../utils/currency.js'
 import { formatDateTime } from '../../utils/date.js'
+import { useSelectableTable } from '../../hooks/useSelectableTable.js'
+import { SelectionCheckbox } from '../../components/SelectionCheckbox.jsx'
+import { BulkSelectionToolbar } from '../../components/BulkSelectionToolbar.jsx'
+import { BulkConfirmModal } from '../../components/BulkConfirmModal.jsx'
+import { BulkResultModal } from '../../components/BulkResultModal.jsx'
+import { bulk } from '../../utils/bulkApi.js'
 
 const dt = (iso) => (iso ? formatDateTime(iso, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : '—')
 
@@ -23,6 +29,11 @@ export default function StockCountsPage() {
   const [detail, setDetail] = useState(null)
   const [counts, setCounts] = useState({}) // itemId -> counted qty string
   const [busy, setBusy] = useState(false)
+  const [confirmBulk, setConfirmBulk] = useState(null) // 'delete' | 'cancel'
+  const [bulkBusy, setBulkBusy] = useState(false)
+  const [bulkResult, setBulkResult] = useState(null)
+
+  const sel = useSelectableTable({ rows, getId: (c) => c.id })
 
   const load = useCallback(async (p = 1) => {
     setLoading(true)
@@ -120,6 +131,18 @@ export default function StockCountsPage() {
     } finally { setBusy(false) }
   }
 
+  const runBulk = async (action) => {
+    setBulkBusy(true); setError('')
+    try {
+      const res = await bulk('stock-counts', sel.selectedIds, action)
+      sel.clear(); setConfirmBulk(null)
+      setBulkResult(res.data.data)
+      await load(page)
+    } catch (e) {
+      setError(e.response?.data?.message || t('bulk.error')); setConfirmBulk(null)
+    } finally { setBulkBusy(false) }
+  }
+
   return (
     <div className="space-y-6">
       <PageHeader title={t('nav.stockCounts')} subtitle={t('stockCounts.subtitle')}>
@@ -127,6 +150,14 @@ export default function StockCountsPage() {
       </PageHeader>
 
       {error && <ErrorBanner message={error} />}
+
+      <BulkSelectionToolbar
+        {...sel.toolbarProps}
+        actions={[
+          { key: 'cancel', label: t('stockCounts.cancel'), icon: 'x', tone: 'default', onClick: () => setConfirmBulk('cancel') },
+          { key: 'delete', label: t('bulk.delete'), icon: 'trash', tone: 'danger', onClick: () => setConfirmBulk('delete') },
+        ]}
+      />
 
       {showStart && (
         <form onSubmit={start} className="bg-white rounded-2xl p-5 shadow-sm ring-1 ring-slate-200/60 grid grid-cols-1 sm:grid-cols-3 gap-4 items-end">
@@ -145,6 +176,7 @@ export default function StockCountsPage() {
       <TableShell>
         <thead>
           <tr className="border-b border-slate-100 bg-slate-50/60">
+            <th className={`${thCls} w-10`}><SelectionCheckbox {...sel.headerProps} label={t('bulk.selectAll')} /></th>
             <th className={thCls}>{t('common.date')}</th>
             <th className={thCls}>{t('stockCounts.branch')}</th>
             <th className={`${thCls} text-right`}>{t('orders.items')}</th>
@@ -155,7 +187,8 @@ export default function StockCountsPage() {
         </thead>
         <tbody className="divide-y divide-slate-100">
           {rows.map((c) => (
-            <tr key={c.id} className="hover:bg-slate-50">
+            <tr key={c.id} className={`hover:bg-slate-50 ${sel.isSelected(c.id) ? 'bg-navy-50/60' : ''}`}>
+              <td className={tdCls}><SelectionCheckbox checked={sel.isSelected(c.id)} onChange={() => sel.toggle(c.id)} /></td>
               <td className={`${tdCls} text-slate-500 whitespace-nowrap`}>{dt(c.started_at)}</td>
               <td className={`${tdCls} text-slate-700`}>{c.branch?.name || t('stockCounts.allBranches')}</td>
               <td className={`${tdCls} text-right`}>{c.items_count}</td>
@@ -240,6 +273,21 @@ export default function StockCountsPage() {
           </div>
         </div>
       )}
+
+      <BulkConfirmModal
+        open={!!confirmBulk}
+        count={sel.selectedCount}
+        title={confirmBulk === 'cancel' ? t('stockCounts.cancel') : t('bulk.confirmTitle')}
+        message={confirmBulk === 'cancel'
+          ? t('stockCounts.cancel') + ' — ' + t('bulk.selected').replace('{count}', sel.selectedCount)
+          : t('bulk.confirmDelete').replace('{count}', sel.selectedCount)}
+        confirmLabel={confirmBulk === 'cancel' ? t('stockCounts.cancel') : t('bulk.delete')}
+        tone={confirmBulk === 'cancel' ? 'primary' : 'danger'}
+        busy={bulkBusy}
+        onCancel={() => setConfirmBulk(null)}
+        onConfirm={() => runBulk(confirmBulk)}
+      />
+      <BulkResultModal result={bulkResult} onClose={() => setBulkResult(null)} />
     </div>
   )
 }

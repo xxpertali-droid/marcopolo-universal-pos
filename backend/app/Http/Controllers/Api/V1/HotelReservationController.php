@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Api\V1;
 
+use App\Http\Controllers\Concerns\HandlesBulkActions;
 use App\Http\Controllers\Controller;
 use App\Models\HotelFolio;
 use App\Models\HotelGuest;
@@ -9,12 +10,14 @@ use App\Models\HotelHousekeepingTask;
 use App\Models\HotelReservation;
 use App\Models\HotelRoom;
 use Illuminate\Http\Request;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 
 class HotelReservationController extends Controller
 {
+    use HandlesBulkActions;
     public function index(Request $request)
     {
         $per = min(max((int) $request->input('per_page', 20), 1), 100);
@@ -136,6 +139,49 @@ class HotelReservationController extends Controller
             'success' => true,
             'message' => 'Reservation deleted successfully',
         ]);
+    }
+
+    /**
+     * Bulk reservation actions (admin, module-gated). Reservations are
+     * platform-level rows with no business_type column.
+     * Supported: delete (frees the held room, like the single delete), cancel
+     * (only reserved/checked_in rows are cancelled).
+     */
+    public function bulk(Request $request)
+    {
+        return $this->bulkAction($request, HotelReservation::query(), [
+            'delete' => function (Collection $rows) {
+                $deleted = 0;
+                DB::transaction(function () use ($rows, &$deleted) {
+                    foreach ($rows as $row) {
+                        $roomId = $row->room_id;
+                        $wasLive = in_array($row->status, ['reserved', 'checked_in'], true);
+                        $row->delete();
+                        if ($wasLive && $roomId) {
+                            $this->syncRoomStatus(HotelRoom::find($roomId));
+                        }
+                        $deleted++;
+                    }
+                });
+
+                return ['processed' => $deleted];
+            },
+            'cancel' => function (Collection $rows) {
+                $cancelled = 0;
+                $skipped = [];
+                foreach ($rows as $row) {
+                    if (! in_array($row->status, ['reserved', 'checked_in'], true)) {
+                        $skipped[] = $row->id;
+                        continue;
+                    }
+                    $row->update(['status' => 'cancelled']);
+                    $this->syncRoomStatus(HotelRoom::find($row->room_id));
+                    $cancelled++;
+                }
+
+                return ['processed' => $cancelled, 'skipped' => $skipped];
+            },
+        ], 'reservations', null);
     }
 
     /**

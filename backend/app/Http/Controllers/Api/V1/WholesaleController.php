@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Api\V1;
 
 use App\Http\Controllers\Controller;
+use App\Http\Controllers\Concerns\HandlesBulkActions;
 use App\Models\Cheque;
 use App\Models\Customer;
 use App\Models\DeliveryChallan;
@@ -12,6 +13,7 @@ use App\Models\Salesman;
 use App\Models\Setting;
 use App\Services\AuditService;
 use Illuminate\Http\Request;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
@@ -27,6 +29,8 @@ use Illuminate\Validation\ValidationException;
  */
 class WholesaleController extends Controller
 {
+    use HandlesBulkActions;
+
     public const PRICE_LEVELS = ['retail', 'wholesale', 'dealer'];
 
     // ---- Price levels -------------------------------------------------------
@@ -197,6 +201,93 @@ class WholesaleController extends Controller
         $cheque->delete();
 
         return response()->json(['success' => true, 'message' => 'Cheque deleted']);
+    }
+
+    // ---- Bulk actions -------------------------------------------------------
+
+    /**
+     * Bulk salesman actions (admin, module-gated). Scoped to the active business.
+     * Supported: delete (blocked when a salesman still has assigned customers),
+     * activate, deactivate, edit (commission_percent / phone / is_active).
+     */
+    public function bulkSalesmen(Request $request)
+    {
+        return $this->bulkAction($request, Salesman::query(), [
+            'delete' => function (Collection $rows) {
+                $deleted = 0;
+                $skipped = [];
+                foreach ($rows as $row) {
+                    if ($row->customers()->exists()) {
+                        $skipped[] = $row->id;
+                        continue;
+                    }
+                    $row->delete();
+                    $deleted++;
+                }
+
+                return ['processed' => $deleted, 'skipped' => $skipped];
+            },
+            'activate' => fn (Collection $rows) => $this->bulkSetActive($rows, true),
+            'deactivate' => fn (Collection $rows) => $this->bulkSetActive($rows, false),
+            'edit' => fn (Collection $rows) => $this->bulkEditAction($request, $rows, [
+                'commission_percent' => ['type' => 'number'],
+                'phone' => ['type' => 'string'],
+                'is_active' => ['type' => 'bool'],
+            ]),
+        ], 'salesmen');
+    }
+
+    /**
+     * Bulk route actions. Supported: delete (blocked when customers are assigned),
+     * activate, deactivate, edit (name / is_active).
+     */
+    public function bulkRoutes(Request $request)
+    {
+        return $this->bulkAction($request, Route::query(), [
+            'delete' => function (Collection $rows) {
+                $deleted = 0;
+                $skipped = [];
+                foreach ($rows as $row) {
+                    if ($row->customers()->exists()) {
+                        $skipped[] = $row->id;
+                        continue;
+                    }
+                    $row->delete();
+                    $deleted++;
+                }
+
+                return ['processed' => $deleted, 'skipped' => $skipped];
+            },
+            'activate' => fn (Collection $rows) => $this->bulkSetActive($rows, true),
+            'deactivate' => fn (Collection $rows) => $this->bulkSetActive($rows, false),
+            'edit' => fn (Collection $rows) => $this->bulkEditAction($request, $rows, [
+                'name' => ['type' => 'string'],
+                'is_active' => ['type' => 'bool'],
+            ]),
+        ], 'routes');
+    }
+
+    /**
+     * Bulk cheque actions. Supported: delete, set-status (pending/cleared/
+     * bounced/cancelled).
+     */
+    public function bulkCheques(Request $request)
+    {
+        return $this->bulkAction($request, Cheque::query(), [
+            'delete' => fn (Collection $rows) => $this->bulkDelete($rows),
+            'set-status' => function (Collection $rows) use ($request) {
+                $data = $request->validate([
+                    'status' => ['required', Rule::in(['pending', 'cleared', 'bounced', 'cancelled'])],
+                ]);
+                $updated = 0;
+                foreach ($rows as $row) {
+                    $row->update(['status' => $data['status']]);
+                    $updated++;
+                }
+
+                return ['processed' => $updated];
+            },
+        ], 'cheques');
     }
 
     // ---- Reports ------------------------------------------------------------

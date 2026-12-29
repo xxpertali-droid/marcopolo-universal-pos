@@ -3,6 +3,13 @@ import api from '../../api/client.js'
 import { Card, EmptyState, inputCls, labelCls, PrimaryBtn, GhostBtn, fmt } from '../../components/ui.jsx'
 import { ModuleHeader, ModuleTabs } from '../../components/admin/ModuleShell.jsx'
 import { useLocale } from '../../i18n/LocaleContext.jsx'
+import { useCurrency } from '../../utils/currency.js'
+import { useSelectableTable } from '../../hooks/useSelectableTable.js'
+import { SelectionCheckbox } from '../../components/SelectionCheckbox.jsx'
+import { BulkSelectionToolbar } from '../../components/BulkSelectionToolbar.jsx'
+import { BulkConfirmModal } from '../../components/BulkConfirmModal.jsx'
+import { BulkResultModal } from '../../components/BulkResultModal.jsx'
+import { bulk } from '../../utils/bulkApi.js'
 
 // Wholesale Store vertical (module: wholesale_store):
 //  1. Price levels (retail / wholesale / dealer — auto-applied at billing)
@@ -69,12 +76,29 @@ function SalesmenTab() {
   const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState('')
   const [msg, setMsg] = useState('')
+  const [confirmBulk, setConfirmBulk] = useState(false)
+  const [bulkBusy, setBulkBusy] = useState(false)
+  const [bulkResult, setBulkResult] = useState(null)
+
+  const sel = useSelectableTable({ rows, getId: (s) => s.id })
 
   const load = useCallback(async () => {
     try { const r = await api.get('/wholesale/salesmen'); setRows(toList(r.data?.data)) }
     catch (e) { setError(e.response?.data?.message || t('wholesale.errSalesmen')) }
   }, [t])
   useEffect(() => { load() }, [load])
+
+  const runBulk = async (action) => {
+    setBulkBusy(true); setError('')
+    try {
+      const res = await bulk('wholesale/salesmen', sel.selectedIds, action)
+      sel.clear(); setConfirmBulk(false)
+      setBulkResult(res.data.data)
+      await load()
+    } catch (e) {
+      setError(e.response?.data?.message || t('bulk.error')); setConfirmBulk(false)
+    } finally { setBulkBusy(false) }
+  }
 
   const create = async (e) => {
     e.preventDefault(); if (submitting) return
@@ -102,24 +126,44 @@ function SalesmenTab() {
       </form>
       {msg && <p className="text-sm text-emerald-600 mt-3">{msg}</p>}
       {error && <p className="text-sm text-rose-600 mt-3">{error}</p>}
+      <div className="mt-4">
+        <BulkSelectionToolbar
+          {...sel.toolbarProps}
+          actions={[
+            { key: 'activate', label: t('bulk.activate'), icon: 'power', tone: 'default', onClick: () => runBulk('activate') },
+            { key: 'deactivate', label: t('bulk.deactivate'), icon: 'power', tone: 'default', onClick: () => runBulk('deactivate') },
+            { key: 'delete', label: t('bulk.delete'), icon: 'trash', tone: 'danger', onClick: () => setConfirmBulk(true) },
+          ]}
+        />
+      </div>
       <div className="mt-6 overflow-auto rounded-lg border border-slate-200">
         <div className="overflow-x-auto"><table className="w-full text-sm">
           <thead className="bg-slate-50 text-slate-500 text-left">
-            <tr><th className="px-3 py-2 font-medium">{t('common.name')}</th><th className="px-3 py-2 font-medium">{t('wholesale.phone')}</th><th className="px-3 py-2 font-medium text-right">{t('wholesale.commission')}</th><th className="px-3 py-2 font-medium text-right">{t('common.actions')}</th></tr>
+            <tr><th className="px-3 py-2 w-8"><SelectionCheckbox {...sel.headerProps} label={t('bulk.selectAll')} /></th><th className="px-3 py-2 font-medium">{t('common.name')}</th><th className="px-3 py-2 font-medium">{t('wholesale.phone')}</th><th className="px-3 py-2 font-medium text-right">{t('wholesale.commission')}</th><th className="px-3 py-2 font-medium text-right">{t('common.actions')}</th></tr>
           </thead>
           <tbody>
             {rows.map((s) => (
-              <tr key={s.id} className="border-t border-slate-100">
+              <tr key={s.id} className={`border-t border-slate-100 ${sel.isSelected(s.id) ? 'bg-navy-50/60' : ''}`}>
+                <td className="px-3 py-2"><SelectionCheckbox checked={sel.isSelected(s.id)} onChange={() => sel.toggle(s.id)} /></td>
                 <td className="px-3 py-2 text-slate-700">{s.name}</td>
                 <td className="px-3 py-2 text-slate-500">{s.phone || '—'}</td>
                 <td className="px-3 py-2 text-right">{s.commission_percent}%</td>
                 <td className="px-3 py-2 text-right"><GhostBtn onClick={() => remove(s)} className="!py-1 !px-2 text-xs">{t('common.delete')}</GhostBtn></td>
               </tr>
             ))}
-            {rows.length === 0 && <tr><td colSpan="4" className="px-3 py-6 text-center text-slate-400">{t('wholesale.noSalesmen')}</td></tr>}
+            {rows.length === 0 && <tr><td colSpan="5" className="px-3 py-6 text-center text-slate-400">{t('wholesale.noSalesmen')}</td></tr>}
           </tbody>
         </table></div>
       </div>
+      <BulkConfirmModal
+        open={confirmBulk}
+        count={sel.selectedCount}
+        message={t('bulk.confirmDelete').replace('{count}', sel.selectedCount)}
+        busy={bulkBusy}
+        onCancel={() => setConfirmBulk(false)}
+        onConfirm={() => runBulk('delete')}
+      />
+      <BulkResultModal result={bulkResult} onClose={() => setBulkResult(null)} />
     </Card>
   )
 }
@@ -132,12 +176,29 @@ function RoutesTab() {
   const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState('')
   const [msg, setMsg] = useState('')
+  const [confirmBulk, setConfirmBulk] = useState(false)
+  const [bulkBusy, setBulkBusy] = useState(false)
+  const [bulkResult, setBulkResult] = useState(null)
+
+  const sel = useSelectableTable({ rows, getId: (r) => r.id })
 
   const load = useCallback(async () => {
     try { const r = await api.get('/wholesale/routes'); setRows(toList(r.data?.data)) }
     catch (e) { setError(e.response?.data?.message || t('wholesale.errRoutes')) }
   }, [t])
   useEffect(() => { load() }, [load])
+
+  const runBulk = async (action) => {
+    setBulkBusy(true); setError('')
+    try {
+      const res = await bulk('wholesale/routes', sel.selectedIds, action)
+      sel.clear(); setConfirmBulk(false)
+      setBulkResult(res.data.data)
+      await load()
+    } catch (e) {
+      setError(e.response?.data?.message || t('bulk.error')); setConfirmBulk(false)
+    } finally { setBulkBusy(false) }
+  }
 
   const create = async (e) => {
     e.preventDefault(); if (submitting) return
@@ -162,40 +223,78 @@ function RoutesTab() {
       </form>
       {msg && <p className="text-sm text-emerald-600 mt-3">{msg}</p>}
       {error && <p className="text-sm text-rose-600 mt-3">{error}</p>}
+      <div className="mt-4">
+        <BulkSelectionToolbar
+          {...sel.toolbarProps}
+          actions={[
+            { key: 'activate', label: t('bulk.activate'), icon: 'power', tone: 'default', onClick: () => runBulk('activate') },
+            { key: 'deactivate', label: t('bulk.deactivate'), icon: 'power', tone: 'default', onClick: () => runBulk('deactivate') },
+            { key: 'delete', label: t('bulk.delete'), icon: 'trash', tone: 'danger', onClick: () => setConfirmBulk(true) },
+          ]}
+        />
+      </div>
       <div className="mt-6 overflow-auto rounded-lg border border-slate-200">
         <div className="overflow-x-auto"><table className="w-full text-sm">
           <thead className="bg-slate-50 text-slate-500 text-left">
-            <tr><th className="px-3 py-2 font-medium">{t('common.name')}</th><th className="px-3 py-2 font-medium text-right">{t('common.actions')}</th></tr>
+            <tr><th className="px-3 py-2 w-8"><SelectionCheckbox {...sel.headerProps} label={t('bulk.selectAll')} /></th><th className="px-3 py-2 font-medium">{t('common.name')}</th><th className="px-3 py-2 font-medium text-right">{t('common.actions')}</th></tr>
           </thead>
           <tbody>
             {rows.map((r) => (
-              <tr key={r.id} className="border-t border-slate-100">
+              <tr key={r.id} className={`border-t border-slate-100 ${sel.isSelected(r.id) ? 'bg-navy-50/60' : ''}`}>
+                <td className="px-3 py-2"><SelectionCheckbox checked={sel.isSelected(r.id)} onChange={() => sel.toggle(r.id)} /></td>
                 <td className="px-3 py-2 text-slate-700">{r.name}</td>
                 <td className="px-3 py-2 text-right"><GhostBtn onClick={() => remove(r)} className="!py-1 !px-2 text-xs">{t('common.delete')}</GhostBtn></td>
               </tr>
             ))}
-            {rows.length === 0 && <tr><td colSpan="2" className="px-3 py-6 text-center text-slate-400">{t('wholesale.noRoutes')}</td></tr>}
+            {rows.length === 0 && <tr><td colSpan="3" className="px-3 py-6 text-center text-slate-400">{t('wholesale.noRoutes')}</td></tr>}
           </tbody>
         </table></div>
       </div>
+      <BulkConfirmModal
+        open={confirmBulk}
+        count={sel.selectedCount}
+        message={t('bulk.confirmDelete').replace('{count}', sel.selectedCount)}
+        busy={bulkBusy}
+        onCancel={() => setConfirmBulk(false)}
+        onConfirm={() => runBulk('delete')}
+      />
+      <BulkResultModal result={bulkResult} onClose={() => setBulkResult(null)} />
     </Card>
   )
 }
 
 // ---- Cheques ---------------------------------------------------------------
 function ChequesTab() {
+  useCurrency()
   const { t } = useLocale()
   const [rows, setRows] = useState([])
   const [form, setForm] = useState({ direction: 'received', bank: '', number: '', amount: '', due_date: '', party_name: '' })
   const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState('')
   const [msg, setMsg] = useState('')
+  const [confirmBulk, setConfirmBulk] = useState(false)
+  const [bulkBusy, setBulkBusy] = useState(false)
+  const [bulkResult, setBulkResult] = useState(null)
+
+  const sel = useSelectableTable({ rows, getId: (c) => c.id })
 
   const load = useCallback(async () => {
     try { const r = await api.get('/wholesale/cheques'); setRows(toList(r.data?.data)) }
     catch (e) { setError(e.response?.data?.message || t('wholesale.errCheques')) }
   }, [t])
   useEffect(() => { load() }, [load])
+
+  const runBulk = async (action, extra = {}) => {
+    setBulkBusy(true); setError('')
+    try {
+      const res = await bulk('wholesale/cheques', sel.selectedIds, action, extra)
+      sel.clear(); setConfirmBulk(false)
+      setBulkResult(res.data.data)
+      await load()
+    } catch (e) {
+      setError(e.response?.data?.message || t('bulk.error')); setConfirmBulk(false)
+    } finally { setBulkBusy(false) }
+  }
 
   const create = async (e) => {
     e.preventDefault(); if (submitting) return
@@ -234,14 +333,23 @@ function ChequesTab() {
       </form>
       {msg && <p className="text-sm text-emerald-600 mt-3">{msg}</p>}
       {error && <p className="text-sm text-rose-600 mt-3">{error}</p>}
+      <div className="mt-4">
+        <BulkSelectionToolbar
+          {...sel.toolbarProps}
+          actions={[
+            { key: 'delete', label: t('bulk.delete'), icon: 'trash', tone: 'danger', onClick: () => setConfirmBulk(true) },
+          ]}
+        />
+      </div>
       <div className="mt-6 overflow-auto rounded-lg border border-slate-200">
         <div className="overflow-x-auto"><table className="w-full text-sm">
           <thead className="bg-slate-50 text-slate-500 text-left">
-            <tr><th className="px-3 py-2 font-medium">{t('wholesale.bankNo')}</th><th className="px-3 py-2 font-medium">{t('wholesale.party')}</th><th className="px-3 py-2 font-medium">{t('wholesale.direction')}</th><th className="px-3 py-2 font-medium text-right">{t('wholesale.amount')}</th><th className="px-3 py-2 font-medium">{t('wholesale.due')}</th><th className="px-3 py-2 font-medium">{t('common.status')}</th></tr>
+            <tr><th className="px-3 py-2 w-8"><SelectionCheckbox {...sel.headerProps} label={t('bulk.selectAll')} /></th><th className="px-3 py-2 font-medium">{t('wholesale.bankNo')}</th><th className="px-3 py-2 font-medium">{t('wholesale.party')}</th><th className="px-3 py-2 font-medium">{t('wholesale.direction')}</th><th className="px-3 py-2 font-medium text-right">{t('wholesale.amount')}</th><th className="px-3 py-2 font-medium">{t('wholesale.due')}</th><th className="px-3 py-2 font-medium">{t('common.status')}</th></tr>
           </thead>
           <tbody>
             {rows.map((c) => (
-              <tr key={c.id} className="border-t border-slate-100">
+              <tr key={c.id} className={`border-t border-slate-100 ${sel.isSelected(c.id) ? 'bg-navy-50/60' : ''}`}>
+                <td className="px-3 py-2"><SelectionCheckbox checked={sel.isSelected(c.id)} onChange={() => sel.toggle(c.id)} /></td>
                 <td className="px-3 py-2 text-slate-700">{c.bank} <span className="font-mono text-slate-400">#{c.number}</span></td>
                 <td className="px-3 py-2 text-slate-500">{c.party_name || '—'}</td>
                 <td className="px-3 py-2 text-slate-500">{c.direction}</td>
@@ -254,16 +362,26 @@ function ChequesTab() {
                 </td>
               </tr>
             ))}
-            {rows.length === 0 && <tr><td colSpan="6" className="px-3 py-6 text-center text-slate-400">{t('wholesale.noCheques')}</td></tr>}
+            {rows.length === 0 && <tr><td colSpan="7" className="px-3 py-6 text-center text-slate-400">{t('wholesale.noCheques')}</td></tr>}
           </tbody>
         </table></div>
       </div>
+      <BulkConfirmModal
+        open={confirmBulk}
+        count={sel.selectedCount}
+        message={t('bulk.confirmDelete').replace('{count}', sel.selectedCount)}
+        busy={bulkBusy}
+        onCancel={() => setConfirmBulk(false)}
+        onConfirm={() => runBulk('delete')}
+      />
+      <BulkResultModal result={bulkResult} onClose={() => setBulkResult(null)} />
     </Card>
   )
 }
 
 // ---- Reports ---------------------------------------------------------------
 function ReportsTab() {
+  useCurrency()
   const { t } = useLocale()
   const [days, setDays] = useState(30)
   const [tab, setTab] = useState('salesman')

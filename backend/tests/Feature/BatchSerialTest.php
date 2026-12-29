@@ -37,6 +37,9 @@ class BatchSerialTest extends TestCase
 
     public function test_admin_can_manage_batches_and_stock_mirrors(): void
     {
+        // Batches are gated by the `batches` module — run under a vertical that
+        // enables it (medical).
+        \App\Models\Setting::set('business_type', 'medical');
         Sanctum::actingAs($this->user('admin'));
         $product = $this->product();
 
@@ -116,5 +119,22 @@ class BatchSerialTest extends TestCase
         $serial = ProductSerial::create(['product_id' => $product->id, 'serial_number' => 'SOLD-1', 'status' => ProductSerial::SOLD]);
 
         $this->deleteJson("/api/v1/serials/{$serial->id}")->assertStatus(409);
+    }
+
+    public function test_batch_endpoints_are_gated_by_the_batches_module(): void
+    {
+        // A vertical without `batches` (restaurant) is blocked; a batch-enabled
+        // vertical (medical) is allowed.
+        \App\Models\Setting::set('business_type', 'restaurant');
+        Sanctum::actingAs($this->user('admin'));
+        $product = $this->product();
+
+        $this->postJson("/api/v1/products/{$product->id}/batches", ['quantity' => 1])->assertStatus(403);
+        $this->getJson("/api/v1/products/{$product->id}/batches")->assertStatus(403);
+
+        \App\Models\Setting::set('business_type', 'medical');
+        $this->postJson("/api/v1/products/{$product->id}/batches", [
+            'batch_number' => 'B-GATE', 'expiry_date' => '2027-06-30', 'quantity' => 5,
+        ])->assertStatus(201);
     }
 }

@@ -88,4 +88,28 @@ class CustomerGroupTest extends TestCase
         Sanctum::actingAs($this->user('cashier'));
         $this->postJson('/api/v1/customer-groups', ['name' => 'X', 'code' => 'x'])->assertStatus(403);
     }
+
+    public function test_group_list_counts_members_via_group_id(): void
+    {
+        // Regression: the customers FK is `group_id`, not the default
+        // `customer_group_id`; withCount('customers') must not fail.
+        $group = CustomerGroup::create(['name' => 'VIP', 'code' => 'vip', 'discount_percent' => 10]);
+        $this->customer(['group_id' => $group->id]);
+        $this->customer(['group_id' => $group->id]);
+
+        Sanctum::actingAs($this->user('admin'));
+        $r = $this->getJson('/api/v1/customer-groups')->assertOk();
+        $row = collect($r->json('data'))->firstWhere('id', $group->id);
+        $this->assertSame(2, (int) $row['customers_count']);
+    }
+
+    public function test_deleting_group_with_members_deactivates_it(): void
+    {
+        $group = CustomerGroup::create(['name' => 'VIP', 'code' => 'vip']);
+        $this->customer(['group_id' => $group->id]);
+
+        Sanctum::actingAs($this->user('admin'));
+        $this->deleteJson("/api/v1/customer-groups/{$group->id}")->assertOk();
+        $this->assertDatabaseHas('customer_groups', ['id' => $group->id, 'is_active' => 0]);
+    }
 }

@@ -4,6 +4,7 @@ import { Card, EmptyState, inputCls, labelCls, PrimaryBtn, GhostBtn, fmt } from 
 import { ModuleHeader, ModuleTabs, ModuleTable, moduleTd, moduleTdRight, moduleTdMuted } from '../../components/admin/ModuleShell.jsx'
 import { useBusiness } from '../../context/BusinessContext.jsx'
 import { useLocale } from '../../i18n/LocaleContext.jsx'
+import { useCurrency } from '../../utils/currency.js'
 
 // Grocery Store vertical (module: grocery_store):
 //  1. Bulk price update (category / selection, % or fixed, preview before apply)
@@ -18,6 +19,10 @@ const TABS = [
   { id: 'khata', key: 'grocery.tabKhata', icon: 'users' },
   { id: 'expiry', key: 'grocery.tabExpiry', icon: 'alert' },
   { id: 'reports', key: 'grocery.tabReports', icon: 'reports' },
+  { id: 'weightReports', key: 'grocery.tabWeightReports', icon: 'scale' },
+  { id: 'spoilage', key: 'grocery.tabSpoilage', icon: 'trash' },
+  { id: 'pricing', key: 'grocery.tabPricing', icon: 'tag' },
+  { id: 'ops', key: 'grocery.tabOps', icon: 'box' },
 ]
 
 export default function GroceryPage() {
@@ -32,12 +37,17 @@ export default function GroceryPage() {
       {tab === 'khata' && <KhataTab />}
       {tab === 'expiry' && <ExpiryTab />}
       {tab === 'reports' && <MovementTab />}
+      {tab === 'weightReports' && <WeightReportsTab />}
+      {tab === 'spoilage' && <SpoilageTab />}
+      {tab === 'pricing' && <PricingTab />}
+      {tab === 'ops' && <OpsTab />}
     </div>
   )
 }
 
 // ---- 1. Bulk price update ---------------------------------------------------
 function BulkPriceTab() {
+  useCurrency()
   const { businessType } = useBusiness()
   const { t } = useLocale()
   const [categories, setCategories] = useState([])
@@ -127,6 +137,7 @@ function BulkPriceTab() {
 
 // ---- 2. Khata / ration ledger ----------------------------------------------
 function KhataTab() {
+  useCurrency()
   const { t } = useLocale()
   const [rows, setRows] = useState([])
   const [view, setView] = useState(null) // statement data
@@ -263,8 +274,293 @@ function ExpiryTab() {
   )
 }
 
+// ---- 5. Weight-based / profitability reports --------------------------------
+function WeightReportsTab() {
+  useCurrency()
+  const { t } = useLocale()
+  const [days, setDays] = useState(30)
+  const [weightRows, setWeightRows] = useState([])
+  const [profitRows, setProfitRows] = useState([])
+  const [summary, setSummary] = useState(null)
+  const [error, setError] = useState('')
+
+  const load = useCallback(async () => {
+    setError('')
+    try {
+      const [w, p] = await Promise.all([
+        api.get('/grocery/reports/weight-sales', { params: { days } }),
+        api.get('/grocery/reports/profitability', { params: { days } }),
+      ])
+      setWeightRows(w.data?.data?.items || [])
+      setProfitRows(p.data?.data?.items || [])
+      setSummary(p.data?.data?.summary || null)
+    } catch (e) { setError(e.response?.data?.message || t('grocery.errReports')) }
+  }, [days, t])
+  useEffect(() => { load() }, [load])
+
+  return (
+    <div className="space-y-5">
+      <Card className="p-5">
+        <div className="mb-4 flex items-center justify-between gap-3">
+          <h3 className="text-base font-semibold text-slate-800">{t('grocery.weightSalesTitle')}</h3>
+          <div className="flex items-center gap-2">
+            <input type="number" min="1" className={inputCls} value={days} onChange={(e) => setDays(Number(e.target.value) || 30)} />
+            <PrimaryBtn onClick={load}>{t('grocery.load')}</PrimaryBtn>
+          </div>
+        </div>
+        {error && <p className="mb-3 text-sm text-rose-600">{error}</p>}
+        {weightRows.length === 0 ? <EmptyState title={t('grocery.noSales')} sub={t('grocery.noSalesSub')} /> : (
+          <ModuleTable headers={[t('common.product'), { label: t('grocery.weightSold'), right: true }, { label: t('grocery.revenue'), right: true }]}>
+            {weightRows.map((r) => (
+              <tr key={r.product_id}>
+                <td className={moduleTd}>{r.name}</td>
+                <td className={`${moduleTdRight} text-slate-600`}>{r.weight_sold}</td>
+                <td className={`${moduleTdRight} text-slate-600`}>{fmt(r.revenue)}</td>
+              </tr>
+            ))}
+          </ModuleTable>
+        )}
+      </Card>
+      <Card className="p-5">
+        <h3 className="mb-4 text-base font-semibold text-slate-800">{t('grocery.profitabilityTitle')}</h3>
+        {summary && (
+          <div className="mb-4 grid grid-cols-3 gap-3">
+            <Metric label={t('grocery.revenue')} value={fmt(summary.revenue)} />
+            <Metric label={t('grocery.costOfGoods')} value={fmt(summary.cost_of_goods)} />
+            <Metric label={t('grocery.grossProfit')} value={fmt(summary.gross_profit)} />
+          </div>
+        )}
+        <ModuleTable headers={[t('common.product'), { label: t('grocery.revenue'), right: true }, { label: t('grocery.grossProfit'), right: true }, { label: t('grocery.margin'), right: true }]}>
+          {profitRows.map((r) => (
+            <tr key={r.product_id}>
+              <td className={moduleTd}>{r.name}</td>
+              <td className={moduleTdRight}>{fmt(r.revenue)}</td>
+              <td className={`${moduleTdRight} font-semibold ${r.gross_profit >= 0 ? 'text-emerald-600' : 'text-rose-600'}`}>{fmt(r.gross_profit)}</td>
+              <td className={moduleTdRight}>{r.margin_percent}%</td>
+            </tr>
+          ))}
+        </ModuleTable>
+      </Card>
+    </div>
+  )
+}
+
+function Metric({ label, value }) {
+  return (
+    <div className="rounded-xl bg-slate-50 p-3">
+      <p className="text-xs text-slate-500">{label}</p>
+      <p className="text-lg font-bold text-navy">{value}</p>
+    </div>
+  )
+}
+
+// ---- 6. Spoilage & expiry loss ---------------------------------------------
+function SpoilageTab() {
+  const { t } = useLocale()
+  const [rows, setRows] = useState([])
+  const [summary, setSummary] = useState(null)
+  const [expiryLoss, setExpiryLoss] = useState(null)
+  const [days, setDays] = useState(30)
+  const [error, setError] = useState('')
+
+  const load = useCallback(async () => {
+    setError('')
+    try {
+      const [s, e] = await Promise.all([
+        api.get('/grocery/reports/spoilage', { params: { days } }),
+        api.get('/grocery/reports/expiry-loss'),
+      ])
+      setRows(s.data?.data?.items || [])
+      setSummary(s.data?.data?.summary || null)
+      setExpiryLoss(e.data?.data || null)
+    } catch (err) { setError(err.response?.data?.message || t('grocery.errReports')) }
+  }, [days, t])
+  useEffect(() => { load() }, [load])
+
+  return (
+    <div className="space-y-5">
+      <Card className="p-5">
+        <div className="mb-4 flex items-center justify-between">
+          <h3 className="text-base font-semibold text-slate-800">{t('grocery.spoilageTitle')}</h3>
+          <div className="flex items-center gap-2">
+            <input type="number" min="1" className={inputCls} value={days} onChange={(e) => setDays(Number(e.target.value) || 30)} />
+            <PrimaryBtn onClick={load}>{t('grocery.load')}</PrimaryBtn>
+          </div>
+        </div>
+        {error && <p className="mb-3 text-sm text-rose-600">{error}</p>}
+        {summary && <p className="mb-3 text-sm text-slate-500">{t('grocery.spoilageSummary', { qty: summary.quantity, val: fmt(summary.value) })}</p>}
+        <ModuleTable headers={[t('grocery.date'), t('common.product'), t('grocery.reason'), { label: t('grocery.quantity'), right: true }, { label: t('grocery.lossValue'), right: true }]}>
+          {rows.map((r) => (
+            <tr key={r.id}>
+              <td className={moduleTdMuted}>{r.entry_date}</td>
+              <td className={moduleTd}>{r.product}</td>
+              <td className={moduleTdMuted}>{r.reason}</td>
+              <td className={moduleTdRight}>{r.quantity}</td>
+              <td className={`${moduleTdRight} text-rose-600`}>{fmt(r.value)}</td>
+            </tr>
+          ))}
+        </ModuleTable>
+      </Card>
+      <Card className="p-5">
+        <h3 className="mb-3 text-base font-semibold text-slate-800">{t('grocery.expiryLossTitle')}</h3>
+        <p className="mb-3 text-sm text-slate-500">{t('grocery.expiryLossTotal', { val: fmt(expiryLoss?.total_loss_value || 0) })}</p>
+        <ModuleTable headers={[t('common.product'), t('grocery.expiry'), { label: t('grocery.quantity'), right: true }, { label: t('grocery.lossValue'), right: true }]}>
+          {(expiryLoss?.items || []).map((r) => (
+            <tr key={r.batch_id}>
+              <td className={moduleTd}>{r.product}</td>
+              <td className={moduleTdMuted}>{r.expiry_date}</td>
+              <td className={moduleTdRight}>{r.quantity}</td>
+              <td className={`${moduleTdRight} text-rose-600`}>{fmt(r.loss_value)}</td>
+            </tr>
+          ))}
+        </ModuleTable>
+      </Card>
+    </div>
+  )
+}
+
+// ---- 7. Daily pricing & supplier comparison --------------------------------
+function PricingTab() {
+  useCurrency()
+  const { t } = useLocale()
+  const [prices, setPrices] = useState([])
+  const [suppliers, setSuppliers] = useState([])
+  const [error, setError] = useState('')
+
+  const load = useCallback(async () => {
+    setError('')
+    try {
+      const [p, s] = await Promise.all([
+        api.get('/grocery/daily-prices'),
+        api.get('/grocery/reports/supplier-performance'),
+      ])
+      setPrices(Array.isArray(p.data?.data) ? p.data.data : [])
+      setSuppliers(s.data?.data?.items || [])
+    } catch (e) { setError(e.response?.data?.message || t('grocery.errReports')) }
+  }, [t])
+  useEffect(() => { load() }, [load])
+
+  return (
+    <div className="space-y-5">
+      <Card className="p-5">
+        <h3 className="mb-4 text-base font-semibold text-slate-800">{t('grocery.dailyPricesTitle')}</h3>
+        {error && <p className="mb-3 text-sm text-rose-600">{error}</p>}
+        <ModuleTable headers={[t('grocery.date'), t('common.product'), { label: t('grocery.purchasePrice'), right: true }, { label: t('common.price'), right: true }]}>
+          {prices.map((p) => (
+            <tr key={p.id}>
+              <td className={moduleTdMuted}>{String(p.price_date).slice(0, 10)}</td>
+              <td className={moduleTd}>{p.product?.name}</td>
+              <td className={moduleTdRight}>{fmt(p.purchase_price)}</td>
+              <td className={moduleTdRight}>{fmt(p.selling_price)}</td>
+            </tr>
+          ))}
+        </ModuleTable>
+      </Card>
+      <Card className="p-5">
+        <h3 className="mb-4 text-base font-semibold text-slate-800">{t('grocery.supplierComparisonTitle')}</h3>
+        <ModuleTable headers={[t('grocery.supplier'), { label: t('grocery.orders'), right: true }, { label: t('grocery.purchaseValue'), right: true }, { label: t('grocery.avgCost'), right: true }]}>
+          {suppliers.map((s) => (
+            <tr key={s.supplier_id}>
+              <td className={moduleTd}>{s.supplier}</td>
+              <td className={moduleTdRight}>{s.orders}</td>
+              <td className={moduleTdRight}>{fmt(s.purchase_value)}</td>
+              <td className={moduleTdRight}>{fmt(s.avg_unit_cost)}</td>
+            </tr>
+          ))}
+        </ModuleTable>
+      </Card>
+    </div>
+  )
+}
+
+// ---- 8. Bundles, shopping lists, packaging deposits, valuation -------------
+function OpsTab() {
+  useCurrency()
+  const { t } = useLocale()
+  const [bundles, setBundles] = useState([])
+  const [lists, setLists] = useState([])
+  const [deposits, setDeposits] = useState([])
+  const [valuation, setValuation] = useState(null)
+  const [error, setError] = useState('')
+
+  const load = useCallback(async () => {
+    setError('')
+    try {
+      const [b, l, d, v] = await Promise.all([
+        api.get('/grocery/bundles'),
+        api.get('/grocery/shopping-lists'),
+        api.get('/grocery/deposits'),
+        api.get('/grocery/reports/inventory-valuation'),
+      ])
+      setBundles(Array.isArray(b.data?.data) ? b.data.data : [])
+      setLists(Array.isArray(l.data?.data) ? l.data.data : [])
+      setDeposits(Array.isArray(d.data?.data) ? d.data.data : [])
+      setValuation(v.data?.data || null)
+    } catch (e) { setError(e.response?.data?.message || t('grocery.errReports')) }
+  }, [t])
+  useEffect(() => { load() }, [load])
+
+  return (
+    <div className="space-y-5">
+      {error && <p className="text-sm text-rose-600">{error}</p>}
+      <Card className="p-5">
+        <h3 className="mb-3 text-base font-semibold text-slate-800">{t('grocery.bundlesTitle')}</h3>
+        <ModuleTable headers={[t('common.product'), { label: t('common.price'), right: true }, t('grocery.bundleItems')]}>
+          {bundles.map((b) => (
+            <tr key={b.id}>
+              <td className={moduleTd}>{b.name}</td>
+              <td className={moduleTdRight}>{fmt(b.price)}</td>
+              <td className={moduleTdMuted}>{(b.items || []).map((i) => `${i.product?.name} × ${i.quantity}`).join(', ')}</td>
+            </tr>
+          ))}
+        </ModuleTable>
+      </Card>
+      <Card className="p-5">
+        <h3 className="mb-3 text-base font-semibold text-slate-800">{t('grocery.shoppingListsTitle')}</h3>
+        <ModuleTable headers={[t('grocery.listName'), t('grocery.customer'), { label: t('grocery.items'), right: true }]}>
+          {lists.map((l) => (
+            <tr key={l.id}>
+              <td className={moduleTd}>{l.name}</td>
+              <td className={moduleTdMuted}>{l.customer?.name || '—'}</td>
+              <td className={moduleTdRight}>{(l.items || []).length}</td>
+            </tr>
+          ))}
+        </ModuleTable>
+      </Card>
+      <Card className="p-5">
+        <h3 className="mb-3 text-base font-semibold text-slate-800">{t('grocery.depositsTitle')}</h3>
+        <ModuleTable headers={[t('grocery.customer'), t('grocery.packaging'), { label: t('grocery.quantity'), right: true }, { label: t('grocery.amount'), right: true }, t('common.status')]}>
+          {deposits.map((d) => (
+            <tr key={d.id}>
+              <td className={moduleTd}>{d.customer?.name}</td>
+              <td className={moduleTdMuted}>{d.packaging?.name}</td>
+              <td className={moduleTdRight}>{d.quantity}</td>
+              <td className={moduleTdRight}>{fmt(d.deposit_amount)}</td>
+              <td className={moduleTdMuted}>{d.status}</td>
+            </tr>
+          ))}
+        </ModuleTable>
+      </Card>
+      <Card className="p-5">
+        <h3 className="mb-3 text-base font-semibold text-slate-800">{t('grocery.valuationTitle')}</h3>
+        <p className="mb-3 text-sm text-slate-500">{t('grocery.valuationTotal', { val: fmt(valuation?.total_value || 0) })}</p>
+        <ModuleTable headers={[t('common.product'), { label: t('grocery.stock'), right: true }, { label: t('grocery.valuation'), right: true }]}>
+          {(valuation?.items || []).map((v) => (
+            <tr key={v.product_id}>
+              <td className={moduleTd}>{v.name}</td>
+              <td className={moduleTdRight}>{v.quantity}</td>
+              <td className={moduleTdRight}>{fmt(v.valuation)}</td>
+            </tr>
+          ))}
+        </ModuleTable>
+      </Card>
+    </div>
+  )
+}
+
 // ---- 4. Fast / slow moving report ------------------------------------------
 function MovementTab() {
+  useCurrency()
   const { t } = useLocale()
   const [order, setOrder] = useState('fast')
   const [days, setDays] = useState(30)

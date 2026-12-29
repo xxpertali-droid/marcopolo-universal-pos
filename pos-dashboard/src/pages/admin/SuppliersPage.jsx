@@ -8,7 +8,9 @@ import { useSelectableTable } from '../../hooks/useSelectableTable.js'
 import { SelectionCheckbox } from '../../components/SelectionCheckbox.jsx'
 import { BulkSelectionToolbar } from '../../components/BulkSelectionToolbar.jsx'
 import { BulkConfirmModal } from '../../components/BulkConfirmModal.jsx'
-import { bulk } from '../../utils/bulkApi.js'
+import { BulkEditModal } from '../../components/BulkEditModal.jsx'
+import { BulkResultModal } from '../../components/BulkResultModal.jsx'
+import { bulk, bulkEdit } from '../../utils/bulkApi.js'
 
 const emptyForm = { name: '', phone: '', email: '', address: '' }
 
@@ -59,6 +61,9 @@ export default function SuppliersPage() {
   const [confirmDelete, setConfirmDelete] = useState(null)
   const [confirmBulk, setConfirmBulk] = useState(false)
   const [bulkBusy, setBulkBusy] = useState(false)
+  const [bulkEditOpen, setBulkEditOpen] = useState(false)
+  const [bulkResult, setBulkResult] = useState(null)
+  const [groups, setGroups] = useState([])
 
   const filtered = rows.filter((s) => String(s.name || '').toLowerCase().includes(q.toLowerCase()) || String(s.phone || '').includes(q))
   const sel = useSelectableTable({ rows: filtered, getId: (s) => s.id })
@@ -71,6 +76,9 @@ export default function SuppliersPage() {
     } catch (e) { setError(e.response?.data?.message || t('suppliers.loadError')) }
   }, [t])
   useEffect(() => { load() }, [load])
+  useEffect(() => {
+    api.get('/supplier-groups').then((r) => setGroups(Array.isArray(r.data?.data) ? r.data.data : (r.data?.data?.items || []))).catch(() => {})
+  }, [])
 
   const field = (k) => ({ value: form[k], onChange: (e) => setForm((f) => ({ ...f, [k]: e.target.value })) })
 
@@ -90,13 +98,33 @@ export default function SuppliersPage() {
     catch (e) { setError(e.response?.data?.message || t('suppliers.deleteError')) }
   }
 
-  const runBulk = async () => {
+  const runBulk = async (action, extra = {}) => {
     setBulkBusy(true); setError('')
     try {
-      await bulk('suppliers', sel.selectedIds, 'delete')
-      sel.clear(); setConfirmBulk(false); await load()
+      const res = await bulk('suppliers', sel.selectedIds, action, extra)
+      sel.clear(); setConfirmBulk(false); setBulkEditOpen(false)
+      setBulkResult(res.data.data)
+      await load()
     } catch (e) {
       setError(e.response?.data?.message || t('bulk.error')); setConfirmBulk(false)
+    } finally { setBulkBusy(false) }
+  }
+
+  const editFields = [
+    { key: 'group_id', label: t('bulk.fieldGroup'), type: 'select', options: groups.map((g) => ({ value: g.id, label: g.name })) },
+    { key: 'is_active', label: t('common.status'), type: 'boolean' },
+  ]
+
+  const applyBulkEdit = async ({ fields, strategy }) => {
+    setBulkBusy(true); setError('')
+    try {
+      const res = await bulkEdit('suppliers', sel.selectedIds, fields, strategy)
+      setBulkEditOpen(false)
+      setBulkResult(res.data.data)
+      sel.clear()
+      await load()
+    } catch (e) {
+      setError(e.response?.data?.message || t('bulk.error'))
     } finally { setBulkBusy(false) }
   }
 
@@ -115,6 +143,9 @@ export default function SuppliersPage() {
       <BulkSelectionToolbar
         {...sel.toolbarProps}
         actions={[
+          { key: 'edit', label: t('bulk.edit'), icon: 'edit', tone: 'primary', onClick: () => setBulkEditOpen(true) },
+          { key: 'activate', label: t('bulk.activate'), icon: 'power', tone: 'default', onClick: () => runBulk('activate') },
+          { key: 'deactivate', label: t('bulk.deactivate'), icon: 'power', tone: 'default', onClick: () => runBulk('deactivate') },
           { key: 'delete', label: t('bulk.delete'), icon: 'trash', tone: 'danger', onClick: () => setConfirmBulk(true) },
         ]}
       />
@@ -181,8 +212,17 @@ export default function SuppliersPage() {
         message={t('bulk.confirmDelete').replace('{count}', sel.selectedCount)}
         busy={bulkBusy}
         onCancel={() => setConfirmBulk(false)}
-        onConfirm={runBulk}
+        onConfirm={() => runBulk('delete')}
       />
+      <BulkEditModal
+        open={bulkEditOpen}
+        onClose={() => setBulkEditOpen(false)}
+        onApply={applyBulkEdit}
+        busy={bulkBusy}
+        fields={editFields}
+        rows={filtered.filter((r) => sel.isSelected(r.id))}
+      />
+      <BulkResultModal result={bulkResult} onClose={() => setBulkResult(null)} />
     </div>
   )
 }

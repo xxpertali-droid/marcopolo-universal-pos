@@ -57,7 +57,8 @@ class StockTransferController extends Controller
             'product_id' => 'required|exists:products,id',
             'from_branch_id' => 'nullable|exists:branches,id',
             'to_branch_id' => 'required|exists:branches,id|different:from_branch_id',
-            'quantity' => 'required|integer|min:1',
+            'quantity' => 'required|numeric|gt:0',
+            'batch_id' => 'nullable|integer|exists:product_batches,id',
             'notes' => 'nullable|string|max:300',
         ]);
 
@@ -74,14 +75,16 @@ class StockTransferController extends Controller
                     abort(403, 'This product belongs to another business type.');
                 }
 
+                $quantity = round((float) $data['quantity'], 3);
+
                 if ($fromBranch) {
                     // Branch → branch: move stock between allocations, total conserved.
-                    if (! $product->removeFromBranchStock($fromBranch->id, $data['quantity'])) {
+                    if (! $product->removeFromBranchStock($fromBranch->id, $quantity)) {
                         throw ValidationException::withMessages([
                             'quantity' => "Insufficient stock at {$fromBranch->name} (available: {$product->availableAt($fromBranch->id)}).",
                         ]);
                     }
-                    $product->addToBranchStock($data['to_branch_id'], $data['quantity']);
+                    $product->addToBranchStock($data['to_branch_id'], $quantity);
                 } else {
                     // Warehouse → branch: draw from the undivided global pool.
                     // `warehouseAt()` is DERIVED as stock_quantity - sum(branch_stock),
@@ -89,19 +92,20 @@ class StockTransferController extends Controller
                     // pool. Calling adjustStock(-qty) here as well would reduce the
                     // pool by 2×qty — so only the branch allocation is created and
                     // the global total stays conserved.
-                    if ($product->warehouseAt() < $data['quantity']) {
+                    if ($product->warehouseAt() + 0.000001 < $quantity) {
                         throw ValidationException::withMessages([
                             'quantity' => "Insufficient warehouse stock (available: {$product->warehouseAt()}).",
                         ]);
                     }
-                    $product->addToBranchStock($data['to_branch_id'], $data['quantity']);
+                    $product->addToBranchStock($data['to_branch_id'], $quantity);
                 }
 
                 return StockTransfer::create([
                     'product_id' => $product->id,
                     'from_branch_id' => $fromBranch?->id,
                     'to_branch_id' => $data['to_branch_id'],
-                    'quantity' => $data['quantity'],
+                    'quantity' => $quantity,
+                    'batch_id' => $data['batch_id'] ?? null,
                     'user_id' => $request->user()->id,
                     'notes' => $data['notes'] ?? null,
                 ]);

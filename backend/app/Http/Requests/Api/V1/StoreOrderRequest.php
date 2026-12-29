@@ -20,8 +20,10 @@ class StoreOrderRequest extends FormRequest
             // M6 (security-reviewer, 2026-12-15): cap quantity/weight so a
             // malformed client cannot post an absurd total that inflates loyalty,
             // AR and stock deductions. 1,000,000 is far beyond any real sale.
-            'items.*.quantity' => 'required|integer|min:1|max:1000000',
+            'items.*.quantity' => 'nullable|numeric|gt:0|max:1000000',
             'items.*.weight' => 'nullable|numeric|gt:0|max:1000000',
+            'items.*.weight_unit' => 'nullable|string|max:16',
+            'items.*.fixed_price' => 'nullable|numeric|min:0',
             'items.*.product_unit_id' => 'nullable|integer|exists:product_units,id',
             'items.*.serial_numbers' => 'nullable|array',
             'items.*.serial_numbers.*' => 'string|max:128',
@@ -69,6 +71,10 @@ class StoreOrderRequest extends FormRequest
             'deals' => 'nullable|array',
             'deals.*.deal_id' => 'required|integer|exists:deals,id',
             'deals.*.quantity' => 'nullable|numeric|gt:0',
+            // Grocery: fixed-price bundles sold on the order.
+            'bundles' => 'nullable|array',
+            'bundles.*.bundle_id' => 'required|integer|exists:grocery_bundles,id',
+            'bundles.*.quantity' => 'nullable|numeric|gt:0',
         ];
     }
 }

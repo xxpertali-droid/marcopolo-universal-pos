@@ -4,11 +4,14 @@ import { Card, inputCls, labelCls, PrimaryBtn, GhostBtn, fmt, ErrorBanner, Loadi
 import { Icon } from '../../../icons.jsx'
 import { FOLIO_CATEGORIES, CATEGORY_KEYS, backendError, fmtDate } from './helpers.js'
 import { useLocale } from '../../../i18n/LocaleContext.jsx'
+import { useCurrency } from '../../../utils/currency.js'
+
 
 // The guest's running bill: room charge + posted extras (room service,
 // restaurant / charge-to-room, laundry, minibar), advance applied, and the
 // final settlement (optional split tender). Opened from a reservation row.
 export default function FolioModal({ reservation, onClose, onSettled }) {
+  useCurrency()
   const { t } = useLocale()
   const [folio, setFolio] = useState(null)
   const [loading, setLoading] = useState(true)

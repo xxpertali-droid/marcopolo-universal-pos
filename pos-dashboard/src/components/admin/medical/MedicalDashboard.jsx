@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import api from '../../../api/client.js'
 import { Card, EmptyState, StatusBadge, fmt, LoadingState } from '../../ui.jsx'
 import { useLocale } from '../../../i18n/LocaleContext.jsx'
+import { useCurrency } from '../../../utils/currency.js'
 
 // Real-data Medical / Pharmacy dashboard. Every KPI is computed server-side
 // from actual records (GET /medical/dashboard). No hardcoded statistics.
@@ -9,6 +10,7 @@ import { useLocale } from '../../../i18n/LocaleContext.jsx'
 const toList = (d) => (Array.isArray(d) ? d : (d?.items || []))
 
 export default function MedicalDashboard() {
+  useCurrency()
   const { t } = useLocale()
   const [data, setData] = useState(null)
   const [loading, setLoading] = useState(true)

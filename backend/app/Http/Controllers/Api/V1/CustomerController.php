@@ -44,11 +44,13 @@ class CustomerController extends Controller
             'balance' => $c->balance,
             'group_id' => $c->group_id,
             'group' => $c->group?->name,
+            'group_discount_percent' => (float) ($c->group?->discount_percent ?? 0),
             'card_number' => $c->card_number,
             'price_level' => $c->price_level,
             'salesman_id' => $c->salesman_id,
             'route_id' => $c->route_id,
             'credit_due_days' => $c->credit_due_days,
+            'is_active' => (bool) $c->is_active,
             'credit_limit' => $c->effectiveCreditLimit(),
             'is_over_credit_limit' => $c->isOverCreditLimit(),
             'loyalty_points' => $c->loyalty_points,
@@ -152,7 +154,25 @@ class CustomerController extends Controller
     {
         return $this->bulkAction($request, Customer::query(), [
             'delete' => fn (Collection $rows) => $this->bulkDelete($rows),
+            'activate' => fn (Collection $rows) => $this->bulkSetActive($rows, true),
+            'deactivate' => fn (Collection $rows) => $this->bulkSetActive($rows, false),
+            'edit' => fn (Collection $rows) => $this->bulkEditCustomers($request, $rows),
         ], 'customers');
+    }
+
+    /**
+     * Bulk-edit customer segmentation / credit fields. Only the fields the user
+     * explicitly selected are written; everything else on the customer is kept.
+     */
+    private function bulkEditCustomers(Request $request, Collection $rows): array
+    {
+        return $this->bulkEditAction($request, $rows, [
+            'group_id' => ['type' => 'fk', 'model' => \App\Models\CustomerGroup::class, 'scope' => null],
+            'price_level' => ['type' => 'string'],
+            'credit_limit' => ['type' => 'number'],
+            'credit_due_days' => ['type' => 'number'],
+            'is_active' => ['type' => 'bool'],
+        ]);
     }
 
     /**

@@ -26,7 +26,9 @@ class CustomerGroup extends Model
 
     public function customers(): HasMany
     {
-        return $this->hasMany(Customer::class);
+        // The customers table stores the FK as `group_id` (not the default
+        // `customer_group_id`), so the relation must name it explicitly.
+        return $this->hasMany(Customer::class, 'group_id');
     }
 
     public function scopeActive($query)

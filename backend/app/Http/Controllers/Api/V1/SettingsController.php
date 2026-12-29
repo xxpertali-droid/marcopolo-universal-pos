@@ -29,6 +29,9 @@ class SettingsController extends Controller
         'exchange_rates_auto_update', 'exchange_rates_interval_hours',
         // Business-specific configuration flags (only the active vertical's are shown).
         'loyalty_enabled', 'discounts_enabled', 'weight_pricing_enabled', 'perishable_tracking_enabled',
+        'block_expired_sales', 'quantity_precision', 'weight_barcode_enabled', 'weight_barcode_prefix',
+        'weight_barcode_plu_length', 'weight_barcode_value_length', 'weight_barcode_value_type', 'weight_barcode_unit',
+        'scale_driver', 'scale_serial_port', 'scale_tcp_host', 'scale_tcp_port',
         'kitchen_display_enabled', 'table_service_enabled', 'batch_production_enabled', 'wastage_enabled',
         'expiry_tracking_enabled', 'prescriptions_enabled', 'folio_billing_enabled',
         'pharmacy_block_expired_sales', 'pharmacy_require_pharmacist', 'pharmacy_require_verified_rx',
@@ -53,6 +56,7 @@ class SettingsController extends Controller
      */
     public const BUSINESS_FLAG_KEYS = [
         'loyalty_enabled', 'discounts_enabled', 'weight_pricing_enabled', 'perishable_tracking_enabled',
+        'block_expired_sales', 'weight_barcode_enabled',
         'kitchen_display_enabled', 'table_service_enabled', 'batch_production_enabled', 'wastage_enabled',
         'expiry_tracking_enabled', 'prescriptions_enabled', 'folio_billing_enabled',
         'pharmacy_block_expired_sales', 'pharmacy_require_pharmacist', 'pharmacy_require_verified_rx',
@@ -111,6 +115,7 @@ class SettingsController extends Controller
                 'business_types' => BusinessType::all(),
                 'active_modules' => BusinessType::activeModules(),
                 'module_overrides' => BusinessType::moduleOverrides(BusinessType::resolve($settings->get('business_type', BusinessType::DEFAULT))),
+                'module_catalog' => BusinessType::modules(),
                 'default_units' => BusinessType::defaultUnits(),
                 'product_attributes' => BusinessType::productAttributes(),
                 'business_flags' => $this->businessFlags(BusinessType::resolve($settings->get('business_type', BusinessType::DEFAULT))),
@@ -161,6 +166,18 @@ class SettingsController extends Controller
             'discounts_enabled' => 'nullable|boolean',
             'weight_pricing_enabled' => 'nullable|boolean',
             'perishable_tracking_enabled' => 'nullable|boolean',
+            'block_expired_sales' => 'nullable|boolean',
+            'quantity_precision' => 'nullable|integer|min:0|max:6',
+            'weight_barcode_enabled' => 'nullable|boolean',
+            'weight_barcode_prefix' => 'nullable|string|max:8',
+            'weight_barcode_plu_length' => 'nullable|integer|min:1|max:8',
+            'weight_barcode_value_length' => 'nullable|integer|min:1|max:8',
+            'weight_barcode_value_type' => 'nullable|in:weight_grams,price_cents,weight_kg',
+            'weight_barcode_unit' => 'nullable|string|max:8',
+            'scale_driver' => 'nullable|in:manual,serial,tcp',
+            'scale_serial_port' => 'nullable|string|max:64',
+            'scale_tcp_host' => 'nullable|string|max:128',
+            'scale_tcp_port' => 'nullable|integer|min:1|max:65535',
             'kitchen_display_enabled' => 'nullable|boolean',
             'table_service_enabled' => 'nullable|boolean',
             'batch_production_enabled' => 'nullable|boolean',
@@ -187,9 +204,26 @@ class SettingsController extends Controller
         ]);
 
         if (array_key_exists('module_overrides', $data)) {
+            // Validate the override keys: only known module keys may be toggled,
+            // so a typo'd or invented module can never be persisted (it would
+            // silently do nothing and confuse the activation UI).
+            $validModules = array_keys(BusinessType::MODULE_LABELS);
+            $unknown = array_diff(array_keys($data['module_overrides']), $validModules);
+            if ($unknown !== []) {
+                throw \Illuminate\Validation\ValidationException::withMessages([
+                    'module_overrides' => 'Unknown module(s): '.implode(', ', $unknown),
+                ]);
+            }
+
             $type = BusinessType::resolve(Setting::value('business_type'));
             $current = json_decode((string) Setting::value('module_overrides', '{}'), true) ?: [];
-            $current[$type] = array_map('boolval', $data['module_overrides']);
+            // Merge onto the type's existing overrides (a toggle sends only the
+            // changed keys) — never replace the whole map, so activating one
+            // module never silently resets another override.
+            $current[$type] = array_merge(
+                is_array($current[$type] ?? null) ? $current[$type] : [],
+                array_map('boolval', $data['module_overrides'])
+            );
             Setting::set('module_overrides', json_encode($current));
         }
 
@@ -214,6 +248,12 @@ class SettingsController extends Controller
 
         foreach ($data as $key => $value) {
             if ($key === 'exchange_rates') {
+                continue;
+            }
+            // `module_overrides` is an array handled explicitly above (merged
+            // per-vertical); casting it to string here would throw "Array to
+            // string conversion". Skip it in the generic scalar loop.
+            if ($key === 'module_overrides') {
                 continue;
             }
             if ($key === 'tax_rate_percent') {

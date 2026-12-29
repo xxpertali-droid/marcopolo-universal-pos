@@ -5,6 +5,13 @@ import { ModuleHeader, ModuleTabs, moduleTd, moduleTdRight } from '../../compone
 import { Icon } from '../../icons.jsx'
 import { useCurrency } from '../../utils/currency.js'
 import { useLocale } from '../../i18n/LocaleContext.jsx'
+import { useSelectableTable } from '../../hooks/useSelectableTable.js'
+import { SelectionCheckbox } from '../../components/SelectionCheckbox.jsx'
+import { BulkSelectionToolbar } from '../../components/BulkSelectionToolbar.jsx'
+import { BulkConfirmModal } from '../../components/BulkConfirmModal.jsx'
+import { BulkEditModal } from '../../components/BulkEditModal.jsx'
+import { BulkResultModal } from '../../components/BulkResultModal.jsx'
+import { bulk, bulkEdit } from '../../utils/bulkApi.js'
 
 // Normalize whatever the backend reports into an array.
 const toList = (d) => (Array.isArray(d) ? d : (d?.items || []))
@@ -55,6 +62,12 @@ export default function DeliveryPage() {
   const [riderForm, setRiderForm] = useState(emptyRider)
   const [confirmDelete, setConfirmDelete] = useState(null) // delivery or rider pending delete
   const [confirmDeleteRider, setConfirmDeleteRider] = useState(null)
+  const [confirmBulk, setConfirmBulk] = useState(false)
+  const [bulkBusy, setBulkBusy] = useState(false)
+  const [bulkEditOpen, setBulkEditOpen] = useState(false)
+  const [bulkResult, setBulkResult] = useState(null)
+
+  const riderSel = useSelectableTable({ rows: riders, getId: (r) => r.id })
 
   const load = useCallback(async () => {
     setLoading(true)
@@ -148,6 +161,39 @@ export default function DeliveryPage() {
     catch (e) { setError(e.response?.data?.message || t("delivery.couldNotDeleteRider")) } finally { setBusy(false) }
   }
 
+  const runRiderBulk = async (action, extra = {}) => {
+    setBulkBusy(true); setError('')
+    try {
+      const res = await bulk('riders', riderSel.selectedIds, action, extra)
+      riderSel.clear(); setConfirmBulk(false); setBulkEditOpen(false)
+      setBulkResult(res.data.data)
+      await load()
+    } catch (e) {
+      setError(e.response?.data?.message || t('bulk.error')); setConfirmBulk(false)
+    } finally { setBulkBusy(false) }
+  }
+
+  const riderEditFields = [
+    { key: 'status', label: t('common.status'), type: 'select', options: RIDER_STATUSES.map((s) => ({ value: s, label: s })) },
+    { key: 'vehicle_type', label: t('bulk.fieldVehicle'), type: 'select', options: ['motorcycle', 'bicycle', 'car'].map((v) => ({ value: v, label: v })) },
+    { key: 'vehicle_number', label: t('bulk.fieldVehicleNumber'), type: 'text' },
+    { key: 'phone', label: t('bulk.fieldPhone'), type: 'text' },
+    { key: 'is_active', label: t('common.status'), type: 'boolean' },
+  ]
+
+  const applyRiderEdit = async ({ fields, strategy }) => {
+    setBulkBusy(true); setError('')
+    try {
+      const res = await bulkEdit('riders', riderSel.selectedIds, fields, strategy)
+      setBulkEditOpen(false)
+      setBulkResult(res.data.data)
+      riderSel.clear()
+      await load()
+    } catch (e) {
+      setError(e.response?.data?.message || t('bulk.error'))
+    } finally { setBulkBusy(false) }
+  }
+
   const fmtDateTime = (iso) => iso ? new Date(iso).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : '—'
 
   const pendingCount = deliveries.filter((d) => !['delivered', 'cancelled'].includes(d.status)).length
@@ -171,6 +217,18 @@ export default function DeliveryPage() {
       />
 
       {error && <ErrorBanner message={error} />}
+
+      {tab === 'riders' && (
+        <BulkSelectionToolbar
+          {...riderSel.toolbarProps}
+          actions={[
+            { key: 'edit', label: t('bulk.edit'), icon: 'edit', tone: 'primary', onClick: () => setBulkEditOpen(true) },
+            { key: 'activate', label: t('bulk.activate'), icon: 'power', tone: 'default', onClick: () => runRiderBulk('activate') },
+            { key: 'deactivate', label: t('bulk.deactivate'), icon: 'power', tone: 'default', onClick: () => runRiderBulk('deactivate') },
+            { key: 'delete', label: t('bulk.delete'), icon: 'trash', tone: 'danger', onClick: () => setConfirmBulk(true) },
+          ]}
+        />
+      )}
 
       {loading ? (
         <Card><LoadingState /></Card>
@@ -244,6 +302,7 @@ export default function DeliveryPage() {
             <table className="w-full text-sm">
               <thead>
                 <tr className="bg-slate-50 text-left text-xs uppercase tracking-wide text-slate-500">
+                  <th className="px-5 py-3 w-10"><SelectionCheckbox {...riderSel.headerProps} label={t('bulk.selectAll')} /></th>
                   <th className="px-5 py-3">{t('common.rider')}</th>
                   <th className="px-5 py-3">{t('common.vehicle')}</th>
                   <th className="px-5 py-3">{t('common.status')}</th>
@@ -252,7 +311,8 @@ export default function DeliveryPage() {
               </thead>
               <tbody className="divide-y divide-slate-100">
                 {riders.map((r) => (
-                  <tr key={r.id}>
+                  <tr key={r.id} className={riderSel.isSelected(r.id) ? 'bg-navy-50/60' : ''}>
+                    <td className={moduleTd}><SelectionCheckbox checked={riderSel.isSelected(r.id)} onChange={() => riderSel.toggle(r.id)} /></td>
                     <td className={moduleTd}>
                       <p className="font-medium">{r.name}</p>
                       {r.phone && <p className="text-xs text-slate-400">{r.phone}</p>}
@@ -399,6 +459,24 @@ export default function DeliveryPage() {
           </div>
         </form>
       )}
+
+      <BulkConfirmModal
+        open={confirmBulk}
+        count={riderSel.selectedCount}
+        message={t('bulk.confirmDelete').replace('{count}', riderSel.selectedCount)}
+        busy={bulkBusy}
+        onCancel={() => setConfirmBulk(false)}
+        onConfirm={() => runRiderBulk('delete')}
+      />
+      <BulkEditModal
+        open={bulkEditOpen}
+        onClose={() => setBulkEditOpen(false)}
+        onApply={applyRiderEdit}
+        busy={bulkBusy}
+        fields={riderEditFields}
+        rows={riders.filter((r) => riderSel.isSelected(r.id))}
+      />
+      <BulkResultModal result={bulkResult} onClose={() => setBulkResult(null)} />
     </div>
   )
 }

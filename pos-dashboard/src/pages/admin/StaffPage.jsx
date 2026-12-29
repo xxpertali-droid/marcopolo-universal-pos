@@ -5,6 +5,12 @@ import { Icon } from '../../icons.jsx'
 import { useLocale } from '../../i18n/LocaleContext.jsx'
 import { useCurrency } from '../../utils/currency.js'
 import { formatTime } from '../../utils/date.js'
+import { useSelectableTable } from '../../hooks/useSelectableTable.js'
+import { SelectionCheckbox } from '../../components/SelectionCheckbox.jsx'
+import { BulkSelectionToolbar } from '../../components/BulkSelectionToolbar.jsx'
+import { BulkConfirmModal } from '../../components/BulkConfirmModal.jsx'
+import { BulkResultModal } from '../../components/BulkResultModal.jsx'
+import { bulk } from '../../utils/bulkApi.js'
 
 const toList = (d) => (Array.isArray(d) ? d : (d?.items || []))
 const today = () => new Date().toISOString().slice(0, 10)
@@ -33,6 +39,12 @@ export default function StaffPage() {
   // Employee edit state
   const [editingEmp, setEditingEmp] = useState(null)
   const [empForm, setEmpForm] = useState({})
+
+  // Bulk shift selection
+  const [confirmBulk, setConfirmBulk] = useState(null) // 'delete' | status value
+  const [bulkBusy, setBulkBusy] = useState(false)
+  const [bulkResult, setBulkResult] = useState(null)
+  const shiftSel = useSelectableTable({ rows: shifts, getId: (s) => s.id })
 
   const loadRoster = useCallback(async () => {
     const r = await api.get('/employees')
@@ -104,6 +116,18 @@ export default function StaffPage() {
     setBusy(true); setError('')
     try { await api.delete(`/employee-shifts/${id}`); setConfirmDeleteShift(null); await loadShifts() }
     catch (e) { setError(e.response?.data?.message || t('staff.couldNotDeleteShift')) } finally { setBusy(false) }
+  }
+
+  const runShiftBulk = async (action, extra = {}) => {
+    setBulkBusy(true); setError('')
+    try {
+      const res = await bulk('employee-shifts', shiftSel.selectedIds, action, extra)
+      shiftSel.clear(); setConfirmBulk(null)
+      setBulkResult(res.data.data)
+      await loadShifts()
+    } catch (e) {
+      setError(e.response?.data?.message || t('bulk.error')); setConfirmBulk(null)
+    } finally { setBulkBusy(false) }
   }
 
   const openEditEmp = (u) => {
@@ -206,6 +230,14 @@ export default function StaffPage() {
         </Card>
       ) : tab === 'shifts' ? (
         <div className="space-y-4">
+          <BulkSelectionToolbar
+            {...shiftSel.toolbarProps}
+            actions={[
+              { key: 'complete', label: t('staff.markComplete'), icon: 'check', tone: 'default', onClick: () => runShiftBulk('status', { fields: { status: 'completed' } }) },
+              { key: 'cancel', label: t('common.cancel'), icon: 'x', tone: 'default', onClick: () => setConfirmBulk('cancelled') },
+              { key: 'delete', label: t('bulk.delete'), icon: 'trash', tone: 'danger', onClick: () => setConfirmBulk('delete') },
+            ]}
+          />
           <div className="flex justify-end">
             <PrimaryBtn onClick={openNewShift}>+ {t('staff.newShift')}</PrimaryBtn>
           </div>
@@ -217,6 +249,7 @@ export default function StaffPage() {
                 <table className="w-full text-sm">
                   <thead>
                     <tr className="bg-slate-50 text-left text-xs uppercase tracking-wide text-slate-500">
+                      <th className="px-5 py-3 w-10"><SelectionCheckbox {...shiftSel.headerProps} label={t('bulk.selectAll')} /></th>
                       <th className="px-5 py-3">{t('staff.date')}</th>
                       <th className="px-5 py-3">{t('staff.employee')}</th>
                       <th className="px-5 py-3">{t('staff.shiftTime')}</th>
@@ -228,7 +261,8 @@ export default function StaffPage() {
                   </thead>
                   <tbody className="divide-y divide-slate-100">
                     {shifts.map((s) => (
-                      <tr key={s.id}>
+                      <tr key={s.id} className={shiftSel.isSelected(s.id) ? 'bg-navy-50/60' : ''}>
+                        <td className="px-5 py-3"><SelectionCheckbox checked={shiftSel.isSelected(s.id)} onChange={() => shiftSel.toggle(s.id)} /></td>
                         <td className="px-5 py-3">{s.shift_date}</td>
                         <td className="px-5 py-3 font-medium">{s.employee?.name || '—'}</td>
                         <td className="px-5 py-3">{s.start_time} – {s.end_time}</td>
@@ -445,6 +479,21 @@ export default function StaffPage() {
           </div>
         </form>
       )}
+
+      <BulkConfirmModal
+        open={!!confirmBulk}
+        count={shiftSel.selectedCount}
+        title={confirmBulk === 'cancelled' ? t('common.cancel') : t('bulk.confirmTitle')}
+        message={confirmBulk === 'cancelled'
+          ? t('bulk.selected').replace('{count}', shiftSel.selectedCount)
+          : t('bulk.confirmDelete').replace('{count}', shiftSel.selectedCount)}
+        confirmLabel={confirmBulk === 'cancelled' ? t('common.cancel') : t('bulk.delete')}
+        tone={confirmBulk === 'cancelled' ? 'primary' : 'danger'}
+        busy={bulkBusy}
+        onCancel={() => setConfirmBulk(null)}
+        onConfirm={() => (confirmBulk === 'delete' ? runShiftBulk('delete') : runShiftBulk('status', { fields: { status: 'cancelled' } }))}
+      />
+      <BulkResultModal result={bulkResult} onClose={() => setBulkResult(null)} />
     </div>
   )
 }

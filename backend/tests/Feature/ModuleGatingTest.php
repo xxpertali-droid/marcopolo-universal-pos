@@ -142,4 +142,75 @@ class ModuleGatingTest extends TestCase
             ->assertJsonPath('data.business_types.electronics', 'Electronics')
             ->assertJsonPath('data.business_types.garments', 'Garments / Clothing');
     }
+
+    public function test_settings_payload_exposes_the_authoritative_module_catalog(): void
+    {
+        Sanctum::actingAs($this->user('admin'));
+        $this->setBusiness('grocery');
+
+        $res = $this->getJson('/api/v1/settings')->assertOk();
+        // The full per-vertical map (every registered type), so the wizard /
+        // selector / activation UI always agree with the backend.
+        $this->assertSame(BusinessType::modules(), $res->json('data.module_catalog'));
+        $this->assertTrue($res->json('data.module_catalog.grocery.batches'));
+        $this->assertTrue($res->json('data.module_catalog.restaurant.wastage'));
+        $this->assertArrayNotHasKey('prescriptions', $res->json('data.module_catalog.grocery'));
+    }
+
+    public function test_unknown_module_override_key_is_rejected(): void
+    {
+        Sanctum::actingAs($this->user('admin'));
+        $this->setBusiness('retail');
+
+        $this->putJson('/api/v1/settings', ['module_overrides' => ['bogus_module' => true]])
+            ->assertStatus(422);
+        $this->assertDatabaseMissing('settings', ['key' => 'module_overrides']);
+    }
+
+    public function test_module_override_merge_preserves_other_overrides(): void
+    {
+        Sanctum::actingAs($this->user('admin'));
+        $this->setBusiness('retail');
+
+        // Toggle one module on, then a second — both must persist for retail.
+        $this->putJson('/api/v1/settings', ['module_overrides' => ['wastage' => true]])->assertOk();
+        $this->putJson('/api/v1/settings', ['module_overrides' => ['variants' => false]])->assertOk();
+
+        $overrides = json_decode((string) Setting::value('module_overrides', '{}'), true);
+        $this->assertTrue((bool) $overrides['retail']['wastage']);
+        $this->assertFalse((bool) $overrides['retail']['variants']);
+        // Other verticals are untouched.
+        $this->assertArrayNotHasKey('grocery', $overrides);
+    }
+
+    public function test_advance_endpoint_is_gated_by_the_advance_orders_module(): void
+    {
+        Sanctum::actingAs($this->user('admin'));
+        $this->setBusiness('catering');
+        // Default catering enables advance_orders — an admin can disable it.
+        Setting::set('module_overrides', json_encode(['catering' => ['advance_orders' => false]]));
+        $this->assertFalse(BusinessType::activeModuleEnabled('advance_orders'));
+
+        // Creating an event still works; recording an advance is blocked.
+        $event = $this->postJson('/api/v1/catering-events', [
+            'title' => 'Wedding', 'client_name' => 'A', 'event_date' => now()->addDays(5)->toDateString(),
+            'total' => 1000,
+        ])->assertStatus(201)->json('data');
+
+        $this->postJson("/api/v1/catering-events/{$event['id']}/advance", ['amount' => 100])
+            ->assertStatus(403);
+    }
+
+    public function test_menu_templates_endpoint_is_gated_by_the_bulk_menus_module(): void
+    {
+        Sanctum::actingAs($this->user('admin'));
+        $this->setBusiness('catering');
+
+        // Enabled by default for catering.
+        $this->getJson('/api/v1/catering-menu-templates')->assertOk();
+
+        // Disabled via override → 403.
+        Setting::set('module_overrides', json_encode(['catering' => ['bulk_menus' => false]]));
+        $this->getJson('/api/v1/catering-menu-templates')->assertStatus(403);
+    }
 }

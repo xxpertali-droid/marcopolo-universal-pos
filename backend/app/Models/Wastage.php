@@ -11,8 +11,8 @@ class Wastage extends Model
     use HasFactory;
 
     protected $fillable = [
-        'product_id', 'production_order_id', 'batch_number', 'quantity', 'reason', 'value', 'entry_date', 'notes',
-        'business_type', 'entered_by',
+        'product_id', 'batch_id', 'production_order_id', 'batch_number', 'quantity', 'reason',
+        'spoilage_type', 'value', 'entry_date', 'notes', 'business_type', 'entered_by',
     ];
 
     protected $casts = [
@@ -36,3 +36,4 @@ class Wastage extends Model
         return $this->belongsTo(User::class, 'entered_by');
     }
 }
+

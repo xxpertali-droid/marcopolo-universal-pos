@@ -12,6 +12,7 @@ import NotificationBell from '../../components/notifications/NotificationBell.js
 import FontSizeControl from '../../components/FontSizeControl.jsx'
 import ReceiptModal from '../../components/pos/ReceiptModal.jsx'
 import RestaurantPosBar from '../../components/RestaurantPosBar.jsx'
+import PharmacyPosBar from '../../components/PharmacyPosBar.jsx'
 import { isOnline, onOnline, onOffline } from '../../utils/offline.js'
 import {
   saveProducts, getProducts,
@@ -75,6 +76,14 @@ export default function PosPage() {
   const [online, setOnline] = useState(isOnline())
   const [lastOrder, setLastOrder] = useState(null)
   const [restCtx, setRestCtx] = useState({ orderType: 'dine_in', restaurantTableId: null, tableName: null })
+  // Pharmacy dispensing context (module: prescriptions): the selected
+  // prescription + patient/prescriber identity + authorising pharmacist.
+  const [pharmCtx, setPharmCtx] = useState({
+    prescriptionId: null, patientName: null, patientPhone: null,
+    patientAge: null, doctorName: null, pharmacistId: null,
+  })
+  // Grocery home delivery (module: delivery): enabled toggle + address details.
+  const [delivery, setDelivery] = useState({ enabled: false, address: '', phone: '', customer_name: '', charge: '', notes: '' })
   const [restOptions, setRestOptions] = useState({ autoSendKot: true, kitchenDisplay: true })
   const [mobileCartOpen, setMobileCartOpen] = useState(false)
   const [fullscreen, setFullscreen] = useState(false)
@@ -404,7 +413,16 @@ export default function PosPage() {
     try {
       const r = await api.get('/products/lookup', { params: { code, business_type: businessType || undefined } })
       const p = r.data.data
-      add(p.id)
+      if (p.weight_barcode) {
+        // Weight-embedded scale barcode: prefill the weight/price modal.
+        add(p.id, {
+          weight: p.weight_barcode.weight,
+          weight_unit: p.weight_barcode.weight_unit,
+          price: p.weight_barcode.price,
+        })
+      } else {
+        add(p.id)
+      }
       setToast(`Added ${p.name}`)
     } catch {
       setToast(`No product for "${code}"`)
@@ -475,6 +493,30 @@ export default function PosPage() {
       if (isModuleActive(activeModules, 'tables')) {
         if (restCtx.orderType) payload.order_type = restCtx.orderType
         if (restCtx.restaurantTableId) payload.restaurant_table_id = restCtx.restaurantTableId
+      }
+      // Pharmacy dispensing context (module: prescriptions): the prescription
+      // being dispensed + the patient/prescriber identity + the authorising
+      // pharmacist. The server re-validates every rule inside the sale.
+      if (isModuleActive(activeModules, 'prescriptions')) {
+        if (pharmCtx.prescriptionId) payload.prescription_id = Number(pharmCtx.prescriptionId)
+        if (pharmCtx.patientName) payload.patient_name = pharmCtx.patientName
+        if (pharmCtx.patientPhone) payload.patient_phone = pharmCtx.patientPhone
+        if (pharmCtx.patientAge != null) payload.patient_age = pharmCtx.patientAge
+        if (pharmCtx.doctorName) payload.doctor_name = pharmCtx.doctorName
+        if (pharmCtx.pharmacistId) payload.pharmacist_id = Number(pharmCtx.pharmacistId)
+      }
+      // Grocery home delivery: the order becomes a delivery order carrying the
+      // address/phone/name; the backend requires an address for delivery orders.
+      if (deliveryModuleActive && delivery.enabled) {
+        if (!delivery.address.trim()) {
+          throw new Error(t('grocery.delivery.addressRequired'))
+        }
+        payload.order_type = 'delivery'
+        payload.delivery_address = delivery.address.trim()
+        payload.delivery_phone = delivery.phone.trim() || undefined
+        payload.delivery_customer_name = delivery.customer_name.trim() || selectedCustomer?.name || undefined
+        payload.delivery_note = delivery.notes.trim() || undefined
+        if (deliveryCharge > 0) payload.delivery_charge = deliveryCharge
       }
 
       if (isOnline()) {
@@ -770,6 +812,21 @@ export default function PosPage() {
             autoSendKot={restOptions.autoSendKot}
             kitchenDisplayEnabled={restOptions.kitchenDisplay}
           />
+        </div>
+      )}
+
+      {isModuleActive(activeModules, 'prescriptions') && (
+        <div className="px-4 pt-3">
+          <PharmacyPosBar
+            cartProducts={cartItems.map((i) => i.product)}
+            onContextChange={(ctx) => setPharmCtx((c) => ({ ...c, ...ctx }))}
+          />
+        </div>
+      )}
+
+      {deliveryModuleActive && (
+        <div className="px-4 pt-3">
+          <GroceryDeliveryBar value={delivery} onChange={setDelivery} />
         </div>
       )}
 

@@ -50,7 +50,11 @@
 - **Money**: `Account` → `AccountTransaction` / `JournalEntry` → `JournalEntryLine`
   / `FiscalPeriod` (double-entry, balanced headers).
 - **Vertical modules**: restaurant (`RestaurantTable`, `Restaurant`, `Kitchen`),
-  bakery (`Recipe` → `RecipeIngredient`, `ProductionBatch`), pharmacy
+  bakery (`Recipe` → `RecipeIngredient` → `RecipeVersion`, `ProductionOrder` →
+  `ProductionOrderItem` / `ProductionStage` / `ProductionReservation` /
+  `ProductionConsumption` / `ProductionWastage`, `ProductionBatch`,
+  `BakeryProductionCost`, `Oven`, `BakerySubstitution`, `BakeryOverhead`,
+  `BakeryLabourRate`, `CakeOrder` → `CakeOrderPayment`), pharmacy
   (`Prescription`), hotel (`HotelRoom`, `HotelReservation`, `HotelFolio`),
   catering (`CateringEvent`), delivery (`Delivery`/`Rider`/`DeliveryZone`).
 - **Ops**: `CashRegisterSession` / `CashMovement` / `CashRegisterEntry`,

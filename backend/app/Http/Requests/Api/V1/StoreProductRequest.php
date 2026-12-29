@@ -33,6 +33,20 @@ class StoreProductRequest extends FormRequest
                 if ($activeType === BusinessType::MEDICAL) {
                     $allowed[] = 'is_controlled';
                     $allowed[] = 'prescription_required';
+                    // Pharmacy catalog metadata is medical-only.
+                    $allowed = array_values(array_unique(array_merge($allowed, [
+                        'generic_medicine_id', 'active_ingredient_id', 'dosage_form_id',
+                        'medicine_strength', 'manufacturer', 'requires_cold_chain',
+                        'storage_requirement', 'dosage_instructions', 'pack_size',
+                    ])));
+                }
+
+                // Grocery-only catalog metadata. Always allowed for grocery; for
+                // other verticals they stay rejected unless explicitly relevant.
+                if ($activeType === BusinessType::GROCERY) {
+                    $allowed = array_values(array_unique(array_merge($allowed, [
+                        'plu', 'food_type', 'storage_type', 'shelf_life_days', 'batch_tracking',
+                    ])));
                 }
 
                 // Bakery production metadata (shelf life, seasonal, semi-finished
@@ -110,6 +124,16 @@ class StoreProductRequest extends FormRequest
             'dosage_strength' => 'nullable|string|max:64',
             'is_controlled' => 'nullable|boolean',
             'prescription_required' => 'nullable|boolean',
+            // Pharmacy catalog metadata (medical vertical only — enforced in after()).
+            'generic_medicine_id' => 'nullable|integer|exists:generic_medicines,id',
+            'active_ingredient_id' => 'nullable|integer|exists:active_ingredients,id',
+            'dosage_form_id' => 'nullable|integer|exists:dosage_forms,id',
+            'medicine_strength' => 'nullable|string|max:64',
+            'manufacturer' => 'nullable|string|max:255',
+            'requires_cold_chain' => 'nullable|boolean',
+            'storage_requirement' => 'nullable|string|max:120',
+            'dosage_instructions' => 'nullable|string|max:255',
+            'pack_size' => 'nullable|string|max:64',
             'discount_percent' => 'nullable|numeric|min:0|max:100',
             'loyalty_points' => 'nullable|integer|min:0',
             'stock_quantity' => 'required|integer|min:0',

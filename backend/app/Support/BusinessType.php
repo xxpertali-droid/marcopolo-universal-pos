@@ -448,7 +448,15 @@ class BusinessType
                 'table_cleaning_enabled' => true,  // free a table via a cleaning step after the bill closes
             ],
             self::BAKERY => ['batch_production_enabled' => true, 'wastage_enabled' => true],
-            self::MEDICAL => ['expiry_tracking_enabled' => true, 'prescriptions_enabled' => true],
+            self::MEDICAL => [
+                'expiry_tracking_enabled' => true, 'prescriptions_enabled' => true,
+                // Pharmacy safety rules. The defaults mirror PharmacyGuard: expired
+                // sales are blocked and a prescription must be verified, while a
+                // dedicated pharmacist is opt-in (off by default so existing
+                // installs keep selling without a pharmacist on the till).
+                'pharmacy_block_expired_sales' => true, 'pharmacy_require_pharmacist' => false,
+                'pharmacy_require_verified_rx' => true,
+            ],
             self::HOTEL => ['folio_billing_enabled' => true],
             self::CATERING => ['per_person_pricing_enabled' => true],
             self::WHOLESALE => ['wholesale_pricing_enabled' => true, 'min_order_enabled' => true],

@@ -18,9 +18,9 @@ class ControlledDrugEntry extends Model
     use HasFactory;
 
     protected $fillable = [
-        'pos_order_id', 'product_id', 'product_batch_id', 'prescription_id',
-        'patient_name', 'patient_phone', 'patient_age', 'doctor_name',
-        'quantity', 'unit_price', 'line_total', 'dispensed_at', 'created_by',
+        'pos_order_id', 'product_id', 'product_batch_id', 'batch_number', 'prescription_id', 'prescription_no',
+        'patient_name', 'patient_phone', 'patient_age', 'patient_id_no', 'doctor_name',
+        'quantity', 'unit_price', 'line_total', 'dispensed_at', 'created_by', 'pharmacist_id',
     ];
 
     protected $casts = [

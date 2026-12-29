@@ -3,6 +3,60 @@
 > Significant modifications, newest first. Backend = `C:\Projects\backend`,
 > Frontend = `C:\Projects\pos-dashboard`.
 
+## 2026-12-28 — Medical / Pharmacy vertical completion
+
+**Added** additive migration `2026_12_28_000100_pharmacy_vertical_completion`:
+pharmacy catalog metadata on `products` (generic_medicine_id, active_ingredient_id,
+dosage_form_id, medicine_strength, manufacturer, requires_cold_chain,
+storage_requirement, dosage_instructions, pack_size); batch fields
+(manufacturing_date, selling_price, storage_requirement, requires_cold_chain,
+location, quarantined_at, quarantine_reason, recall_notice_id, supplier_id,
+branch_id); `users.is_pharmacist`/`pharmacist_license`; `pos_orders.pharmacist_id`/
+`prescription_id`; prescription fields (patient_id, attachment, issued_date,
+valid_until, refills_authorized, refills_used, is_repeat_allowed, pharmacist_id);
+supplier verification fields; controlled-drug register fields (pharmacist_id,
+prescription_no, batch_number, patient_id_no); new tables: generic_medicines,
+active_ingredients, dosage_forms, patients, dosage_records, medicine_returns/
+items, medicine_alternatives, drug_interactions, temperature_records,
+stock_recalls, insurance_providers, insurance_claims.
+
+**Added** `PharmacyGuard` (single medical-only dispensing-safety gate):
+prescription-required/controlled need a valid verified prescription that includes
+the medicine; expired stock blocked by the `pharmacy_block_expired_sales` rule;
+optional `pharmacy_require_pharmacist`; interaction warnings are reference-only
+and never block. Wired into `OrderController::createSale` (no-op outside medical).
+
+**Added** controllers: `PharmacyCatalogController` (generics/ingredients/dosage
+forms/alternatives/interactions), `PatientController` (sensitive PII restricted —
+clinical fields admin/manager only, mutations manager/admin), `PharmacyPosController`
+(medicine search by brand/generic/barcode, sellable FEFO batches, pre-dispense
+check), `PharmacyBatchController` (quarantine/release, cold-chain temperature
+log, stock recall notices, batch traceability), `MedicineReturnController`
+(restock only when the lot is still sellable; expired/recalled written off),
+`InsuranceController` (providers + claims), `PharmacyReportController` (10 reports:
+medicine sales, batch inventory, expiry, supplier performance, purchase analysis,
+prescription sales, stock movement, profitability, valuation, controlled register).
+
+**Changed** `ProductBatchController` accepts the new batch fields (validates
+manufacturing ≤ expiry); `SupplierController` accepts licence fields + verify
+endpoint; `PrescriptionController` adds attachment upload/download, refill
+authorisation, dosage records and patient link; `SettingsController` registers the
+three pharmacy flags; `BusinessType` adds the pharmacy flags (medical only).
+FEFO excludes quarantined lots alongside recalled/expired.
+
+**Frontend**: `PharmacyPosBar` on the POS (prescription picker, patient/prescriber
+identity, pharmacist, dispense check with blocking errors + interaction warnings +
+alternatives); MedicalPage new tabs: Patient profiles, Catalog, Returns, Insurance,
+Reports; i18n keys ×3 locales.
+
+**Tests**: `PharmacyVerticalTest` (20 tests, 125 assertions) — catalogs, patients,
+batches (manufacturing/quarantine/cold-chain/recall/trace), prescriptions
+(dosage/refill/attachment), supplier verification, medicine returns, insurance,
+POS search/dispense-check, and the sale-flow safety gate. Related suites
+(MedicalModule, ExpirySafety, Prescription, BatchRecall, BatchSerial,
+CrossBusinessOrderIsolation, Settings, Purchase, SupplierStatement) — 99 passed.
+Frontend 363 passed; build green.
+
 ## 2026-12-28 — Bakery production engine + vertical audit
 
 **Fixed** `StatsController::verticalDashboard()` querying the non-existent

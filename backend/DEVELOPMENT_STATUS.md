@@ -31,8 +31,9 @@ Last updated: 2026-12-28
 - **Frontend**: `BakeryPage` gains Production / Cake Orders / Reports tabs
   (`BakeryProductionTab.jsx`, `BakeryCakesTab.jsx`, `BakeryReportsTab.jsx`);
   i18n keys added to en / roman-ur / ur.
-- **Tests**: `BakeryProductionEngineTest` (14 tests, 155 assertions); full backend
-  suite **944 passed / 9721 assertions**; frontend **359 passed**; `npm run build` OK.
+- **Tests**: `BakeryProductionEngineTest` (16 tests, 166 assertions); full backend
+  suite **967 passed / 9859 assertions**; frontend **359 passed**; `npm run build` OK.
+- **Committed**: `a473437 feat(bakery): production engine, cake-order customisation and vertical audit` (41 files) — pushed to `origin/feat/system-reset-backend`.
 - **Live data preserved** after migration: 10 recipes, 30 ingredients, 6 batches,
   100 bakery products, 264 POS orders.
 

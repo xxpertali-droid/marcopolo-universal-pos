@@ -22,6 +22,13 @@ use App\Http\Controllers\Api\V1\BakeryController;
 use App\Http\Controllers\Api\V1\PrescriptionController;
 use App\Http\Controllers\Api\V1\DoctorController;
 use App\Http\Controllers\Api\V1\MedicalDashboardController;
+use App\Http\Controllers\Api\V1\PharmacyCatalogController;
+use App\Http\Controllers\Api\V1\PharmacyPosController;
+use App\Http\Controllers\Api\V1\PharmacyBatchController;
+use App\Http\Controllers\Api\V1\PharmacyReportController;
+use App\Http\Controllers\Api\V1\PatientController;
+use App\Http\Controllers\Api\V1\MedicineReturnController;
+use App\Http\Controllers\Api\V1\InsuranceController;
 use App\Http\Controllers\Api\V1\HotelRoomController;
 use App\Http\Controllers\Api\V1\HotelReservationController;
 use App\Http\Controllers\Api\V1\HotelFolioController;
@@ -298,6 +305,39 @@ Route::prefix('v1')->group(function () {
         Route::get('/prescriptions/{prescription}', [PrescriptionController::class, 'show'])->middleware('module:prescriptions');
         Route::get('/doctors', [DoctorController::class, 'index'])->middleware('module:prescriptions');
         Route::get('/doctors/{doctor}', [DoctorController::class, 'show'])->middleware('module:prescriptions');
+        // Pharmacy POS: medicine search (brand/generic/barcode), sellable FEFO
+        // batches and the pre-dispense safety check. Module-gated to medical.
+        Route::get('/pharmacy/search', [PharmacyPosController::class, 'search'])->middleware('module:prescriptions');
+        Route::get('/pharmacy/products/{product}/batches', [PharmacyPosController::class, 'batches'])->middleware('module:prescriptions');
+        Route::post('/pharmacy/dispense-check', [PharmacyPosController::class, 'dispenseCheck'])->middleware('module:prescriptions');
+        // Pharmacy reference catalogs (read for the POS): generics, ingredients,
+        // dosage forms, alternatives and interaction warnings.
+        Route::get('/pharmacy/generics', [PharmacyCatalogController::class, 'generics'])->middleware('module:prescriptions');
+        Route::get('/pharmacy/ingredients', [PharmacyCatalogController::class, 'ingredients'])->middleware('module:prescriptions');
+        Route::get('/pharmacy/dosage-forms', [PharmacyCatalogController::class, 'dosageForms'])->middleware('module:prescriptions');
+        Route::get('/pharmacy/alternatives', [PharmacyCatalogController::class, 'alternatives'])->middleware('module:prescriptions');
+        Route::get('/pharmacy/interactions', [PharmacyCatalogController::class, 'interactions'])->middleware('module:prescriptions');
+        // Pharmacy patients (sensitive PII — reads are role-gated to staff; the
+        // controller returns clinical fields to admin/manager roles only).
+        Route::get('/pharmacy/patients', [PatientController::class, 'index'])->middleware('module:prescriptions');
+        Route::get('/pharmacy/patients/{patient}', [PatientController::class, 'show'])->middleware('module:prescriptions');
+        // Prescription attachment download (authenticated, business-scoped).
+        Route::get('/prescriptions/{prescription}/attachment', [PrescriptionController::class, 'downloadAttachment'])->middleware('module:prescriptions');
+        // Pharmacy reports (admin analytics — role-gated below like the dashboard).
+        Route::get('/pharmacy/reports/medicine-sales', [PharmacyReportController::class, 'medicineSales'])->middleware('module:prescriptions')->middleware('role:admin');
+        Route::get('/pharmacy/reports/batch-inventory', [PharmacyReportController::class, 'batchInventory'])->middleware('module:prescriptions')->middleware('role:admin');
+        Route::get('/pharmacy/reports/expiry', [PharmacyReportController::class, 'expiry'])->middleware('module:prescriptions')->middleware('role:admin');
+        Route::get('/pharmacy/reports/supplier-performance', [PharmacyReportController::class, 'supplierPerformance'])->middleware('module:prescriptions')->middleware('role:admin');
+        Route::get('/pharmacy/reports/purchase-analysis', [PharmacyReportController::class, 'purchaseAnalysis'])->middleware('module:prescriptions')->middleware('role:admin');
+        Route::get('/pharmacy/reports/prescription-sales', [PharmacyReportController::class, 'prescriptionSales'])->middleware('module:prescriptions')->middleware('role:admin');
+        Route::get('/pharmacy/reports/stock-movement', [PharmacyReportController::class, 'stockMovement'])->middleware('module:prescriptions')->middleware('role:admin');
+        Route::get('/pharmacy/reports/profitability', [PharmacyReportController::class, 'profitability'])->middleware('module:prescriptions')->middleware('role:admin');
+        Route::get('/pharmacy/reports/valuation', [PharmacyReportController::class, 'valuation'])->middleware('module:prescriptions')->middleware('role:admin');
+        Route::get('/pharmacy/reports/controlled-register', [PharmacyReportController::class, 'controlledRegister'])->middleware('module:prescriptions')->middleware('role:admin');
+        // Pharmacy batch traceability (read).
+        Route::get('/pharmacy/batches/{batch}/trace', [PharmacyBatchController::class, 'trace'])->middleware('module:prescriptions');
+        Route::get('/pharmacy/temperatures', [PharmacyBatchController::class, 'temperatures'])->middleware('module:prescriptions');
+        Route::get('/pharmacy/recalls', [PharmacyBatchController::class, 'recalls'])->middleware('module:prescriptions');
         // L4 (security-reviewer, 2026-12-15): the medical dashboard aggregates
         // business-wide KPIs (expiry, sales, patients, controlled drugs) and is
         // an admin analytics surface — the frontend only renders it under the
@@ -500,9 +540,60 @@ Route::prefix('v1')->group(function () {
             Route::post('/prescriptions', [PrescriptionController::class, 'store'])->middleware('module:prescriptions');
             Route::put('/prescriptions/{prescription}', [PrescriptionController::class, 'update'])->middleware('module:prescriptions');
             Route::delete('/prescriptions/{prescription}', [PrescriptionController::class, 'destroy'])->middleware('module:prescriptions');
+            Route::post('/prescriptions/bulk', [PrescriptionController::class, 'bulk'])->middleware('module:prescriptions');
+            // Pharmacist verification workflow (medical only): verify/reject a
+            // prescription. Gated by the prescriptions module so a non-medical
+            // vertical can never reach it.
+            Route::patch('/prescriptions/{prescription}/verify', [PrescriptionController::class, 'verify'])->middleware('module:prescriptions');
+            // Pharmacy prescription workflow: attachment upload, repeat-refill
+            // authorisation and structured dosage records.
+            Route::post('/prescriptions/{prescription}/attachment', [PrescriptionController::class, 'uploadAttachment'])->middleware('module:prescriptions');
+            Route::post('/prescriptions/{prescription}/refill', [PrescriptionController::class, 'authorizeRefill'])->middleware('module:prescriptions');
+            Route::put('/prescriptions/{prescription}/dosage-records', [PrescriptionController::class, 'saveDosageRecords'])->middleware('module:prescriptions');
             Route::post('/doctors', [DoctorController::class, 'store'])->middleware('module:prescriptions');
             Route::put('/doctors/{doctor}', [DoctorController::class, 'update'])->middleware('module:prescriptions');
             Route::delete('/doctors/{doctor}', [DoctorController::class, 'destroy'])->middleware('module:prescriptions');
+            // Pharmacy reference catalog mutations (medical only).
+            Route::post('/pharmacy/generics', [PharmacyCatalogController::class, 'storeGeneric'])->middleware('module:prescriptions');
+            Route::put('/pharmacy/generics/{generic}', [PharmacyCatalogController::class, 'updateGeneric'])->middleware('module:prescriptions');
+            Route::delete('/pharmacy/generics/{generic}', [PharmacyCatalogController::class, 'destroyGeneric'])->middleware('module:prescriptions');
+            Route::post('/pharmacy/ingredients', [PharmacyCatalogController::class, 'storeIngredient'])->middleware('module:prescriptions');
+            Route::put('/pharmacy/ingredients/{ingredient}', [PharmacyCatalogController::class, 'updateIngredient'])->middleware('module:prescriptions');
+            Route::delete('/pharmacy/ingredients/{ingredient}', [PharmacyCatalogController::class, 'destroyIngredient'])->middleware('module:prescriptions');
+            Route::post('/pharmacy/dosage-forms', [PharmacyCatalogController::class, 'storeDosageForm'])->middleware('module:prescriptions');
+            Route::put('/pharmacy/dosage-forms/{dosageForm}', [PharmacyCatalogController::class, 'updateDosageForm'])->middleware('module:prescriptions');
+            Route::delete('/pharmacy/dosage-forms/{dosageForm}', [PharmacyCatalogController::class, 'destroyDosageForm'])->middleware('module:prescriptions');
+            Route::post('/pharmacy/alternatives', [PharmacyCatalogController::class, 'storeAlternative'])->middleware('module:prescriptions');
+            Route::delete('/pharmacy/alternatives/{alternative}', [PharmacyCatalogController::class, 'destroyAlternative'])->middleware('module:prescriptions');
+            Route::post('/pharmacy/interactions', [PharmacyCatalogController::class, 'storeInteraction'])->middleware('module:prescriptions');
+            Route::put('/pharmacy/interactions/{interaction}', [PharmacyCatalogController::class, 'updateInteraction'])->middleware('module:prescriptions');
+            Route::delete('/pharmacy/interactions/{interaction}', [PharmacyCatalogController::class, 'destroyInteraction'])->middleware('module:prescriptions');
+            // Pharmacy patients (sensitive PII — mutations are admin/manager only).
+            Route::post('/pharmacy/patients', [PatientController::class, 'store'])->middleware('module:prescriptions')->middleware('role:manager');
+            Route::put('/pharmacy/patients/{patient}', [PatientController::class, 'update'])->middleware('module:prescriptions')->middleware('role:manager');
+            Route::delete('/pharmacy/patients/{patient}', [PatientController::class, 'destroy'])->middleware('module:prescriptions')->middleware('role:admin');
+            // Pharmacy batch operations: quarantine / release, cold-chain
+            // temperature log, recall notices.
+            Route::post('/pharmacy/batches/{batch}/quarantine', [PharmacyBatchController::class, 'quarantine'])->middleware('module:prescriptions');
+            Route::post('/pharmacy/batches/{batch}/release', [PharmacyBatchController::class, 'release'])->middleware('module:prescriptions');
+            Route::post('/pharmacy/temperatures', [PharmacyBatchController::class, 'recordTemperature'])->middleware('module:prescriptions');
+            Route::post('/pharmacy/recalls', [PharmacyBatchController::class, 'createRecall'])->middleware('module:prescriptions');
+            Route::patch('/pharmacy/recalls/{recall}/resolve', [PharmacyBatchController::class, 'resolveRecall'])->middleware('module:prescriptions');
+            // Pharmacy medicine returns (patient returns).
+            Route::get('/pharmacy/medicine-returns', [MedicineReturnController::class, 'index'])->middleware('module:prescriptions');
+            Route::post('/pharmacy/medicine-returns', [MedicineReturnController::class, 'store'])->middleware('module:prescriptions');
+            Route::delete('/pharmacy/medicine-returns/{medicineReturn}', [MedicineReturnController::class, 'destroy'])->middleware('module:prescriptions');
+            // Pharmacy insurance billing: providers + claims.
+            Route::get('/pharmacy/insurance-providers', [InsuranceController::class, 'providers'])->middleware('module:prescriptions');
+            Route::post('/pharmacy/insurance-providers', [InsuranceController::class, 'storeProvider'])->middleware('module:prescriptions');
+            Route::put('/pharmacy/insurance-providers/{provider}', [InsuranceController::class, 'updateProvider'])->middleware('module:prescriptions');
+            Route::delete('/pharmacy/insurance-providers/{provider}', [InsuranceController::class, 'destroyProvider'])->middleware('module:prescriptions');
+            Route::get('/pharmacy/insurance-claims', [InsuranceController::class, 'claims'])->middleware('module:prescriptions');
+            Route::post('/pharmacy/insurance-claims', [InsuranceController::class, 'storeClaim'])->middleware('module:prescriptions');
+            Route::put('/pharmacy/insurance-claims/{claim}', [InsuranceController::class, 'updateClaim'])->middleware('module:prescriptions');
+            Route::delete('/pharmacy/insurance-claims/{claim}', [InsuranceController::class, 'destroyClaim'])->middleware('module:prescriptions');
+            // Pharmacy supplier verification (drug licence check).
+            Route::patch('/suppliers/{supplier}/verify', [SupplierController::class, 'verify'])->middleware('role:admin');
             Route::post('/hotel-rooms', [HotelRoomController::class, 'store'])->middleware('module:rooms');
             Route::put('/hotel-rooms/{hotelRoom}', [HotelRoomController::class, 'update'])->middleware('module:rooms');
             Route::delete('/hotel-rooms/{hotelRoom}', [HotelRoomController::class, 'destroy'])->middleware('module:rooms');
@@ -686,9 +777,16 @@ Route::prefix('v1')->group(function () {
             Route::put('/variants/{variant}', [ProductVariantController::class, 'update']);
             Route::delete('/variants/{variant}', [ProductVariantController::class, 'destroy']);
 
-            Route::post('/products/{product}/batches', [ProductBatchController::class, 'store']);
-            Route::put('/batches/{batch}', [ProductBatchController::class, 'update']);
-            Route::delete('/batches/{batch}', [ProductBatchController::class, 'destroy']);
+            // Batch endpoints are gated by the `batches` module (medical /
+            // grocery / wholesale use lots; other verticals have no batches).
+            Route::post('/products/{product}/batches', [ProductBatchController::class, 'store'])->middleware('module:batches');
+            Route::put('/batches/{batch}', [ProductBatchController::class, 'update'])->middleware('module:batches');
+            Route::delete('/batches/{batch}', [ProductBatchController::class, 'destroy'])->middleware('module:batches');
+            // Batch recall / quarantine (pharmacy): a recalled lot is excluded
+            // from the FEFO sale pool and its remaining units are removed from
+            // aggregate stock. Admin-only, like the other batch mutations.
+            Route::post('/batches/{batch}/recall', [ProductBatchController::class, 'recall'])->middleware('module:batches');
+            Route::post('/batches/{batch}/unrecall', [ProductBatchController::class, 'unrecall'])->middleware('module:batches');
 
             Route::post('/products/{product}/serials', [ProductSerialController::class, 'store']);
             Route::delete('/serials/{serial}', [ProductSerialController::class, 'destroy']);

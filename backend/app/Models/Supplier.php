@@ -16,6 +16,12 @@ class Supplier extends Model
         'phone',
         'email',
         'address',
+        'license_number',
+        'license_expiry',
+        'verification_status',
+        'verified_at',
+        'verified_by',
+        'verification_notes',
         'business_type',
         'payable',
         'group_id',
@@ -23,7 +29,36 @@ class Supplier extends Model
 
     protected $casts = [
         'payable' => 'decimal:2',
+        'is_active' => 'boolean',
+        'license_expiry' => 'date',
+        'verified_at' => 'datetime',
     ];
+
+    /**
+     * Column defaults mirrored on a freshly created instance so the create
+     * response carries the verification state (Eloquent does not reload DB
+     * defaults after insert).
+     */
+    protected $attributes = [
+        'verification_status' => 'unverified',
+        'is_active' => true,
+    ];
+
+    /** Verification states for a pharmacy supplier (drug licence check). */
+    public const VERIFICATION_STATUSES = ['unverified', 'verified', 'rejected', 'expired'];
+
+    /**
+     * A supplier is verified when an authorised user marked it verified and
+     * its drug licence has not expired.
+     */
+    public function isVerified(): bool
+    {
+        if ($this->verification_status !== 'verified') {
+            return false;
+        }
+
+        return ! $this->license_expiry || ! $this->license_expiry->isBefore(now()->startOfDay());
+    }
 
     /**
      * Scope to suppliers of the ACTIVE business type. Untagged (legacy, shared

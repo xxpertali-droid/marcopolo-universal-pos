@@ -25,6 +25,8 @@ class User extends Authenticatable
         'phone',
         'employee_code',
         'designation',
+        'is_pharmacist',
+        'pharmacist_license',
         'hire_date',
         'base_salary',
         'commission_rate',
@@ -64,6 +66,7 @@ class User extends Authenticatable
             'hire_date' => 'date',
             'base_salary' => 'decimal:2',
             'commission_rate' => 'decimal:2',
+            'is_pharmacist' => 'boolean',
         ];
     }
 

@@ -46,7 +46,7 @@ Status legend: ✅ Implemented + tested · 🟡 Partial · ❌ Missing. Evidence
 | Retail (variants/bundles/promotions/loyalty/vouchers) | 🟡 | variants + loyalty; bundles/promotions/vouchers ❌ |
 | Wholesale (bulk price/min qty/credit limit/challans/aging/commission) | 🟡 | wholesale_price, min_order_qty, credit_limit; challan/dispatch/commission ❌ |
 | Restaurant (tables/floors/modifiers/recipes/KOT/KDS/stations/split) | ✅ | RestaurantTest, RestaurantReservationTest, KitchenController |
-| Bakery (recipes/production batches/expiry/custom cakes/advance) | ✅ | BakeryTest |
+| Bakery (recipes/production batches/expiry/custom cakes/advance) | ✅ | BakeryTest, BakeryModuleTest, BakeryProductionEngineTest |
 | Medical (batches/expiry/batch-selling/prescriptions/alternatives) | ✅ | PrescriptionTest, BatchSerialTest |
 | Electronics (serials/IMEI/warranty/repairs/installments) | 🟡 | serials; warranty/repairs/installments ❌ |
 | Garments (size/color/fabric/collections/per-variant SKU) | 🟡 | variants (size/color); size charts/seasonal pricing ❌ |

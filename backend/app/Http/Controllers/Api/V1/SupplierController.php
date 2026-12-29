@@ -49,7 +49,13 @@ class SupplierController extends Controller
             'email' => 'nullable|email|max:255|unique:suppliers,email',
             'address' => 'nullable|string|max:500',
             'group_id' => 'nullable|integer|exists:supplier_groups,id',
+            'license_number' => 'nullable|string|max:80',
+            'license_expiry' => 'nullable|date',
         ]);
+
+        // A supplier created in the active business belongs to it (pharmacy
+        // suppliers carry a drug licence that is verified separately).
+        $data['business_type'] = \App\Models\Setting::activeBusinessType();
 
         $supplier = Supplier::create($data);
 
@@ -76,11 +82,66 @@ class SupplierController extends Controller
             'email' => 'nullable|email|max:255|unique:suppliers,email,'.$supplier->id,
             'address' => 'nullable|string|max:500',
             'group_id' => 'nullable|integer|exists:supplier_groups,id',
+            'license_number' => 'nullable|string|max:80',
+            'license_expiry' => 'nullable|date',
         ]);
 
         $supplier->update($data);
 
         return response()->json(['success' => true, 'message' => 'Supplier updated', 'data' => $supplier->fresh()]);
+    }
+
+    /**
+     * Verify (or reject / reset) a supplier's drug licence. Records who
+     * verified it and when; the supplier is "verified" only while the licence
+     * has not expired (see Supplier::isVerified()).
+     */
+    public function verify(Request $request, Supplier $supplier)
+    {
+        // Ownership: a supplier explicitly tagged with another business type can
+        // never be verified/rejected from the active vertical (the same rule the
+        // product/customer guards apply). Untagged (legacy) suppliers belong.
+        $supplierType = $supplier->business_type;
+        if ($supplierType !== null && $supplierType !== \App\Models\Setting::activeBusinessType()) {
+            abort(403, 'This supplier belongs to another business type.');
+        }
+
+        $data = $request->validate([
+            'verification_status' => 'required|in:verified,rejected,unverified',
+            'license_number' => 'nullable|string|max:80',
+            'license_expiry' => 'nullable|date',
+            'verification_notes' => 'nullable|string|max:2000',
+        ]);
+
+        $updates = [
+            'verification_status' => $data['verification_status'],
+            'verification_notes' => $data['verification_notes'] ?? $supplier->verification_notes,
+        ];
+
+        if (! empty($data['license_number'])) {
+            $updates['license_number'] = $data['license_number'];
+        }
+        if (! empty($data['license_expiry'])) {
+            $updates['license_expiry'] = $data['license_expiry'];
+        }
+
+        if ($data['verification_status'] === 'unverified') {
+            $updates['verified_at'] = null;
+            $updates['verified_by'] = null;
+        } else {
+            $updates['verified_at'] = now();
+            $updates['verified_by'] = $request->user()->id;
+        }
+
+        $supplier->update($updates);
+
+        return response()->json([
+            'success' => true,
+            'message' => $data['verification_status'] === 'verified'
+                ? 'Supplier verified'
+                : ($data['verification_status'] === 'rejected' ? 'Supplier rejected' : 'Supplier verification reset'),
+            'data' => $supplier->fresh(),
+        ]);
     }
 
     public function destroy(Supplier $supplier)

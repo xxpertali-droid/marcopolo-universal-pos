@@ -42,6 +42,15 @@ class Product extends Model
         'is_loose',
         'perishable',
         'generic_name',
+        'generic_medicine_id',
+        'active_ingredient_id',
+        'dosage_form_id',
+        'medicine_strength',
+        'manufacturer',
+        'requires_cold_chain',
+        'storage_requirement',
+        'dosage_instructions',
+        'pack_size',
         'dosage_strength',
         'is_controlled',
         'prescription_required',
@@ -74,6 +83,10 @@ class Product extends Model
         'perishable' => 'boolean',
         'is_controlled' => 'boolean',
         'prescription_required' => 'boolean',
+        'requires_cold_chain' => 'boolean',
+        'generic_medicine_id' => 'integer',
+        'active_ingredient_id' => 'integer',
+        'dosage_form_id' => 'integer',
         'tracks_stock' => 'boolean',
         'shelf_life_days' => 'integer',
         'is_seasonal' => 'boolean',
@@ -133,6 +146,30 @@ class Product extends Model
     public function brand(): BelongsTo
     {
         return $this->belongsTo(Brand::class);
+    }
+
+    /**
+     * The generic / molecule group this medicine belongs to (pharmacy).
+     */
+    public function genericMedicine(): BelongsTo
+    {
+        return $this->belongsTo(GenericMedicine::class, 'generic_medicine_id');
+    }
+
+    /**
+     * The active ingredient / salt (pharmacy; used by interaction reference data).
+     */
+    public function activeIngredient(): BelongsTo
+    {
+        return $this->belongsTo(ActiveIngredient::class, 'active_ingredient_id');
+    }
+
+    /**
+     * The dosage form (tablet / capsule / syrup / injection ...).
+     */
+    public function dosageForm(): BelongsTo
+    {
+        return $this->belongsTo(DosageForm::class, 'dosage_form_id');
     }
 
     public function unit(): BelongsTo

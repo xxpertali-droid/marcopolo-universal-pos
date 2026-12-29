@@ -18,6 +18,8 @@ class PosOrder extends Model
         'order_number',
         'client_ref',
         'user_id',
+        'pharmacist_id',
+        'prescription_id',
         'customer_id',
         'cash_register_id',
         'branch_id',

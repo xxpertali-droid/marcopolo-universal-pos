@@ -297,6 +297,18 @@ class OrderController extends Controller
                 $orderNumber = $allocateNumber();
                 $lines = collect($request->validated('items'));
                 $branchId = $request->user()->branch_id;
+
+                // Grocery safety: expired stock is blocked by default. The setting
+                // may be turned off for a non-food/non-expiry vertical, but for
+                // grocery (and every other default install) it remains strict.
+                $blockExpired = (string) Setting::value('block_expired_sales', '1') !== '0';
+                // Pharmacy safety rule: the medical vertical can configure whether
+                // expired stock is blocked (`pharmacy_block_expired_sales`,
+                // default strict = block). This overrides the generic grocery
+                // toggle for the medical vertical only.
+                if (\App\Services\Pharmacy\PharmacyGuard::active()) {
+                    $blockExpired = \App\Services\Pharmacy\PharmacyGuard::blocksExpiredSales();
+                }
                 // Bakery end-of-day discount rules apply to every line of a sale
                 // when the `discount_rules` module is active (bakery-unique).
                 $applyBakeryDiscount = \App\Support\BusinessType::activeModuleEnabled('discount_rules');
@@ -355,8 +367,12 @@ class OrderController extends Controller
                 // EXPIRED batches are excluded: an expired batch can never be
                 // sold, and a batch-tracked line that cannot be fulfilled from
                 // non-expired stock is refused (see the deduction loop below).
+                // RECALLED and QUARANTINED lots are also excluded — a held lot
+                // may never be dispensed (it is not part of the sellable pool).
                 $batches = ProductBatch::whereIn('product_id', $lines->pluck('product_id'))
                     ->where('quantity', '>', 0)
+                    ->whereNull('recalled_at')
+                    ->whereNull('quarantined_at')
                     ->where(fn ($q) => $q
                         ->whereNull('expiry_date')
                         ->orWhere('expiry_date', '>=', now()->startOfDay()))
@@ -376,12 +392,17 @@ class OrderController extends Controller
                     ->distinct()
                     ->pluck('product_id');
 
-                // Prescription items for the sale (if any), loaded once so the
-                // per-line prescription-required check below is not N+1. A
-                // prescription-only medicine must be covered by the supplied
-                // prescription to be dispensed. Ownership: a prescription whose
-                // items belong to another business type is rejected (derived
-                // from its line items' products — prescriptions carry no tag).
+                // Pharmacy (medical vertical only): the single dispensing-safety
+                // gate. Prescription-only / controlled medicines need a valid,
+                // verified prescription that includes them; an active but
+                // unverified prescription needs a pharmacist; expired stock is
+                // blocked according to the configured safety rule. The gate is
+                // a no-op for every other vertical.
+                $pharmacy = app(\App\Services\Pharmacy\PharmacyGuard::class);
+                $isPharmacy = $pharmacy::active();
+                $pharmacyErrors = [];
+
+                $prescription = null;
                 $prescriptionItems = [];
                 if ($request->filled('prescription_id')) {
                     $prescription = \App\Models\Prescription::find($request->input('prescription_id'));
@@ -391,6 +412,37 @@ class OrderController extends Controller
                         ]);
                     }
                     $prescriptionItems = (array) ($prescription?->items ?? []);
+                }
+
+                if ($isPharmacy) {
+                    // Resolve the medicines on the sale once for the safety rules.
+                    $saleProducts = $lines->map(fn ($l) => $products->get($l['product_id']))->filter()->values()->all();
+                    $pharmacyErrors = $pharmacy->validatePrescription($prescription ?? null, $saleProducts);
+                    $pharmacyErrors = array_merge($pharmacyErrors, $pharmacy->validatePrescriptionCoverage($prescription ?? null, $saleProducts));
+
+                    if ($pharmacy::requiresPharmacist() && ! $pharmacy::userIsPharmacist($request->user())) {
+                        $pharmacyErrors[] = 'A pharmacist must authorise this sale.';
+                    }
+
+                    // A named authorising pharmacist must be a real user of the
+                    // active business (never a cross-business user reference).
+                    if ($request->filled('pharmacist_id')) {
+                        $pharmacistType = \App\Models\User::whereKey($request->input('pharmacist_id'))->value('business_type');
+                        if (! $this->belongsToActiveBusiness($pharmacistType)) {
+                            $pharmacyErrors[] = 'The authorising pharmacist belongs to another business type.';
+                        }
+                    }
+
+                    if (! empty($pharmacyErrors)) {
+                        throw ValidationException::withMessages(['items' => $pharmacyErrors[0]]);
+                    }
+
+                    // A controlled / narcotic medicine additionally requires the
+                    // patient identity + prescriber (checked after the sale is
+                    // written, in the controlled-drug register block below).
+                    $interactionWarnings = $pharmacy->interactionWarnings($saleProducts);
+                } else {
+                    $interactionWarnings = [];
                 }
 
                 // Effective unit price for a line is resolved by linePricing()
@@ -440,7 +492,10 @@ class OrderController extends Controller
                         ]);
                     }
                     // Pharmacy: a prescription-only medicine is never dispensed
-                    // without a supplied prescription that includes it.
+                    // without a supplied prescription that includes it. (The full
+                    // safety gate — verification, validity, pharmacist — ran above
+                    // for the medical vertical; this line keeps the base rule for
+                    // every other install where the prescription flag is set.)
                     if ($product->prescription_required) {
                         $covered = collect($prescriptionItems)->contains(
                             fn ($it) => (int) ($it['product_id'] ?? 0) === (int) $product->id
@@ -646,6 +701,8 @@ class OrderController extends Controller
                     'order_number' => $orderNumber,
                     'client_ref' => $clientRef,
                     'user_id' => $request->user()->id,
+                    'pharmacist_id' => $isPharmacy ? ($request->input('pharmacist_id') ?: ($pharmacy::userIsPharmacist($request->user()) ? $request->user()->id : null)) : null,
+                    'prescription_id' => $prescription?->id,
                     'customer_id' => $customerId,
                     'cash_register_id' => $register?->id,
                     'branch_id' => $request->user()->branch_id,
@@ -836,22 +893,38 @@ class OrderController extends Controller
                             'doctor_name' => 'The prescribing doctor name is required for a controlled / narcotic drug.',
                         ]);
                     }
+                    // A controlled drug is only dispensed against a prescription
+                    // that includes it. The medical guard above enforced this for
+                    // the pharmacy vertical; keep the hard check here too so the
+                    // register never records a controlled line without a valid Rx.
+                    if ($isPharmacy && ! $prescription) {
+                        throw ValidationException::withMessages([
+                            'prescription_id' => 'A prescription is required for a controlled / narcotic drug.',
+                        ]);
+                    }
+
+                    $pharmacistId = $isPharmacy ? ($request->input('pharmacist_id') ?: null) : null;
+                    $batchById = $batchByItem;
 
                     foreach ($controlledLines as $cline) {
                         \App\Models\ControlledDrugEntry::create([
                             'pos_order_id' => $order->id,
                             'product_id' => $cline->product_id,
-                            'product_batch_id' => $batchByItem[$cline->id] ?? null,
-                            'prescription_id' => $request->input('prescription_id') ?: null,
+                            'product_batch_id' => $batchById[$cline->id] ?? null,
+                            'batch_number' => $batchRow?->batch_number,
+                            'prescription_id' => $prescription?->id,
+                            'prescription_no' => $prescription?->id ? 'RX-'.$prescription->id : null,
                             'patient_name' => $patientName,
                             'patient_phone' => $request->input('patient_phone') ?: null,
                             'patient_age' => $request->input('patient_age') ? (int) $request->input('patient_age') : null,
+                            'patient_id_no' => $request->input('patient_id_no') ?: null,
                             'doctor_name' => $doctorName,
                             'quantity' => (float) $cline->quantity,
                             'unit_price' => (float) $cline->unit_price,
                             'line_total' => (float) $cline->line_total,
                             'dispensed_at' => now(),
                             'created_by' => $request->user()->id,
+                            'pharmacist_id' => $pharmacistId,
                         ]);
                     }
                 }
@@ -861,11 +934,18 @@ class OrderController extends Controller
                 // prescription is inherently scoped to the active business — its
                 // items were validated against it at creation and re-validated
                 // above, so a foreign prescription is never linked.)
-                if ($prescriptionId = $request->input('prescription_id')) {
-                    $prescription = \App\Models\Prescription::find($prescriptionId);
-                    if ($prescription && $this->prescriptionBelongsToActiveBusiness($prescription)) {
-                        $prescription->update(['pos_order_id' => $order->id, 'status' => 'dispensed']);
+                if ($prescription) {
+                    $isRepeat = $prescription->pos_order_id && $prescription->canRepeat();
+                    $updates = [
+                        'pos_order_id' => $order->id,
+                        'status' => 'dispensed',
+                    ];
+                    // Authorised repeat-refill workflow: a repeat consumes one
+                    // refill unit; the first dispense does not.
+                    if ($isRepeat) {
+                        $updates['refills_used'] = min((int) $prescription->refills_authorized, (int) $prescription->refills_used + 1);
                     }
+                    $prescription->update($updates);
                 }
 
                 // Restaurant: record the deals sold on this order, seat the

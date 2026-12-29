@@ -5,6 +5,12 @@ import { ModuleHeader, ModuleTabs } from '../../components/admin/ModuleShell.jsx
 import MedicalDashboard from '../../components/admin/medical/MedicalDashboard.jsx'
 import DoctorsTab from '../../components/admin/medical/DoctorsTab.jsx'
 import PatientsTab from '../../components/admin/medical/PatientsTab.jsx'
+import BatchesTab from '../../components/admin/medical/BatchesTab.jsx'
+import CatalogTab from '../../components/admin/medical/CatalogTab.jsx'
+import PatientProfilesTab from '../../components/admin/medical/PatientProfilesTab.jsx'
+import ReturnsTab from '../../components/admin/medical/ReturnsTab.jsx'
+import InsuranceTab from '../../components/admin/medical/InsuranceTab.jsx'
+import ReportsTab from '../../components/admin/medical/ReportsTab.jsx'
 import { Icon } from '../../icons.jsx'
 import { useBusiness } from '../../context/BusinessContext.jsx'
 import { matchesBusinessType } from '../../utils/business.js'
@@ -111,6 +117,31 @@ export default function MedicalPage() {
     } catch (e) { setError(backendError(e) || t('medical.errDelete')) } finally { setBusy(false) }
   }
 
+  const runBulk = async (action, extra = {}) => {
+    setBulkBusy(true); setError('')
+    try {
+      const res = await bulk('prescriptions', sel.selectedIds, action, extra)
+      sel.clear(); setConfirmBulk(false)
+      setBulkResult(res.data.data)
+      await load()
+    } catch (e) {
+      setError(backendError(e) || t('bulk.error')); setConfirmBulk(false)
+    } finally { setBulkBusy(false) }
+  }
+
+  // Pharmacist verification workflow: verify / reject / reset.
+  const setVerification = async (row, status) => {
+    setBusy(true); setError('')
+    try {
+      await api.patch(`/prescriptions/${row.id}/verify`, { verification_status: status })
+      await load()
+      // Keep the open view modal in sync if it is showing this prescription.
+      if (viewing && viewing.id === row.id) {
+        setViewing((v) => (v ? { ...v, verification_status: status } : v))
+      }
+    } catch (e) { setError(backendError(e) || t('medical.errSave')) } finally { setBusy(false) }
+  }
+
   const lineTotal = (it) => (Number(it.unit_price || 0) || 0) * (Number(it.quantity || 0) || 0)
 
   return (
@@ -128,6 +159,11 @@ export default function MedicalPage() {
           { id: 'prescriptions', label: t('medical.tabPrescriptions'), icon: 'management' },
           { id: 'doctors', label: t('medical.tabDoctors'), icon: 'user' },
           { id: 'patients', label: t('medical.tabPatients'), icon: 'users' },
+          { id: 'profiles', label: t('pharmacy.tabProfiles'), icon: 'user' },
+          { id: 'catalog', label: t('pharmacy.tabCatalog'), icon: 'tag' },
+          { id: 'returns', label: t('pharmacy.tabReturns'), icon: 'management' },
+          { id: 'insurance', label: t('pharmacy.tabInsurance'), icon: 'management' },
+          { id: 'reports', label: t('pharmacy.tabReports'), icon: 'chart' },
         ]}
         active={tab}
         onChange={setTab}
@@ -136,6 +172,11 @@ export default function MedicalPage() {
       {tab === 'dashboard' && <MedicalDashboard />}
       {tab === 'doctors' && <DoctorsTab />}
       {tab === 'patients' && <PatientsTab />}
+      {tab === 'profiles' && <PatientProfilesTab />}
+      {tab === 'catalog' && <CatalogTab />}
+      {tab === 'returns' && <ReturnsTab />}
+      {tab === 'insurance' && <InsuranceTab />}
+      {tab === 'reports' && <ReportsTab />}
 
       {tab === 'prescriptions' && (
         <>
@@ -172,6 +213,33 @@ export default function MedicalPage() {
                     <td className="px-5 py-3"><StatusBadge value={row.status} /></td>
                     <td className="px-5 py-3">
                       <div className="flex items-center justify-end gap-2">
+                        {row.verification_status !== 'verified' && (
+                          <button
+                            onClick={() => setVerification(row, 'verified')}
+                            disabled={busy}
+                            className="rounded-lg bg-emerald-50 px-2 py-1 text-[11px] font-semibold text-emerald-700 ring-1 ring-emerald-200 hover:bg-emerald-100"
+                          >
+                            {t('medical.verify')}
+                          </button>
+                        )}
+                        {row.verification_status !== 'rejected' && (
+                          <button
+                            onClick={() => setVerification(row, 'rejected')}
+                            disabled={busy}
+                            className="rounded-lg bg-rose-50 px-2 py-1 text-[11px] font-semibold text-rose-700 ring-1 ring-rose-200 hover:bg-rose-100"
+                          >
+                            {t('medical.reject')}
+                          </button>
+                        )}
+                        {row.verification_status !== 'unverified' && (
+                          <button
+                            onClick={() => setVerification(row, 'unverified')}
+                            disabled={busy}
+                            className="rounded-lg bg-white px-2 py-1 text-[11px] font-semibold text-slate-600 ring-1 ring-slate-200 hover:bg-slate-50"
+                          >
+                            {t('medical.resetVerification')}
+                          </button>
+                        )}
                         <button onClick={() => setViewing(row)} className="rounded-lg bg-white p-1.5 text-slate-500 ring-1 ring-slate-200 hover:text-navy" aria-label={t('medical.view')}>
                           <Icon name="eye" className="h-4 w-4" />
                         </button>

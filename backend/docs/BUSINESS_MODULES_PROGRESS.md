@@ -87,13 +87,17 @@
 
 | Spec feature | Status | Evidence |
 |---|---|---|
-| Daily production plan + batches (finished ↑, raw ↓) | ✅ | `/bakery/plans`, `/bakery/productions`, run |
-| Custom cake orders + calendar + advance/balance/slip | ✅ | `/cake-orders` + payments + print-slip |
+| Daily production plan + batches (finished ↑, raw ↓) | ✅ | `/bakery/plans`, `/bakery/productions`, run; production orders |
+| Production engine: order → availability → reserve → start → stages → consume → wastage → complete | ✅ | `/bakery/production-orders/*`, `ProductionEngineService` |
+| Recipe versions + activation | ✅ | `/recipes/{id}/versions` |
+| Ovens, ingredient substitution, overheads, labour rates | ✅ | `/bakery/ovens`, `/bakery/substitutions`, `/bakery/overheads`, `/bakery/labour-rates` |
+| Production forecast | ✅ | `/bakery/forecast` |
+| Custom cake orders + customisation + calendar + advance/balance/slip | ✅ | `/cake-orders` + payments + `schedule-production` + print-slip |
 | End-of-day wastage entry with value | ✅ | `/wastages` |
-| Recipe costing + margin | ✅ | `/bakery/reports/recipe-cost` |
+| Recipe costing + margin (+ packaging/labour/overhead) | ✅ | `/bakery/reports/recipe-cost` |
 | Automatic leftover discount rules | ✅ | `/bakery/discount-rules`, effective-price |
-| Reports: production vs sales, wastage, calendar, cost | ✅ | 4 `/bakery/reports/*` |
-| Frontend | ✅ | `BakeryPage` routed; `BakeryTest`, `BakeryModuleTest` |
+| Reports | ✅ | 13 `/bakery/reports/*` (production, cost, consumption, stock, batch, cakes, wastage, expiry loss, finished goods, profitability, recipe cost, vs-sales, calendar) |
+| Frontend | ✅ | `BakeryPage` (Recipes / Production / Cake Orders / Wastage / Reports); `BakeryTest`, `BakeryModuleTest`, `BakeryProductionEngineTest` |
 
 ## 6. Pharmacy / Medical (`medical`) — 🟡 partial (largest backend gap after Electronics)
 

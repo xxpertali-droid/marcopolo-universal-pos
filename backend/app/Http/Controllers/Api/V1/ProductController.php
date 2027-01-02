@@ -40,7 +40,16 @@ class ProductController extends Controller
     public function index(Request $request)
     {
         $branchId = $request->user()->branch_id;
-        $query = Product::with('category', 'brand', 'unit', 'variants', 'batches', 'serials', 'branchStock', 'productUnits.unit')
+        // `light=1` is the POS catalog shape: it drops the relations the till
+        // never renders (brand, batches, serials — batches/serials are fetched
+        // per product by their own endpoints) so a large catalog stays small
+        // and fast. The default response is unchanged (full relations) for
+        // every other consumer.
+        $relations = ['category', 'unit', 'variants', 'branchStock', 'productUnits.unit'];
+        if (! $request->boolean('light')) {
+            array_push($relations, 'brand', 'batches', 'serials');
+        }
+        $query = Product::with($relations)
             ->withCount('modifierGroups')
             ->when($request->filled('category'), function ($q) use ($request) {
                 $q->whereHas('category', fn ($cq) => $cq->where('slug', $request->string('category')));
@@ -146,7 +155,7 @@ class ProductController extends Controller
             ];
         }
 
-        $product = Product::with('category', 'branchStock')
+        $product = Product::with('category', 'branchStock', 'variants')
             ->where('is_active', true)
             ->where(fn ($q) => $q
                 ->where('barcode', $lookupCode)
@@ -154,6 +163,23 @@ class ProductController extends Controller
                 ->orWhere('plu', $lookupCode))
             ->where(Setting::activeBusinessScope())
             ->first();
+
+        // Per-variant barcode (garments size × colour matrix): a scanned variant
+        // code resolves its parent product and flags which variant was scanned.
+        $matchedVariantId = null;
+        if (! $product) {
+            $matchedVariant = \App\Models\ProductVariant::where(fn ($q) => $q
+                ->where('barcode', $lookupCode)
+                ->orWhere('sku', $lookupCode))
+                ->whereHas('product', fn ($q) => $q->where('is_active', true)->where(Setting::activeBusinessScope()))
+                ->first();
+            if ($matchedVariant) {
+                $product = Product::with('category', 'branchStock', 'variants')
+                    ->whereKey($matchedVariant->product_id)
+                    ->first();
+                $matchedVariantId = $matchedVariant->id;
+            }
+        }
 
         if (! $product) {
             return response()->json([
@@ -163,6 +189,9 @@ class ProductController extends Controller
         }
 
         $payload = $product->setSaleBranch($request->user()->branch_id)->toArray();
+        if ($matchedVariantId) {
+            $payload['matched_variant_id'] = $matchedVariantId;
+        }
         if ($parsedWeight) {
             $payload['weight_barcode'] = $parsedWeight;
             $payload['weighable'] = true;
@@ -267,6 +296,7 @@ class ProductController extends Controller
             $delta = $newStock - $oldStock;
             $product->stockAdjustments()->create([
                 'user_id' => $request->user()->id,
+                'branch_id' => $request->user()->branch_id,
                 'type' => $delta > 0 ? 'restock' : 'adjustment',
                 'quantity_change' => $delta,
                 'stock_before' => $oldStock,

@@ -60,6 +60,8 @@ class BakeryConfigController extends Controller
 
     public function updateOven(Request $request, Oven $oven)
     {
+        $this->assertInActiveBusiness($oven);
+
         $data = $request->validate([
             'name' => 'sometimes|required|string|max:120',
             'code' => 'nullable|string|max:40',
@@ -81,6 +83,7 @@ class BakeryConfigController extends Controller
 
     public function destroyOven(Oven $oven)
     {
+        $this->assertInActiveBusiness($oven);
         $oven->delete();
 
         return response()->json(['success' => true, 'message' => 'Oven deleted']);
@@ -131,6 +134,7 @@ class BakeryConfigController extends Controller
 
     public function destroySubstitution(BakerySubstitution $substitution)
     {
+        $this->assertInActiveBusiness($substitution);
         $substitution->delete();
 
         return response()->json(['success' => true, 'message' => 'Substitution deleted']);
@@ -175,6 +179,7 @@ class BakeryConfigController extends Controller
 
     public function destroyOverhead(BakeryOverhead $overhead)
     {
+        $this->assertInActiveBusiness($overhead);
         $overhead->delete();
 
         return response()->json(['success' => true, 'message' => 'Overhead deleted']);
@@ -225,6 +230,7 @@ class BakeryConfigController extends Controller
 
     public function destroyLabourRate(BakeryLabourRate $labourRate)
     {
+        $this->assertInActiveBusiness($labourRate);
         $labourRate->delete();
 
         return response()->json(['success' => true, 'message' => 'Labour rate deleted']);

@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { render, screen, fireEvent, waitFor } from '@testing-library/react'
+import { MemoryRouter } from 'react-router-dom'
 import { applyCurrencyConfig } from '../utils/currency.js'
 import { LocaleProvider } from '../i18n/LocaleContext.jsx'
 import SettingsPage from '../pages/admin/SettingsPage.jsx'
@@ -68,7 +69,7 @@ describe('SettingsPage — refresh rates after a base-currency save', () => {
     api.put.mockResolvedValue({ data: { success: true, data: { base_currency: 'USD', exchange_rates: {}, exchange_rates_source: 'manual', exchange_rates_updated_at: null } } })
     api.post.mockResolvedValue({ data: { success: true, message: 'Rates refreshed', data: { rates: { PKR: 278.5, GBP: 352 }, source: 'provider', updated_at: null } } })
 
-    render(<LocaleProvider><SettingsPage /></LocaleProvider>)
+    render(<MemoryRouter><LocaleProvider><SettingsPage /></LocaleProvider></MemoryRouter>)
 
     // Switch to the Currency tab and change the BASE currency to USD.
     fireEvent.click(await screen.findByRole('button', { name: /currency/i }))
@@ -89,7 +90,7 @@ describe('SettingsPage — refresh rates after a base-currency save', () => {
   })
 
   it('still blocks a refresh when the base currency has NOT been saved', async () => {
-    render(<LocaleProvider><SettingsPage /></LocaleProvider>)
+    render(<MemoryRouter><LocaleProvider><SettingsPage /></LocaleProvider></MemoryRouter>)
 
     fireEvent.click(await screen.findByRole('button', { name: /currency/i }))
     const baseSelect = await screen.findByLabelText(/base currency/i)
@@ -110,7 +111,7 @@ describe('SettingsPage — refresh rates after a base-currency save', () => {
   // the outer braces survived. The message must interpolate to the bare code
   // and never leak an unresolved placeholder.
   it('interpolates the new base currency into the guard message (no literal braces)', async () => {
-    render(<LocaleProvider><SettingsPage /></LocaleProvider>)
+    render(<MemoryRouter><LocaleProvider><SettingsPage /></LocaleProvider></MemoryRouter>)
 
     fireEvent.click(await screen.findByRole('button', { name: /currency/i }))
     const baseSelect = await screen.findByLabelText(/base currency/i)

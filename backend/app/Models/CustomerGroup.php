@@ -14,12 +14,16 @@ class CustomerGroup extends Model
         'name',
         'code',
         'discount_percent',
+        'loyalty_multiplier',
+        'tier_min_spend',
         'credit_limit',
         'is_active',
     ];
 
     protected $casts = [
         'discount_percent' => 'decimal:2',
+        'loyalty_multiplier' => 'decimal:4',
+        'tier_min_spend' => 'decimal:2',
         'credit_limit' => 'decimal:2',
         'is_active' => 'boolean',
     ];

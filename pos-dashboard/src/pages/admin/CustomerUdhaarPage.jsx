@@ -151,8 +151,8 @@ export default function CustomerUdhaarPage() {
     <div className="space-y-6">
       <PageHeader title={t('nav.customerUdhaar')} subtitle={t('udhaar.subtitle')}>
         <div className="relative w-56">
-          <Icon name="search" className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
-          <input value={q} onChange={(e) => setQ(e.target.value)} placeholder={t('udhaar.search')} className={inputCls + ' pl-9'} />
+          <Icon name="search" className="absolute start-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+          <input value={q} onChange={(e) => setQ(e.target.value)} placeholder={t('udhaar.search')} className={inputCls + ' ps-9'} />
         </div>
       </PageHeader>
 
@@ -182,10 +182,10 @@ export default function CustomerUdhaarPage() {
             <th className={`${thCls} w-10`}><SelectionCheckbox {...sel.headerProps} label={t('bulk.selectAll')} /></th>
             <th className={thCls}>{t('udhaar.customer')}</th>
             <th className={thCls}>{t('common.phone')}</th>
-            <th className={`${thCls} text-right`}>{t('common.orders')}</th>
-            <th className={`${thCls} text-right`}>{t('udhaar.totalPurchases')}</th>
-            <th className={`${thCls} text-right`}>{t('customers.balance')}</th>
-            <th className={`${thCls} text-right`}>{t('common.actions')}</th>
+            <th className={`${thCls} text-end`}>{t('common.orders')}</th>
+            <th className={`${thCls} text-end`}>{t('udhaar.totalPurchases')}</th>
+            <th className={`${thCls} text-end`}>{t('customers.balance')}</th>
+            <th className={`${thCls} text-end`}>{t('common.actions')}</th>
           </tr>
         </thead>
         <tbody className="divide-y divide-slate-100">
@@ -194,10 +194,10 @@ export default function CustomerUdhaarPage() {
               <td className={tdCls}><SelectionCheckbox checked={sel.isSelected(c.id)} onChange={() => sel.toggle(c.id)} /></td>
               <td className={`${tdCls} font-semibold text-slate-900`}>{c.name}</td>
               <td className={`${tdCls} text-slate-500`}>{c.phone || '—'}</td>
-              <td className={`${tdCls} text-right`}>{c.order_count}</td>
-              <td className={`${tdCls} text-right`}>{fmt(c.total_purchases)}</td>
-              <td className={`${tdCls} text-right font-bold text-crimson-600`}>{fmt(c.balance)}</td>
-              <td className={`${tdCls} text-right`}>
+              <td className={`${tdCls} text-end`}>{c.order_count}</td>
+              <td className={`${tdCls} text-end`}>{fmt(c.total_purchases)}</td>
+              <td className={`${tdCls} text-end font-bold text-crimson-600`}>{fmt(c.balance)}</td>
+              <td className={`${tdCls} text-end`}>
                 <button onClick={() => setPaying(c)} className="rounded-lg bg-navy px-3 py-1.5 text-xs font-semibold text-white hover:bg-navy-700">
                   {t('customers.collect')}
                 </button>

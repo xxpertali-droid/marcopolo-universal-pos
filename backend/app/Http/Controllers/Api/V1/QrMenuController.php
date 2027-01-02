@@ -45,8 +45,12 @@ class QrMenuController extends Controller
      */
     public function menu(Request $request)
     {
-        $token = $this->resolveToken($request->input('token'));
-        $table = $token?->table;
+        // The public menu is gated by a valid per-table / online QR token.
+        // Without one, an unauthenticated caller must not be able to read the
+        // catalog (it is the guest's QR link that authorises the read).
+        $this->assertRestaurantBusiness();
+        $token = $this->resolveToken($request->input('token'), required: true);
+        $table = $token->table;
 
         $products = Product::query()
             ->where('is_active', true)
@@ -73,7 +77,11 @@ class QrMenuController extends Controller
             }
         }
 
-        $categories = Category::orderBy('name')->get()->map(fn ($c) => ['id' => $c->id, 'name' => $c->name])->values();
+        $categories = Category::where(Setting::activeBusinessScope())
+            ->orderBy('name')
+            ->get()
+            ->map(fn ($c) => ['id' => $c->id, 'name' => $c->name])
+            ->values();
 
         $menu = $products->map(function (Product $p) use ($discounts) {
             $price = (float) ($p->selling_price ?? $p->price ?? 0);
@@ -159,6 +167,7 @@ class QrMenuController extends Controller
             'channel' => 'nullable|in:qr,online',
         ]);
 
+        $this->assertRestaurantBusiness();
         $token = $this->resolveToken($data['token'], required: true);
         $table = $token->table;
 
@@ -237,8 +246,21 @@ class QrMenuController extends Controller
             'pos_order_id' => 'nullable|integer|exists:pos_orders,id',
         ]);
 
+        $this->assertRestaurantBusiness();
         $token = $this->resolveToken($data['token'], required: true);
         $table = $token->table;
+
+        // A feedback row may only reference an order of the active business —
+        // and, for a table token, one placed at that same table.
+        if (! empty($data['pos_order_id'])) {
+            $order = PosOrder::find($data['pos_order_id']);
+            $inBusiness = $order && ($order->business_type === null || $order->business_type === Setting::activeBusinessType());
+            $sameTable = ! $table || (int) $order?->restaurant_table_id === (int) $table->id;
+
+            if (! $inBusiness || ! $sameTable) {
+                throw ValidationException::withMessages(['pos_order_id' => 'The selected order is not valid for this table.']);
+            }
+        }
 
         $feedback = CustomerFeedback::create([
             'business_type' => Setting::activeBusinessType(),
@@ -300,6 +322,17 @@ class QrMenuController extends Controller
             'message' => 'QR token revoked',
             'data' => $this->presentToken($qrToken->fresh('table:id,name,code')),
         ]);
+    }
+
+    /**
+     * QR / online ordering is a restaurant-only feature. Refuse to serve the
+     * public endpoints when the install's active business is another vertical.
+     */
+    private function assertRestaurantBusiness(): void
+    {
+        if (Setting::activeBusinessType() !== \App\Support\BusinessType::RESTAURANT) {
+            throw ValidationException::withMessages(['token' => 'QR ordering is not available for this business.']);
+        }
     }
 
     private function resolveToken(?string $token, bool $required = false): ?QrMenuToken

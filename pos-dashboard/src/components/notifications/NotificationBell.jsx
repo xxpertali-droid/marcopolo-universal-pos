@@ -4,13 +4,13 @@ import { Icon } from '../../icons.jsx'
 import { useLocale } from '../../i18n/LocaleContext.jsx'
 import { useNotifications } from '../../hooks/useNotifications.js'
 
-const timeAgo = (iso) => {
+const timeAgo = (iso, t) => {
   if (!iso) return ''
   const s = Math.max(0, (Date.now() - new Date(iso).getTime()) / 1000)
-  if (s < 60) return 'now'
-  if (s < 3600) return `${Math.floor(s / 60)}m`
-  if (s < 86400) return `${Math.floor(s / 3600)}h`
-  return `${Math.floor(s / 86400)}d`
+  if (s < 60) return t('notif.justNow')
+  if (s < 3600) return t('notif.minutesShort', { n: Math.floor(s / 60) })
+  if (s < 86400) return t('notif.hoursShort', { n: Math.floor(s / 3600) })
+  return t('notif.daysShort', { n: Math.floor(s / 86400) })
 }
 
 export default function NotificationBell({ dark = false }) {
@@ -36,11 +36,11 @@ export default function NotificationBell({ dark = false }) {
       >
         <Icon name="bell" className="h-5 w-5" />
         {unreadCount > 0 ? (
-          <span className="absolute -right-0.5 -top-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-crimson px-1 text-[9px] font-bold text-white">
+          <span className="absolute -end-0.5 -top-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-crimson px-1 text-[9px] font-bold text-white">
             {unreadCount > 99 ? '99+' : unreadCount}
           </span>
         ) : (
-          <span className="absolute right-1.5 top-1.5 h-2 w-2 rounded-full bg-slate-200" />
+          <span className="absolute end-1.5 top-1.5 h-2 w-2 rounded-full bg-slate-200" />
         )}
       </button>
 
@@ -71,7 +71,7 @@ export default function NotificationBell({ dark = false }) {
                       <div className="min-w-0">
                         <p className="text-xs font-semibold text-slate-800">{n.title}</p>
                         {n.message && <p className="text-[11px] text-slate-500 truncate">{n.message}</p>}
-                        <p className="text-[10px] text-slate-400 mt-0.5">{timeAgo(n.created_at)}</p>
+                        <p className="text-[10px] text-slate-400 mt-0.5">{timeAgo(n.created_at, t)}</p>
                       </div>
                     </div>
                   </button>

@@ -266,7 +266,7 @@ export default function RestaurantTablesPage() {
               const name = row.name || row.table_number || `Table #${row.id}`
               return (
                 <div key={row.id} className={`group relative rounded-2xl p-4 shadow-sm ring-1 transition ${occupied ? 'bg-crimson-50 ring-crimson-200 hover:bg-crimson-100' : 'bg-emerald-50 ring-emerald-200 hover:bg-emerald-100'} ${tableSel.isSelected(row.id) ? 'ring-2 ring-navy' : ''}`}>
-                  <div className="absolute top-3 right-3 z-10">
+                  <div className="absolute top-3 end-3 z-10">
                     <SelectionCheckbox checked={tableSel.isSelected(row.id)} onChange={() => tableSel.toggle(row.id)} />
                   </div>
                   <button onClick={() => toggleStatus(row)} disabled={busy} className="w-full text-start disabled:opacity-60" title={occupied ? t('restTables.tapToRelease') : t('restTables.tapToOccupy')}>
@@ -308,14 +308,14 @@ export default function RestaurantTablesPage() {
           <div className="overflow-x-auto">
             <table className="w-full text-sm">
               <thead>
-                <tr className="bg-slate-50 text-left text-xs uppercase tracking-wide text-slate-500">
+                <tr className="bg-slate-50 text-start text-xs uppercase tracking-wide text-slate-500">
                   <th className="px-5 py-3 w-10"><SelectionCheckbox {...resvSel.headerProps} label={t('bulk.selectAll')} /></th>
                   <th className="px-5 py-3">{t('restResv.when')}</th>
                   <th className="px-5 py-3">{t('restResv.table')}</th>
                   <th className="px-5 py-3">{t('restResv.guest')}</th>
                   <th className="px-5 py-3">{t('restResv.guests')}</th>
                   <th className="px-5 py-3">{t('common.status')}</th>
-                  <th className="px-5 py-3 text-right">{t('common.actions')}</th>
+                  <th className="px-5 py-3 text-end">{t('common.actions')}</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">

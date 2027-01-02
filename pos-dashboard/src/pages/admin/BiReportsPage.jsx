@@ -53,7 +53,7 @@ function StatCard({ label, value }) {
 }
 
 function Th({ children, right }) {
-  return <th className={`px-5 py-3 ${right ? 'text-right' : 'text-left'}`}>{children}</th>
+  return <th className={`px-5 py-3 ${right ? 'text-end' : 'text-start'}`}>{children}</th>
 }
 
 export default function BiReportsPage() {
@@ -197,11 +197,11 @@ function TurnoverTab({ data, t }) {
                     <p className="font-medium text-slate-800">{r.name}</p>
                     <p className="text-xs text-slate-400">{r.sku}</p>
                   </td>
-                  <td className="px-5 py-3 text-right tabular-nums">{r.units_sold}</td>
-                  <td className="px-5 py-3 text-right tabular-nums">{r.avg_stock}</td>
-                  <td className="px-5 py-3 text-right tabular-nums">{r.turnover_ratio}</td>
-                  <td className="px-5 py-3 text-right tabular-nums">{r.days_to_sell ?? '—'}</td>
-                  <td className="px-5 py-3 text-right tabular-nums">{fmt(r.stock_value)}</td>
+                  <td className="px-5 py-3 text-end tabular-nums">{r.units_sold}</td>
+                  <td className="px-5 py-3 text-end tabular-nums">{r.avg_stock}</td>
+                  <td className="px-5 py-3 text-end tabular-nums">{r.turnover_ratio}</td>
+                  <td className="px-5 py-3 text-end tabular-nums">{r.days_to_sell ?? '—'}</td>
+                  <td className="px-5 py-3 text-end tabular-nums">{fmt(r.stock_value)}</td>
                   <td className="px-5 py-3">
                     <span className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${BUCKET_TONE[r.age_bucket] || 'bg-slate-100 text-slate-600'}`}>
                       {bucketLabel(t, r.age_bucket)}
@@ -248,10 +248,10 @@ function SupplierTab({ data, t }) {
                     <p className="font-medium text-slate-800">{r.name}</p>
                     {r.phone && <p className="text-xs text-slate-400">{r.phone}</p>}
                   </td>
-                  <td className="px-5 py-3 text-right tabular-nums">{r.orders_count}</td>
-                  <td className="px-5 py-3 text-right tabular-nums">{fmt(r.total_purchased)}</td>
-                  <td className="px-5 py-3 text-right tabular-nums">{r.avg_payment_terms_days ?? '—'}</td>
-                  <td className="px-5 py-3 text-right tabular-nums">{fmt(r.payable)}</td>
+                  <td className="px-5 py-3 text-end tabular-nums">{r.orders_count}</td>
+                  <td className="px-5 py-3 text-end tabular-nums">{fmt(r.total_purchased)}</td>
+                  <td className="px-5 py-3 text-end tabular-nums">{r.avg_payment_terms_days ?? '—'}</td>
+                  <td className="px-5 py-3 text-end tabular-nums">{fmt(r.payable)}</td>
                 </tr>
               ))}
             </tbody>
@@ -294,10 +294,10 @@ function LifetimeTab({ data, t }) {
                     <p className="font-medium text-slate-800">{r.name}</p>
                     {r.phone && <p className="text-xs text-slate-400">{r.phone}</p>}
                   </td>
-                  <td className="px-5 py-3 text-right tabular-nums">{r.orders_count}</td>
-                  <td className="px-5 py-3 text-right tabular-nums">{fmt(r.lifetime_spend)}</td>
-                  <td className="px-5 py-3 text-right tabular-nums">{fmt(r.avg_order_value)}</td>
-                  <td className="px-5 py-3 text-right tabular-nums">{r.days_since_last_purchase ?? '—'}</td>
+                  <td className="px-5 py-3 text-end tabular-nums">{r.orders_count}</td>
+                  <td className="px-5 py-3 text-end tabular-nums">{fmt(r.lifetime_spend)}</td>
+                  <td className="px-5 py-3 text-end tabular-nums">{fmt(r.avg_order_value)}</td>
+                  <td className="px-5 py-3 text-end tabular-nums">{r.days_since_last_purchase ?? '—'}</td>
                   <td className="px-5 py-3">
                     <span className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${TIER_TONE[r.recency_tier] || 'bg-slate-100 text-slate-600'}`}>
                       {tierLabel(t, r.recency_tier)}

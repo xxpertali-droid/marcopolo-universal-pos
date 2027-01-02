@@ -94,7 +94,7 @@ export default function GuestProfileModal({ reservation, onClose, onSaved }) {
               <input type="file" accept="image/*" onChange={(e) => setIdFile(e.target.files?.[0] || null)} className="text-sm text-slate-600" />
               {idFile && <GhostBtn type="button" onClick={uploadId} disabled={busy}>{busy ? t('common.uploading') : t('common.upload')}</GhostBtn>}
             </div>
-            {idImageUrl && <img src={idImageUrl} alt={t("guestProfile.guestId")} className="mt-2 h-20 rounded-lg ring-1 ring-slate-200 object-cover" />}
+            {idImageUrl && <img src={idImageUrl} alt={t("guestProfile.guestId")} loading="lazy" decoding="async" className="mt-2 h-20 rounded-lg ring-1 ring-slate-200 object-cover" />}
           </div>
         </div>
         {error && <ErrorBanner message={error} className="mt-3" />}

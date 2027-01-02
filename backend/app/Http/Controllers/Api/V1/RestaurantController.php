@@ -37,6 +37,7 @@ class RestaurantController extends Controller
 
         // Upcoming (not yet passed) reservations, keyed by table id.
         $upcoming = \App\Models\RestaurantReservation::with('table:id,name,code')
+            ->where(\App\Models\Setting::activeBusinessScope())
             ->where('status', 'reserved')
             ->where('reserved_at', '>=', now()->subMinutes(30))
             ->orderBy('reserved_at')

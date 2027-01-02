@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Api\V1;
 
+use App\Http\Controllers\Concerns\GuardsBusinessType;
 use App\Http\Controllers\Controller;
 use App\Models\AttendanceRecord;
 use App\Models\PosOrder;
@@ -11,6 +12,8 @@ use Illuminate\Support\Carbon;
 
 class EmployeeController extends Controller
 {
+    use GuardsBusinessType;
+
     /**
      * Staff roster with employee fields + today's attendance (admin).
      */
@@ -36,6 +39,8 @@ class EmployeeController extends Controller
      */
     public function update(Request $request, User $user)
     {
+        $this->assertInActiveBusiness($user);
+
         $data = $request->validate([
             'employee_code' => 'nullable|string|max:50|unique:users,employee_code,'.$user->id,
             'designation' => 'nullable|string|max:120',

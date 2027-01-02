@@ -38,7 +38,7 @@ const renderTopbar = () => render(
   <MemoryRouter>
     <LocaleProvider>
       <FontSizeProvider>
-        <Topbar search="" setSearch={() => {}} onMenu={() => {}} />
+        <Topbar onMenu={() => {}} />
       </FontSizeProvider>
     </LocaleProvider>
   </MemoryRouter>,

@@ -192,7 +192,7 @@ export function PageHeader({ title, subtitle, children }) {
 }
 
 export const thCls =
-  'px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-slate-500 bg-slate-50/80 border-b border-slate-200/80'
+  'px-4 py-3 text-start text-xs font-semibold uppercase tracking-wider text-slate-500 bg-slate-50/80 border-b border-slate-200/80'
 export const tdCls = 'px-4 py-3.5 text-sm text-slate-700 border-b border-slate-100'
 
 export function TableShell({ children, minWidth }) {
@@ -200,7 +200,7 @@ export function TableShell({ children, minWidth }) {
     <Card className="overflow-hidden">
       <div className="overflow-x-auto">
         <table
-          className="admin-table w-full text-left text-sm"
+          className="admin-table w-full text-start text-sm"
           style={minWidth ? { minWidth } : undefined}
         >
           {children}

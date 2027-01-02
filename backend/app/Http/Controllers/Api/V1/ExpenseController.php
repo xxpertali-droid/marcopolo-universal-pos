@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Api\V1;
 
+use App\Http\Controllers\Concerns\GuardsBusinessType;
 use App\Http\Controllers\Concerns\HandlesBulkActions;
 use App\Http\Controllers\Controller;
 use App\Models\Expense;
@@ -15,6 +16,7 @@ use Illuminate\Validation\ValidationException;
 
 class ExpenseController extends Controller
 {
+    use GuardsBusinessType;
     use HandlesBulkActions;
 
     public const CATEGORIES = [
@@ -131,6 +133,8 @@ class ExpenseController extends Controller
 
     public function destroy(Request $request, Expense $expense)
     {
+        $this->assertInActiveBusiness($expense);
+
         DB::transaction(function () use ($request, $expense) {
             // Reverse the ledger posting before removing the expense.
             $ref = 'REV-EXP-'.$expense->id;

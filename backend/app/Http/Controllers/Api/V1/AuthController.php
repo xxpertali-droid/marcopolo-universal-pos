@@ -6,9 +6,12 @@ use App\Http\Controllers\Controller;
 use App\Http\Requests\Api\V1\RegisterRequest;
 use App\Http\Requests\Api\V1\LoginRequest;
 use App\Services\AuditService;
+use Illuminate\Auth\Events\PasswordReset;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Password;
 use Illuminate\Support\Facades\RateLimiter;
+use Illuminate\Support\Str;
 use App\Models\User;
 
 class AuthController extends Controller
@@ -231,10 +234,87 @@ class AuthController extends Controller
 
         $user->update(['password' => Hash::make($data['password'])]);
 
+        // A password change must invalidate every OTHER session/token (e.g. a
+        // stolen token on another device) while keeping the current one alive.
+        $currentTokenId = $user->currentAccessToken()?->id;
+        $user->tokens()
+            ->when($currentTokenId, fn ($q) => $q->where('id', '!=', $currentTokenId))
+            ->delete();
+
         return response()->json([
             'success' => true,
             'message' => 'Password changed successfully',
         ], 200);
+    }
+
+    /**
+     * Send a password reset link to the given email address.
+     *
+     * Always answers with the same generic success response so the endpoint
+     * cannot be used to enumerate which email addresses have accounts.
+     */
+    public function forgotPassword(Request $request)
+    {
+        $data = $request->validate([
+            'email' => 'required|email',
+        ]);
+
+        Password::sendResetLink(['email' => $data['email']]);
+
+        return response()->json([
+            'success' => true,
+            'message' => 'If an account exists for that email, a password reset link has been sent.',
+        ], 200);
+    }
+
+    /**
+     * Complete a password reset with the token emailed by forgotPassword().
+     *
+     * On success every existing API token for the account is revoked so a
+     * stolen session cannot outlive the reset.
+     */
+    public function resetPassword(Request $request)
+    {
+        $data = $request->validate([
+            'token' => 'required|string',
+            'email' => 'required|email',
+            'password' => 'required|string|min:8|regex:/[A-Za-z]/|regex:/[0-9]/|confirmed',
+        ]);
+
+        $status = Password::reset(
+            [
+                'email' => $data['email'],
+                'token' => $data['token'],
+                'password' => $data['password'],
+                'password_confirmation' => $request->input('password_confirmation'),
+            ],
+            function (User $user, string $password) {
+                $user->forceFill([
+                    'password' => Hash::make($password),
+                    'remember_token' => Str::random(60),
+                ])->save();
+
+                // Revoke every existing API token for this account.
+                $user->tokens()->delete();
+
+                app(AuditService::class)->log('auth.password.reset', $user->id, [], 'Password reset via email token');
+
+                event(new PasswordReset($user));
+            }
+        );
+
+        if ($status === Password::PASSWORD_RESET) {
+            return response()->json([
+                'success' => true,
+                'message' => 'Password has been reset successfully',
+            ], 200);
+        }
+
+        return response()->json([
+            'success' => false,
+            'message' => 'This password reset link is invalid or has expired.',
+            'errors' => ['email' => ['This password reset link is invalid or has expired.']],
+        ], 422);
     }
 
     /**

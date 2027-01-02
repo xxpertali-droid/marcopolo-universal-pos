@@ -153,8 +153,8 @@ export default function ExpensesPage() {
             <th className={thCls}>{t('expenses.description')}</th>
             <th className={thCls}>{t('expenses.reference')}</th>
             <th className={thCls}>{t('expenses.recordedBy')}</th>
-            <th className={`${thCls} text-right`}>{t('common.amount')}</th>
-            <th className={`${thCls} text-right`}>{t('common.actions')}</th>
+            <th className={`${thCls} text-end`}>{t('common.amount')}</th>
+            <th className={`${thCls} text-end`}>{t('common.actions')}</th>
           </tr>
         </thead>
         <tbody className="divide-y divide-slate-100">
@@ -168,11 +168,11 @@ export default function ExpensesPage() {
               <td className={`${tdCls} text-slate-600`}>{r.description || '—'}</td>
               <td className={`${tdCls} text-slate-500`}>{r.reference || '—'}</td>
               <td className={`${tdCls} text-slate-500`}>{r.user?.name || '—'}</td>
-              <td className={`${tdCls} text-right font-bold text-crimson-600`}>{fmt(r.amount)}</td>
-              <td className={`${tdCls} text-right`}>
+              <td className={`${tdCls} text-end font-bold text-crimson-600`}>{fmt(r.amount)}</td>
+              <td className={`${tdCls} text-end`}>
                 {confirmDelete === r.id ? (
                   <>
-                    <button onClick={() => destroy(r.id)} className="text-xs font-semibold text-crimson-600 mr-2">{t('common.confirm')}</button>
+                    <button onClick={() => destroy(r.id)} className="text-xs font-semibold text-crimson-600 me-2">{t('common.confirm')}</button>
                     <button onClick={() => setConfirmDelete(null)} className="text-xs text-slate-500">{t('common.cancel')}</button>
                   </>
                 ) : (

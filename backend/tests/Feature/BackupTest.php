@@ -51,6 +51,17 @@ class BackupTest extends TestCase
         ]);
     }
 
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        // Isolate the backup directory per test process. tearDown() deletes the
+        // directory, so a shared one makes concurrent suite runs wipe each
+        // other's zip work directory (the "BackupTest fails only in the full
+        // suite" failures at ZipArchive::close()).
+        config(['backup.dir' => storage_path('app/backups-test-'.getmypid())]);
+    }
+
     protected function tearDown(): void
     {
         $dir = (new BackupService())->dir();

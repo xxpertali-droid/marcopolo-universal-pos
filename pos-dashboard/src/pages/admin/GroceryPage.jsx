@@ -192,7 +192,7 @@ function KhataTab() {
                   <td className={moduleTd}>{r.name}</td>
                   <td className={moduleTdMuted}>{r.phone || '—'}</td>
                   <td className={`${moduleTdRight} font-semibold text-rose-600`}>{fmt(r.outstanding)}</td>
-                  <td className={`${moduleTdRight} text-right`}><GhostBtn onClick={() => openStatement(r.customer_id)}>{t('grocery.view')}</GhostBtn></td>
+                  <td className={`${moduleTdRight} text-end`}><GhostBtn onClick={() => openStatement(r.customer_id)}>{t('grocery.view')}</GhostBtn></td>
                 </tr>
               ))}
             </ModuleTable>

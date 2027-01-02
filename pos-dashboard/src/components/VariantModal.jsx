@@ -49,7 +49,7 @@ export default function VariantModal({ product, onClose, onConfirm }) {
                   type="button"
                   disabled={out}
                   onClick={() => setSel(v)}
-                  className={`w-full flex items-center justify-between gap-3 rounded-xl border px-3 py-2.5 text-left transition ${
+                  className={`w-full flex items-center justify-between gap-3 rounded-xl border px-3 py-2.5 text-start transition ${
                     active ? 'border-navy bg-navy/5 ring-1 ring-navy' : 'border-slate-200 hover:border-navy'
                   } ${out ? 'opacity-50 cursor-not-allowed' : ''}`}
                 >

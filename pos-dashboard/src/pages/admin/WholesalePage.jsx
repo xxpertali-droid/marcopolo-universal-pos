@@ -10,6 +10,7 @@ import { BulkSelectionToolbar } from '../../components/BulkSelectionToolbar.jsx'
 import { BulkConfirmModal } from '../../components/BulkConfirmModal.jsx'
 import { BulkResultModal } from '../../components/BulkResultModal.jsx'
 import { bulk } from '../../utils/bulkApi.js'
+import { PricingTab, NetworkTab, OrdersTab, CreditTab, InventoryTab, ReturnsTab, PortalTab } from './wholesale/WholesaleExpansionTabs.jsx'
 
 // Wholesale Store vertical (module: wholesale_store):
 //  1. Price levels (retail / wholesale / dealer — auto-applied at billing)
@@ -20,9 +21,16 @@ import { bulk } from '../../utils/bulkApi.js'
 const toList = (d) => (Array.isArray(d) ? d : (d?.rows || d?.items || []))
 const TABS = [
   { id: 'levels', key: 'wholesale.tabLevels', icon: 'tag' },
+  { id: 'pricing', key: 'wholesale.tabPricing', icon: 'finance' },
   { id: 'salesmen', key: 'wholesale.tabSalesmen', icon: 'users' },
+  { id: 'network', key: 'wholesale.tabNetwork', icon: 'branch' },
   { id: 'routes', key: 'wholesale.tabRoutes', icon: 'branch' },
+  { id: 'orders', key: 'wholesale.tabOrders', icon: 'box' },
+  { id: 'credit', key: 'wholesale.tabCredit', icon: 'finance' },
+  { id: 'inventory', key: 'wholesale.tabInventory', icon: 'box' },
+  { id: 'returns', key: 'wholesale.tabReturns', icon: 'reports' },
   { id: 'cheques', key: 'wholesale.tabCheques', icon: 'finance' },
+  { id: 'portal', key: 'wholesale.tabPortal', icon: 'users' },
   { id: 'reports', key: 'wholesale.tabReports', icon: 'reports' },
 ]
 
@@ -34,9 +42,16 @@ export default function WholesalePage() {
       <ModuleHeader accent="wholesale" icon="box" title={t('wholesale.title')} subtitle={t('wholesale.subtitle')} />
       <ModuleTabs tabs={TABS.map((x) => ({ id: x.id, label: t(x.key), icon: x.icon }))} active={tab} onChange={setTab} accent="wholesale" />
       {tab === 'levels' && <PriceLevelsTab />}
+      {tab === 'pricing' && <PricingTab />}
       {tab === 'salesmen' && <SalesmenTab />}
+      {tab === 'network' && <NetworkTab />}
       {tab === 'routes' && <RoutesTab />}
+      {tab === 'orders' && <OrdersTab />}
+      {tab === 'credit' && <CreditTab />}
+      {tab === 'inventory' && <InventoryTab />}
+      {tab === 'returns' && <ReturnsTab />}
       {tab === 'cheques' && <ChequesTab />}
+      {tab === 'portal' && <PortalTab />}
       {tab === 'reports' && <ReportsTab />}
     </div>
   )
@@ -138,8 +153,8 @@ function SalesmenTab() {
       </div>
       <div className="mt-6 overflow-auto rounded-lg border border-slate-200">
         <div className="overflow-x-auto"><table className="w-full text-sm">
-          <thead className="bg-slate-50 text-slate-500 text-left">
-            <tr><th className="px-3 py-2 w-8"><SelectionCheckbox {...sel.headerProps} label={t('bulk.selectAll')} /></th><th className="px-3 py-2 font-medium">{t('common.name')}</th><th className="px-3 py-2 font-medium">{t('wholesale.phone')}</th><th className="px-3 py-2 font-medium text-right">{t('wholesale.commission')}</th><th className="px-3 py-2 font-medium text-right">{t('common.actions')}</th></tr>
+          <thead className="bg-slate-50 text-slate-500 text-start">
+            <tr><th className="px-3 py-2 w-8"><SelectionCheckbox {...sel.headerProps} label={t('bulk.selectAll')} /></th><th className="px-3 py-2 font-medium">{t('common.name')}</th><th className="px-3 py-2 font-medium">{t('wholesale.phone')}</th><th className="px-3 py-2 font-medium text-end">{t('wholesale.commission')}</th><th className="px-3 py-2 font-medium text-end">{t('common.actions')}</th></tr>
           </thead>
           <tbody>
             {rows.map((s) => (
@@ -147,8 +162,8 @@ function SalesmenTab() {
                 <td className="px-3 py-2"><SelectionCheckbox checked={sel.isSelected(s.id)} onChange={() => sel.toggle(s.id)} /></td>
                 <td className="px-3 py-2 text-slate-700">{s.name}</td>
                 <td className="px-3 py-2 text-slate-500">{s.phone || '—'}</td>
-                <td className="px-3 py-2 text-right">{s.commission_percent}%</td>
-                <td className="px-3 py-2 text-right"><GhostBtn onClick={() => remove(s)} className="!py-1 !px-2 text-xs">{t('common.delete')}</GhostBtn></td>
+                <td className="px-3 py-2 text-end">{s.commission_percent}%</td>
+                <td className="px-3 py-2 text-end"><GhostBtn onClick={() => remove(s)} className="!py-1 !px-2 text-xs">{t('common.delete')}</GhostBtn></td>
               </tr>
             ))}
             {rows.length === 0 && <tr><td colSpan="5" className="px-3 py-6 text-center text-slate-400">{t('wholesale.noSalesmen')}</td></tr>}
@@ -235,15 +250,15 @@ function RoutesTab() {
       </div>
       <div className="mt-6 overflow-auto rounded-lg border border-slate-200">
         <div className="overflow-x-auto"><table className="w-full text-sm">
-          <thead className="bg-slate-50 text-slate-500 text-left">
-            <tr><th className="px-3 py-2 w-8"><SelectionCheckbox {...sel.headerProps} label={t('bulk.selectAll')} /></th><th className="px-3 py-2 font-medium">{t('common.name')}</th><th className="px-3 py-2 font-medium text-right">{t('common.actions')}</th></tr>
+          <thead className="bg-slate-50 text-slate-500 text-start">
+            <tr><th className="px-3 py-2 w-8"><SelectionCheckbox {...sel.headerProps} label={t('bulk.selectAll')} /></th><th className="px-3 py-2 font-medium">{t('common.name')}</th><th className="px-3 py-2 font-medium text-end">{t('common.actions')}</th></tr>
           </thead>
           <tbody>
             {rows.map((r) => (
               <tr key={r.id} className={`border-t border-slate-100 ${sel.isSelected(r.id) ? 'bg-navy-50/60' : ''}`}>
                 <td className="px-3 py-2"><SelectionCheckbox checked={sel.isSelected(r.id)} onChange={() => sel.toggle(r.id)} /></td>
                 <td className="px-3 py-2 text-slate-700">{r.name}</td>
-                <td className="px-3 py-2 text-right"><GhostBtn onClick={() => remove(r)} className="!py-1 !px-2 text-xs">{t('common.delete')}</GhostBtn></td>
+                <td className="px-3 py-2 text-end"><GhostBtn onClick={() => remove(r)} className="!py-1 !px-2 text-xs">{t('common.delete')}</GhostBtn></td>
               </tr>
             ))}
             {rows.length === 0 && <tr><td colSpan="3" className="px-3 py-6 text-center text-slate-400">{t('wholesale.noRoutes')}</td></tr>}
@@ -275,12 +290,18 @@ function ChequesTab() {
   const [confirmBulk, setConfirmBulk] = useState(false)
   const [bulkBusy, setBulkBusy] = useState(false)
   const [bulkResult, setBulkResult] = useState(null)
+  const [reminders, setReminders] = useState(null)
 
   const sel = useSelectableTable({ rows, getId: (c) => c.id })
 
   const load = useCallback(async () => {
     try { const r = await api.get('/wholesale/cheques'); setRows(toList(r.data?.data)) }
     catch (e) { setError(e.response?.data?.message || t('wholesale.errCheques')) }
+    // Reminders are advisory — never block the cheque list if they fail.
+    try {
+      const rem = await api.get('/wholesale/reports/cheque-reminders')
+      setReminders(rem?.data?.data || null)
+    } catch { setReminders(null) }
   }, [t])
   useEffect(() => { load() }, [load])
 
@@ -315,6 +336,15 @@ function ChequesTab() {
   }
 
   return (
+    <div className="space-y-4">
+      {reminders && (reminders.totals?.overdue_count > 0 || reminders.totals?.due_soon_count > 0) && (
+        <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">
+          <p className="font-semibold">{t('wholesale.chequeReminders')}</p>
+          <p className="mt-1">
+            {t('wholesale.overdue')}: <strong>{reminders.totals.overdue_count}</strong> ({fmt(reminders.totals.overdue_amount)}) · {t('wholesale.dueSoon')}: <strong>{reminders.totals.due_soon_count}</strong> ({fmt(reminders.totals.due_soon_amount)})
+          </p>
+        </div>
+      )}
     <Card className="p-5">
       <h3 className="text-base font-semibold text-slate-800 mb-4">{t('wholesale.recordCheque')}</h3>
       <form onSubmit={create} className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
@@ -343,8 +373,8 @@ function ChequesTab() {
       </div>
       <div className="mt-6 overflow-auto rounded-lg border border-slate-200">
         <div className="overflow-x-auto"><table className="w-full text-sm">
-          <thead className="bg-slate-50 text-slate-500 text-left">
-            <tr><th className="px-3 py-2 w-8"><SelectionCheckbox {...sel.headerProps} label={t('bulk.selectAll')} /></th><th className="px-3 py-2 font-medium">{t('wholesale.bankNo')}</th><th className="px-3 py-2 font-medium">{t('wholesale.party')}</th><th className="px-3 py-2 font-medium">{t('wholesale.direction')}</th><th className="px-3 py-2 font-medium text-right">{t('wholesale.amount')}</th><th className="px-3 py-2 font-medium">{t('wholesale.due')}</th><th className="px-3 py-2 font-medium">{t('common.status')}</th></tr>
+          <thead className="bg-slate-50 text-slate-500 text-start">
+            <tr><th className="px-3 py-2 w-8"><SelectionCheckbox {...sel.headerProps} label={t('bulk.selectAll')} /></th><th className="px-3 py-2 font-medium">{t('wholesale.bankNo')}</th><th className="px-3 py-2 font-medium">{t('wholesale.party')}</th><th className="px-3 py-2 font-medium">{t('wholesale.direction')}</th><th className="px-3 py-2 font-medium text-end">{t('wholesale.amount')}</th><th className="px-3 py-2 font-medium">{t('wholesale.due')}</th><th className="px-3 py-2 font-medium">{t('common.status')}</th></tr>
           </thead>
           <tbody>
             {rows.map((c) => (
@@ -353,7 +383,7 @@ function ChequesTab() {
                 <td className="px-3 py-2 text-slate-700">{c.bank} <span className="font-mono text-slate-400">#{c.number}</span></td>
                 <td className="px-3 py-2 text-slate-500">{c.party_name || '—'}</td>
                 <td className="px-3 py-2 text-slate-500">{c.direction}</td>
-                <td className="px-3 py-2 text-right font-semibold text-navy">{fmt(c.amount)}</td>
+                <td className="px-3 py-2 text-end font-semibold text-navy">{fmt(c.amount)}</td>
                 <td className="px-3 py-2 text-slate-500">{c.due_date || '—'}</td>
                 <td className="px-3 py-2">
                   <select className={inputCls} value={c.status} onChange={(e) => setStatus(c, e.target.value)}>
@@ -376,10 +406,63 @@ function ChequesTab() {
       />
       <BulkResultModal result={bulkResult} onClose={() => setBulkResult(null)} />
     </Card>
+    </div>
   )
 }
 
 // ---- Reports ---------------------------------------------------------------
+const EXTRA_REPORTS = {
+  sales: {
+    path: '/wholesale/reports/sales', label: 'wholesale.repSales', extract: (d) => d?.by_customer || [],
+    cols: [['name', 'wholesale.customer'], ['orders', 'wholesale.orders'], ['sales_total', 'wholesale.sales']],
+  },
+  distributor: {
+    path: '/wholesale/reports/distributor-sales', label: 'wholesale.repDistributor', extract: (d) => d?.rows || [],
+    cols: [['name', 'wholesale.distributors'], ['orders', 'wholesale.orders'], ['sales_total', 'wholesale.sales'], ['commission_total', 'wholesale.commissionCol'], ['outstanding', 'wholesale.outstanding']],
+  },
+  customerOutstanding: {
+    path: '/wholesale/reports/customer-outstanding', label: 'wholesale.repCustomerOutstanding', extract: (d) => d?.rows || [],
+    cols: [['name', 'wholesale.customer'], ['balance', 'wholesale.outstanding'], ['days_1_30', 'wholesale.days1_30'], ['days_31_60', 'wholesale.days31_60'], ['days_90_plus', 'wholesale.days90']],
+  },
+  supplierOutstanding: {
+    path: '/wholesale/reports/supplier-outstanding', label: 'wholesale.repSupplierOutstanding', extract: (d) => d?.rows || [],
+    cols: [['name', 'wholesale.supplier'], ['payable', 'wholesale.outstanding'], ['days_1_30', 'wholesale.days1_30'], ['days_90_plus', 'wholesale.days90']],
+  },
+  warehouseValuation: {
+    path: '/wholesale/reports/warehouse-valuation', label: 'wholesale.repWarehouseValuation', extract: (d) => d?.items || [],
+    cols: [['name', 'wholesale.product'], ['quantity', 'wholesale.qty'], ['value', 'wholesale.total']],
+  },
+  stockMovement: {
+    path: '/wholesale/reports/stock-movement', label: 'wholesale.repStockMovement', extract: (d) => d?.rows || [],
+    cols: [['product', 'wholesale.product'], ['type', 'wholesale.status'], ['quantity_change', 'wholesale.qty'], ['reason', 'wholesale.reason']],
+  },
+  salesRep: {
+    path: '/wholesale/reports/sales-rep-performance', label: 'wholesale.repSalesRep', extract: (d) => d?.rows || [],
+    cols: [['name', 'wholesale.salesman'], ['orders', 'wholesale.orders'], ['sales_total', 'wholesale.sales'], ['commission_total', 'wholesale.commissionCol'], ['target_attainment_percent', 'wholesale.margin']],
+  },
+  delivery: {
+    path: '/wholesale/reports/delivery-performance', label: 'wholesale.repDelivery', extract: (d) => d?.rows || [],
+    cols: [['shipment_number', 'wholesale.shipments'], ['order_number', 'wholesale.orders'], ['status', 'wholesale.status'], ['vehicle', 'wholesale.vehicles']],
+  },
+  creditAging: {
+    path: '/wholesale/reports/credit-aging', label: 'wholesale.repCreditAging', extract: (d) => d?.receivables?.rows || [],
+    cols: [['name', 'wholesale.customer'], ['total', 'wholesale.outstanding'], ['current', 'wholesale.current'], ['days_1_30', 'wholesale.days1_30'], ['days_31_60', 'wholesale.days31_60'], ['days_61_90', 'wholesale.days61_90'], ['days_90_plus', 'wholesale.days90']],
+  },
+  profitability: {
+    path: '/wholesale/reports/product-profitability', label: 'wholesale.repProfitability', extract: (d) => d?.rows || [],
+    cols: [['name', 'wholesale.product'], ['units_sold', 'wholesale.qty'], ['revenue', 'wholesale.revenue'], ['gross_profit', 'wholesale.profit'], ['margin_percent', 'wholesale.margin']],
+  },
+  commissions: {
+    path: '/wholesale/reports/commissions', label: 'wholesale.repCommissions', extract: (d) => d?.rows || [],
+    cols: [['reference', 'wholesale.orders'], ['base_amount', 'wholesale.sales'], ['commission_amount', 'wholesale.commissionCol'], ['status', 'wholesale.status']],
+  },
+}
+const BASE_REPORTS = {
+  salesman: { path: '/wholesale/reports/salesman-sales', label: 'wholesale.repSalesman' },
+  route: { path: '/wholesale/reports/route-sales', label: 'wholesale.repRoute' },
+  cheque: { path: '/wholesale/reports/cheque-register', label: 'wholesale.repCheque' },
+}
+
 function ReportsTab() {
   useCurrency()
   const { t } = useLocale()
@@ -388,50 +471,68 @@ function ReportsTab() {
   const [rows, setRows] = useState([])
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
+  const extra = EXTRA_REPORTS[tab]
 
   const load = useCallback(async () => {
     setLoading(true); setError('')
     try {
-      const path = { salesman: '/wholesale/reports/salesman-sales', route: '/wholesale/reports/route-sales', cheque: '/wholesale/reports/cheque-register' }[tab]
-      const r = await api.get(path, { params: { days } })
-      setRows(toList(r.data?.data))
+      if (extra) {
+        const r = await api.get(extra.path, { params: { days } })
+        setRows(toList(extra.extract(r.data?.data)))
+      } else {
+        const path = BASE_REPORTS[tab].path
+        const r = await api.get(path, { params: { days } })
+        setRows(toList(r.data?.data))
+      }
     } catch (e) { setError(e.response?.data?.message || t('wholesale.errReport')) } finally { setLoading(false) }
-  }, [tab, days, t])
+  }, [tab, days, t, extra])
   useEffect(() => { load() }, [load])
+
+  const fmtCell = (key, v) => (typeof v === 'number' && /total|amount|balance|revenue|payable|commission|profit/.test(key) ? fmt(v) : (v ?? '—'))
 
   return (
     <Card className="p-5">
       <div className="flex items-center justify-between mb-4 flex-wrap gap-3">
         <h3 className="text-base font-semibold text-slate-800">{t('wholesale.reportsTitle')}</h3>
-        <div className="flex items-center gap-2">
-          {['salesman', 'route', 'cheque'].map((k) => (
-            <button key={k} onClick={() => setTab(k)}
-              className={`px-3 py-1.5 rounded-lg text-xs font-medium ${tab === k ? 'bg-navy text-white' : 'bg-slate-50 text-slate-600 border border-slate-200'}`}>
-              {t({ salesman: 'wholesale.repSalesman', route: 'wholesale.repRoute', cheque: 'wholesale.repCheque' }[k])}
-            </button>
-          ))}
+        <div className="flex items-center gap-2 flex-wrap">
           <input type="number" min="1" className={inputCls} value={days} onChange={(e) => setDays(Number(e.target.value) || 30)} />
           <PrimaryBtn onClick={load}>{t('wholesale.load')}</PrimaryBtn>
         </div>
+      </div>
+      <div className="flex items-center gap-2 flex-wrap mb-4">
+        {Object.entries(BASE_REPORTS).map(([k, r]) => (
+          <button key={k} onClick={() => setTab(k)}
+            className={`px-3 py-1.5 rounded-lg text-xs font-medium ${tab === k ? 'bg-navy text-white' : 'bg-slate-50 text-slate-600 border border-slate-200'}`}>
+            {t(r.label)}
+          </button>
+        ))}
+        {Object.entries(EXTRA_REPORTS).map(([k, r]) => (
+          <button key={k} onClick={() => setTab(k)}
+            className={`px-3 py-1.5 rounded-lg text-xs font-medium ${tab === k ? 'bg-navy text-white' : 'bg-slate-50 text-slate-600 border border-slate-200'}`}>
+            {t(r.label)}
+          </button>
+        ))}
       </div>
       {error && <p className="text-sm text-rose-600 mb-3">{error}</p>}
       {loading ? <p className="text-sm text-slate-400">{t('common.loading')}…</p> : (
         rows.length === 0 ? <EmptyState label={t('wholesale.noData')} /> : (
           <div className="overflow-auto rounded-lg border border-slate-200">
             <div className="overflow-x-auto"><table className="w-full text-sm">
-              <thead className="bg-slate-50 text-slate-500 text-left">
+              <thead className="bg-slate-50 text-slate-500 text-start">
                 <tr>
-                  {tab === 'salesman' && <><th className="px-3 py-2 font-medium">{t('wholesale.salesman')}</th><th className="px-3 py-2 font-medium text-right">{t('wholesale.orders')}</th><th className="px-3 py-2 font-medium text-right">{t('wholesale.sales')}</th><th className="px-3 py-2 font-medium text-right">{t('wholesale.commissionCol')}</th></>}
-                  {tab === 'route' && <><th className="px-3 py-2 font-medium">{t('wholesale.route')}</th><th className="px-3 py-2 font-medium text-right">{t('wholesale.orders')}</th><th className="px-3 py-2 font-medium text-right">{t('wholesale.sales')}</th></>}
-                  {tab === 'cheque' && <><th className="px-3 py-2 font-medium">{t('wholesale.bankNo')}</th><th className="px-3 py-2 font-medium">{t('wholesale.party')}</th><th className="px-3 py-2 font-medium text-right">{t('wholesale.amount')}</th><th className="px-3 py-2 font-medium">{t('wholesale.due')}</th><th className="px-3 py-2 font-medium">{t('common.status')}</th></>}
+                  {extra && extra.cols.map(([k, label]) => <th key={k} className="px-3 py-2 font-medium">{t(label)}</th>)}
+                  {tab === 'salesman' && <><th className="px-3 py-2 font-medium">{t('wholesale.salesman')}</th><th className="px-3 py-2 font-medium text-end">{t('wholesale.orders')}</th><th className="px-3 py-2 font-medium text-end">{t('wholesale.sales')}</th><th className="px-3 py-2 font-medium text-end">{t('wholesale.commissionCol')}</th></>}
+                  {tab === 'route' && <><th className="px-3 py-2 font-medium">{t('wholesale.route')}</th><th className="px-3 py-2 font-medium text-end">{t('wholesale.orders')}</th><th className="px-3 py-2 font-medium text-end">{t('wholesale.sales')}</th></>}
+                  {tab === 'cheque' && <><th className="px-3 py-2 font-medium">{t('wholesale.bankNo')}</th><th className="px-3 py-2 font-medium">{t('wholesale.party')}</th><th className="px-3 py-2 font-medium text-end">{t('wholesale.amount')}</th><th className="px-3 py-2 font-medium">{t('wholesale.due')}</th><th className="px-3 py-2 font-medium">{t('common.status')}</th></>}
                 </tr>
               </thead>
               <tbody>
                 {rows.map((r, i) => (
                   <tr key={r.id || r.salesman_id || r.route_id || i} className="border-t border-slate-100">
-                    {tab === 'salesman' && <><td className="px-3 py-2 text-slate-700">{r.name}</td><td className="px-3 py-2 text-right">{r.orders}</td><td className="px-3 py-2 text-right">{fmt(r.sales_total)}</td><td className="px-3 py-2 text-right">{fmt(r.commission)}</td></>}
-                    {tab === 'route' && <><td className="px-3 py-2 text-slate-700">{r.name}</td><td className="px-3 py-2 text-right">{r.orders}</td><td className="px-3 py-2 text-right">{fmt(r.sales_total)}</td></>}
-                    {tab === 'cheque' && <><td className="px-3 py-2 text-slate-700">{r.bank} <span className="font-mono text-slate-400">#{r.number}</span></td><td className="px-3 py-2 text-slate-500">{r.party_name || '—'}</td><td className="px-3 py-2 text-right">{fmt(r.amount)}</td><td className="px-3 py-2 text-slate-500">{r.due_date || '—'}</td><td className="px-3 py-2 text-slate-500">{r.status}</td></>}
+                    {extra && extra.cols.map(([k]) => <td key={k} className="px-3 py-2 text-slate-700">{fmtCell(k, r[k])}</td>)}
+                    {tab === 'salesman' && <><td className="px-3 py-2 text-slate-700">{r.name}</td><td className="px-3 py-2 text-end">{r.orders}</td><td className="px-3 py-2 text-end">{fmt(r.sales_total)}</td><td className="px-3 py-2 text-end">{fmt(r.commission)}</td></>}
+                    {tab === 'route' && <><td className="px-3 py-2 text-slate-700">{r.name}</td><td className="px-3 py-2 text-end">{r.orders}</td><td className="px-3 py-2 text-end">{fmt(r.sales_total)}</td></>}
+                    {tab === 'cheque' && <><td className="px-3 py-2 text-slate-700">{r.bank} <span className="font-mono text-slate-400">#{r.number}</span></td><td className="px-3 py-2 text-slate-500">{r.party_name || '—'}</td><td className="px-3 py-2 text-end">{fmt(r.amount)}</td><td className="px-3 py-2 text-slate-500">{r.due_date || '—'}</td><td className="px-3 py-2 text-slate-500">{r.status}</td></>}
                   </tr>
                 ))}
               </tbody>

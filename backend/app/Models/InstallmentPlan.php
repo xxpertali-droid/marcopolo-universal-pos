@@ -17,7 +17,8 @@ class InstallmentPlan extends Model
         'plan_number', 'customer_id', 'customer_name', 'customer_phone',
         'product_id', 'total_amount', 'down_payment', 'financed_amount',
         'months', 'interest_percent', 'monthly_installment', 'start_date',
-        'next_due_date', 'status', 'business_type', 'created_by',
+        'next_due_date', 'status', 'finance_provider', 'finance_reference',
+        'processing_fee', 'approved_at', 'business_type', 'created_by',
     ];
 
     protected $casts = [
@@ -27,8 +28,10 @@ class InstallmentPlan extends Model
         'months' => 'integer',
         'interest_percent' => 'decimal:2',
         'monthly_installment' => 'decimal:2',
+        'processing_fee' => 'decimal:2',
         'start_date' => 'date',
         'next_due_date' => 'date',
+        'approved_at' => 'datetime',
     ];
 
     public const ACTIVE = 'active';

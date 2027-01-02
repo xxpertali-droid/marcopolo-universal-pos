@@ -1,10 +1,11 @@
 import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useAuth } from '../../context/AuthContext.jsx'
+import { useBusiness } from '../../context/BusinessContext.jsx'
 import { useLocale, SUPPORTED_LOCALES, LOCALE_LABELS } from '../../i18n/LocaleContext.jsx'
 import api from '../../api/client.js'
 import { getBranchContext, setBranchContext } from '../../utils/branch.js'
-import { roleAtLeast } from '../../utils/business.js'
+import { canAccessAllBranches, businessTypeLabel, normalizeBusinessType, BUSINESS_TYPES } from '../../utils/business.js'
 import ProfileMenu from './ProfileMenu.jsx'
 import NotificationBell from '../notifications/NotificationBell.jsx'
 import FontSizeControl from '../FontSizeControl.jsx'
@@ -12,22 +13,32 @@ import CurrencySelector from '../CurrencySelector.jsx'
 import SelectMenu from '../SelectMenu.jsx'
 import { Icon } from '../../icons.jsx'
 
-export default function Topbar({ search, setSearch, onMenu }) {
+export default function Topbar({ onMenu }) {
   const { user, logout } = useAuth()
+  const { businessType } = useBusiness()
   const { t, locale, setLocale } = useLocale()
   const nav = useNavigate()
   const [branches, setBranches] = useState([])
 
-  // Admins and the super owner can switch the branch context; fetch the list.
-  useEffect(() => {
-    if (!roleAtLeast(user?.role, 'admin')) return
-    api.get('/branches').then((r) => setBranches(r.data.data)).catch(() => {})
-  }, [user?.role])
+  // Active vertical (business type) shown as a badge so the current business is
+  // always visible in the top bar (it already appears on the dashboard/POS).
+  const btKey = normalizeBusinessType(businessType)
+  const btLabel = businessTypeLabel(businessType, t)
+  const btIcon = BUSINESS_TYPES[btKey]?.icon || 'box'
 
-  const branchCtx = getBranchContext() ?? user?.branch_id
+  // Only users with "All Branches" access (super owner or an admin not pinned
+  // to a branch) may switch the branch context / pick "All Branches".
+  // Branch-restricted users see a read-only badge for their own branch.
+  const allBranches = canAccessAllBranches(user)
+  useEffect(() => {
+    if (!allBranches) return
+    api.get('/branches').then((r) => setBranches(r.data.data)).catch(() => {})
+  }, [allBranches, user?.role])
+
+  const branchCtx = allBranches ? (getBranchContext() ?? user?.branch_id) : user?.branch_id
   const activeBranch = branches.find((b) => b.id === branchCtx) || null
-  const displayName = roleAtLeast(user?.role, 'admin') ? (activeBranch?.name || user?.branch || t('topbar.allBranches')) : (user?.branch || t('common.noData'))
-  const displayCode = roleAtLeast(user?.role, 'admin') ? (activeBranch?.code || 'ALL') : (user?.branch ? `BR-${user.branch_id}` : '—')
+  const displayName = allBranches ? (activeBranch?.name || user?.branch || t('topbar.allBranches')) : (user?.branch || t('common.noData'))
+  const displayCode = allBranches ? (activeBranch?.code || 'ALL') : (user?.branch ? `BR-${user.branch_id}` : '—')
 
   const onLogout = async () => {
     await logout()
@@ -44,17 +55,6 @@ export default function Topbar({ search, setSearch, onMenu }) {
         >
           <Icon name="menu" className="h-5 w-5" />
         </button>
-
-        {/* Global search */}
-        <div className="relative hidden md:block w-72">
-          <Icon name="search" className="absolute start-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
-          <input
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder={t('common.search')}
-            className="w-full rounded-xl bg-slate-100/70 ps-9 pe-3 py-2 text-sm outline-none transition placeholder:text-slate-400 focus:bg-white focus:ring-3 focus:ring-crimson/10 focus:border-crimson/30 border border-transparent focus:border-crimson/30"
-          />
-        </div>
 
         <div className="flex-1" />
 
@@ -76,9 +76,23 @@ export default function Topbar({ search, setSearch, onMenu }) {
             (every visible amount re-renders immediately, no reload). */}
         <CurrencySelector />
 
-        {/* Branch selector — real data. Admins pick a branch context; cashiers see theirs. */}
+        {/* Active business type (vertical) — always visible so the current
+            business is clear in the top bar. Read-only; changing it is done
+            from Settings / Business Setup (super owner). */}
+        {businessType && btLabel && (
+          <div
+            className="hidden sm:flex items-center gap-2 rounded-xl ring-1 ring-slate-200/80 bg-white shadow-[0_1px_2px_rgba(16,14,46,0.04)] px-3 py-2"
+            title={t('topbar.businessType', { type: btLabel })}
+          >
+            <Icon name={btIcon} className="h-4 w-4 text-navy" />
+            <span className="text-xs font-semibold text-slate-800">{btLabel}</span>
+          </div>
+        )}
+
+        {/* Branch selector — real data. All-branches users pick a branch
+            context; branch-restricted users see their own branch read-only. */}
         <div className="hidden sm:block">
-          {roleAtLeast(user?.role, 'admin') ? (
+          {allBranches ? (
             <SelectMenu
               value={branchCtx ?? ''}
               onChange={(v) => setBranchContext(v ? Number(v) : null)}

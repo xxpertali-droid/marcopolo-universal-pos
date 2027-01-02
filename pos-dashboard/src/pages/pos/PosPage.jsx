@@ -7,6 +7,7 @@ import ProductGrid from '../../components/ProductGrid.jsx'
 import CartPanel from '../../components/CartPanel.jsx'
 import ModifierModal from '../../components/ModifierModal.jsx'
 import VariantModal from '../../components/VariantModal.jsx'
+import UnitModal from '../../components/UnitModal.jsx'
 import CheckoutModal from '../../components/CheckoutModal.jsx'
 import { fmt } from '../../components/ui.jsx'
 import NotificationBell from '../../components/notifications/NotificationBell.jsx'
@@ -74,6 +75,11 @@ export default function PosPage() {
   const [variantModal, setVariantModal] = useState(null)
   // Product whose required options are being chosen (modifier picker open).
   const [modModal, setModModal] = useState(null)
+  // Multi-unit sale: a product's chosen selling unit (box / strip / dozen /
+  // carton) per line, keyed by product id. The backend converts qty ×
+  // conversion_factor into base units and prices at the unit's price.
+  const [unitSel, setUnitSel] = useState({})
+  const [unitModal, setUnitModal] = useState(null)
   const [category, setCategory] = useState('All')
   const [search, setSearch] = useState('')
   const [barcode, setBarcode] = useState('')
@@ -140,7 +146,10 @@ export default function PosPage() {
       // type, and also filter client-side as a safety net so a product tagged
       // with another business can never appear here.
       const [p, c] = await Promise.all([
-        api.get('/products', { params: biz }),
+        // `light: 1` — POS catalog shape: omits batches/serials/brand (not
+        // rendered at the till; fetched per product by their own endpoints),
+        // keeping the payload small for large catalogs and the offline cache.
+        api.get('/products', { params: { ...(biz || {}), light: 1 } }),
         api.get('/categories', { params: biz }),
       ])
       const list = productList(p).filter((x) => matchesBusinessType(x, businessType) && x.is_active !== false)
@@ -173,31 +182,39 @@ export default function PosPage() {
       setCustomers(cust.data.data.items)
     } catch { /* keep the walk-in default */ }
 
-    try {
-      const s = await api.get('/settings')
-      const d = s.data.data
-      setTaxRate(Number(d.tax_rate) || DEFAULT_TAX_RATE)
-      // Retail product-level discount flag (only present for the retail vertical).
-      setDiscountsEnabled(!!d.business_flags?.discounts_enabled)
-      // Restaurant options that drive the POS bar (auto-send KOT + KDS badge).
-      if (d.auto_send_kot !== undefined || d.kitchen_display_enabled !== undefined) {
-        setRestOptions({
-          autoSendKot: d.auto_send_kot !== undefined ? !!Number(d.auto_send_kot) : true,
-          kitchenDisplay: d.kitchen_display_enabled !== undefined ? !!Number(d.kitchen_display_enabled) : true,
-        })
-      }
-      setServiceChargeRate(Number(d.service_charge_rate) || 0)
-      setServiceChargeEnabled(!!d.business_flags?.service_charge_enabled)
-      setLoyaltyRedeemRate(Number(d.loyalty_redeem_rate) || 1)
-      // Keep the active currency config in sync (symbol/precision/locale).
-      if (d.currency_config || d.currency) {
-        applyCurrencyConfig(d.currency_config || d.currency)
-      }
-    } catch { /* tax/currency stay at defaults or cached values */ }
+    // Settings (tax rate, flags, currency, restaurant options) come from the
+    // shared BusinessContext snapshot instead of a second GET /settings — the
+    // provider already fetched it on sign-in and keeps it fresh over realtime.
+    // The effect below applies it whenever the snapshot changes.
 
     // Only clear a stale offline message when the catalog actually loaded.
     if (catalogOk) setError('')
   }, [businessType])
+
+  // Apply the shared business settings snapshot to the POS state. Runs on mount
+  // and whenever the settings change (e.g. realtime config push) — replaces the
+  // duplicate GET /settings that load() used to issue on every POS open.
+  useEffect(() => {
+    const d = settings
+    if (!d) return
+    setTaxRate(Number(d.tax_rate) || DEFAULT_TAX_RATE)
+    // Retail product-level discount flag (only present for the retail vertical).
+    setDiscountsEnabled(!!d.business_flags?.discounts_enabled)
+    // Restaurant options that drive the POS bar (auto-send KOT + KDS badge).
+    if (d.auto_send_kot !== undefined || d.kitchen_display_enabled !== undefined) {
+      setRestOptions({
+        autoSendKot: d.auto_send_kot !== undefined ? !!Number(d.auto_send_kot) : true,
+        kitchenDisplay: d.kitchen_display_enabled !== undefined ? !!Number(d.kitchen_display_enabled) : true,
+      })
+    }
+    setServiceChargeRate(Number(d.service_charge_rate) || 0)
+    setServiceChargeEnabled(!!d.business_flags?.service_charge_enabled)
+    setLoyaltyRedeemRate(Number(d.loyalty_redeem_rate) || 1)
+    // Keep the active currency config in sync (symbol/precision/locale).
+    if (d.currency_config || d.currency) {
+      applyCurrencyConfig(d.currency_config || d.currency)
+    }
+  }, [settings])
 
   useEffect(() => { load(); refreshHeld(); setLocalHeld([]); getHeldOrders().then(setLocalHeld).catch(() => {}); refreshPending() }, [load, refreshHeld, refreshPending])
 
@@ -344,10 +361,14 @@ export default function PosPage() {
         .map(([id, qty]) => {
           const product = products.find((p) => String(p.id) === String(id))
           if (!product) return null
-          return { product, qty, variant: variantSel[id] || null, weight: weights[id] || null }
+          const unitId = unitSel[id]
+          const unit = unitId
+            ? (product.productUnits || []).find((u) => String(u.id) === String(unitId)) || null
+            : null
+          return { product, qty, variant: variantSel[id] || null, weight: weights[id] || null, unit }
         })
         .filter(Boolean),
-    [cart, products, variantSel, weights]
+    [cart, products, variantSel, weights, unitSel]
   )
 
   const selectedCustomer = customers.find((c) => String(c.id) === String(customerId))
@@ -379,6 +400,14 @@ export default function PosPage() {
   // (possibly discounted) selling price. The backend enforces the same so the
   // frontend totals agree with the order that is actually created.
   const subtotal = cartItems.reduce((s, i) => {
+    // Multi-unit line: qty is in the selling unit; price per unit = the unit's
+    // own price (else base price × conversion factor). Mirrors the backend.
+    if (i.unit) {
+      const perUnit = i.unit.price != null && i.unit.price !== ''
+        ? Number(i.unit.price)
+        : lineUnitPrice(i.product, i.variant) * Number(i.unit.conversion_factor || 1)
+      return s + perUnit * i.qty
+    }
     const baseQty = i.weight ? i.weight.baseQty : i.qty
     const unit = i.weight?.fixed_price ? i.weight.fixed_price / (baseQty || 1) : lineUnitPrice(i.product, i.variant)
     return s + unit * baseQty
@@ -457,7 +486,7 @@ export default function PosPage() {
   const activeVariants = (p) => (p?.variants || []).filter((v) => v.is_active !== false)
   const variantStock = (v) => Number(v?.stock_quantity ?? 0)
 
-  const add = (id, presetWeight = null) => {
+  const add = (id, presetWeight = null, presetVariant = null) => {
     const p = products.find((x) => String(x.id) === String(id))
     if (!p) return
     // Weighable grocery products: open the weight modal to enter kg/g/L/ml
@@ -466,7 +495,7 @@ export default function PosPage() {
       setWeightModal({ product: p, initial: presetWeight })
       return
     }
-    const variant = variantSel[id]
+    const variant = presetVariant || variantSel[id]
     const vars = activeVariants(p)
     // A product with variants must be sold as a specific variant (no "base"
     // fallback). First add — or a resumed held line without a variant — opens
@@ -477,14 +506,26 @@ export default function PosPage() {
       setVariantModal(p)
       return
     }
+    // Multi-unit product (box / strip / dozen / carton): the cashier must pick
+    // a selling unit on first add. Incrementing an existing line preserves it.
+    const units = p.productUnits || []
+    if (units.length > 0 && !unitSel[id]) {
+      setUnitModal(p)
+      return
+    }
+    const selUnit = unitSel[id]
+      ? units.find((u) => String(u.id) === String(unitSel[id])) || null
+      : null
     // Validate against the branch-aware sellable stock so the frontend agrees
     // with the backend (which enforces availableAt(branch)). Fall back to the
     // global quantity for cached/legacy payloads. A variant line validates
     // against the variant's own stock, which the backend decrements on sale.
     // A non-inventory service is always sellable regardless of its stock value.
+    // A multi-unit line compares in BASE units (qty × conversion_factor).
     const avail = variant ? variantStock(variant) : Number(p.available_stock ?? p.stock_quantity ?? 0)
     const unlimited = variant ? false : (p.tracks_stock === false || avail >= Number.MAX_SAFE_INTEGER)
-    if (!unlimited && avail <= (cart[id] || 0)) {
+    const inCartBase = (cart[id] || 0) * (selUnit ? Number(selUnit.conversion_factor || 1) : 1)
+    if (!unlimited && avail <= inCartBase) {
       setToast(`No more stock for ${p.name}`)
       return
     }
@@ -507,21 +548,23 @@ export default function PosPage() {
     setCart((c) => ({ ...c, [id]: 1 }))
     setToast(`Added ${weightInfo.weight} ${weightInfo.weight_unit}`)
   }
+  const clearLine = (id) => {
+    setMods((m) => { const n = { ...m }; delete n[id]; return n })
+    setVariantSel((v) => { const n = { ...v }; delete n[id]; return n })
+    setWeights((w) => { const n = { ...w }; delete n[id]; return n })
+    setUnitSel((u) => { const n = { ...u }; delete n[id]; return n })
+  }
   const dec = (id) => {
     if ((cart[id] ?? 0) <= 1) {
       setCart((c) => { const n = { ...c }; delete n[id]; return n })
-      setMods((m) => { const n = { ...m }; delete n[id]; return n })
-      setVariantSel((v) => { const n = { ...v }; delete n[id]; return n })
-      setWeights((w) => { const n = { ...w }; delete n[id]; return n })
+      clearLine(id)
     } else {
       setCart((c) => ({ ...c, [id]: (c[id] || 0) - 1 }))
     }
   }
   const remove = (id) => {
     setCart((c) => { const n = { ...c }; delete n[id]; return n })
-    setMods((m) => { const n = { ...m }; delete n[id]; return n })
-    setVariantSel((v) => { const n = { ...v }; delete n[id]; return n })
-    setWeights((w) => { const n = { ...w }; delete n[id]; return n })
+    clearLine(id)
   }
   // A cart line carries its selected options (modifiers) and variant so the
   // backend can validate and price them; only lines with a selection include
@@ -529,6 +572,9 @@ export default function PosPage() {
   const linePayload = (i) => {
     const line = { product_id: i.product.id, quantity: i.qty }
     if (i.variant) line.variant_id = i.variant.id
+    // Multi-unit line: the backend converts qty × conversion_factor into base
+    // units and prices at the unit's price.
+    if (i.unit) line.product_unit_id = i.unit.id
     // Weighable grocery line: send the actual weight (backend converts to the
     // product's base unit and deducts fractional stock).
     if (i.weight) {
@@ -548,7 +594,19 @@ export default function PosPage() {
     try {
       const r = await api.get('/products/lookup', { params: { code, business_type: businessType || undefined } })
       const p = r.data.data
-      if (p.weight_barcode) {
+      if (p.matched_variant_id) {
+        // A size × colour variant barcode was scanned: preselect that variant
+        // so the cart line prices, validates and decrements the exact variant.
+        const v = (p.variants || []).find((vv) => String(vv.id) === String(p.matched_variant_id))
+        if (v) {
+          setVariantSel((prev) => ({ ...prev, [p.id]: v }))
+          // Ensure the product is in the catalog snapshot (it may be new).
+          setProducts((prev) => (prev.some((x) => String(x.id) === String(p.id)) ? prev : [...prev, p]))
+          add(p.id, null, v)
+        } else {
+          add(p.id)
+        }
+      } else if (p.weight_barcode) {
         // Weight-embedded scale barcode: prefill the weight/price modal.
         add(p.id, {
           weight: p.weight_barcode.weight,
@@ -571,6 +629,7 @@ export default function PosPage() {
     const cart = {}
     const nextMods = {}
     const nextVariants = {}
+    const nextUnits = {}
     for (const it of held.items || []) {
       cart[it.product_id] = it.quantity
       // Restore the selected options so a resumed held order checks out cleanly.
@@ -583,10 +642,13 @@ export default function PosPage() {
         const v = (prod?.variants || []).find((vv) => String(vv.id) === String(it.variant_id))
         if (v) nextVariants[it.product_id] = v
       }
+      // Restore the chosen selling unit for a multi-unit line.
+      if (it.product_unit_id) nextUnits[it.product_id] = it.product_unit_id
     }
     setCart(cart)
     setMods(nextMods)
     setVariantSel(nextVariants)
+    setUnitSel(nextUnits)
     setCustomerId(held.customer_id ? String(held.customer_id) : '')
     setDiscount(String(held.discount_amount || 0))
     setMobileCartOpen(true)
@@ -828,7 +890,10 @@ export default function PosPage() {
     }
   }
 
-  const filtered = products.filter(
+  // Memoized: the catalog is re-filtered on every keystroke in the cart/search
+  // and on every cart change; without useMemo a large catalog re-runs the scan
+  // on each unrelated render (and hands ProductGrid a fresh array identity).
+  const filtered = useMemo(() => products.filter(
     (p) =>
       // Only sellable (active) products reach the cashier. A deactivated product
       // (e.g. a stale demo item preserved for history) must not appear here —
@@ -837,7 +902,7 @@ export default function PosPage() {
       matchesBusinessType(p, businessType) &&
       (category === 'All' || p.category?.name === category) &&
       p.name.toLowerCase().includes(search.toLowerCase())
-  )
+  ), [products, businessType, category, search])
 
   // ---- Dine-in open tab (server order) --------------------------------------
   const clearCartState = () => {
@@ -989,12 +1054,12 @@ export default function PosPage() {
 
           {businessType && (
             <span className="hidden md:inline-flex items-center rounded-full bg-white/10 px-2.5 py-1 text-[10px] font-bold uppercase tracking-wide text-slate-200 ring-1 ring-white/20">
-              {businessTypeLabel(businessType)}
+              {businessTypeLabel(businessType, t)}
             </span>
           )}
 
           {/* Search */}
-          <div className="relative flex-1 max-w-xl ml-2">
+          <div className="relative flex-1 max-w-xl ms-2">
             <Icon name="search" className="absolute start-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
             <input
               value={search}
@@ -1019,11 +1084,11 @@ export default function PosPage() {
           <div className="flex-1" />
 
           {!online ? (
-            <span className="mr-2 inline-flex items-center gap-1.5 rounded-full bg-amber-500/20 px-3 py-1.5 text-xs font-semibold text-amber-200 ring-1 ring-amber-400/40">
+            <span className="me-2 inline-flex items-center gap-1.5 rounded-full bg-amber-500/20 px-3 py-1.5 text-xs font-semibold text-amber-200 ring-1 ring-amber-400/40">
               <span className="h-1.5 w-1.5 rounded-full bg-amber-400 animate-pulse" /> {t('pos.offlineBadge')}
             </span>
           ) : pendingSync > 0 ? (
-            <span className="mr-2 inline-flex items-center gap-1.5 rounded-full bg-emerald-500/20 px-3 py-1.5 text-xs font-semibold text-emerald-200 ring-1 ring-emerald-400/40">
+            <span className="me-2 inline-flex items-center gap-1.5 rounded-full bg-emerald-500/20 px-3 py-1.5 text-xs font-semibold text-emerald-200 ring-1 ring-emerald-400/40">
               <span className={`h-1.5 w-1.5 rounded-full ${syncState === 'syncing' ? 'bg-emerald-300 animate-pulse' : 'bg-emerald-400'}`} />
               {syncState === 'syncing' ? t("pos.syncing") : t("pos.pendingSync", { count: pendingSync })}
               {syncState === 'error' && (
@@ -1144,7 +1209,7 @@ export default function PosPage() {
           <div className="absolute inset-0 bg-slate-950/50 backdrop-blur-sm" onClick={() => setMobileCartOpen(false)} />
           <div className="absolute end-0 top-0 h-full w-full max-w-sm bg-[#f4f6fb] p-3 overflow-y-auto">
             <button onClick={() => setMobileCartOpen(false)} className="mb-2 ms-auto flex items-center gap-1 rounded-lg bg-white px-3 py-1.5 text-sm text-slate-600 ring-1 ring-slate-200">
-              <Icon name="x" className="h-4 w-4" /> Close
+              <Icon name="x" className="h-4 w-4" /> {t('common.close')}
             </button>
             <CartPanel {...cartProps} />
           </div>
@@ -1167,6 +1232,19 @@ export default function PosPage() {
               setCart((c) => ({ ...c, [variantModal.id]: (c[variantModal.id] || 0) + 1 }))
             }
             setVariantModal(null)
+          }}
+        />
+      )}
+
+      {unitModal && (
+        <UnitModal
+          product={unitModal}
+          onClose={() => setUnitModal(null)}
+          onConfirm={(unit) => {
+            // unit = the ProductUnit object, or null for the product's base unit.
+            setUnitSel((u) => ({ ...u, [unitModal.id]: unit ? unit.id : 'base' }))
+            setCart((c) => ({ ...c, [unitModal.id]: (c[unitModal.id] || 0) + 1 }))
+            setUnitModal(null)
           }}
         />
       )}

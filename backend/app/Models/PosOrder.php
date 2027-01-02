@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Models\Concerns\ScopesToUserBranch;
 use App\Services\CurrencyService;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -11,6 +12,7 @@ use Illuminate\Database\Eloquent\Factories\HasFactory;
 class PosOrder extends Model
 {
     use HasFactory;
+    use ScopesToUserBranch;
 
     protected $table = 'pos_orders';
 
@@ -209,7 +211,7 @@ class PosOrder extends Model
         // DB (products.business_type). The direct pos_orders.business_type column
         // (added by the migration) is used when present for strict filtering;
         // falling back to the product path keeps pre-migration DBs working.
-        if (\Illuminate\Support\Facades\Schema::hasColumn('pos_orders', 'business_type')) {
+        if (\App\Models\Setting::tableHasColumn('pos_orders', 'business_type')) {
             return $query->where(\App\Models\Setting::activeBusinessScope());
         }
 

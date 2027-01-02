@@ -29,12 +29,14 @@ describe('createRealtimeClient', () => {
   beforeEach(() => {
     FakeWebSocket.instances = []
     globalThis.WebSocket = FakeWebSocket
+    vi.stubEnv('VITE_REALTIME_WS_URL', 'ws://127.0.0.1:6001')
     vi.useFakeTimers()
   })
 
   afterEach(() => {
     client?.stop?.()
     vi.useRealTimers()
+    vi.unstubAllEnvs()
     delete globalThis.WebSocket
   })
 
@@ -45,10 +47,19 @@ describe('createRealtimeClient', () => {
     expect(onStatus).toHaveBeenCalledWith('offline')
   })
 
+  it('stays offline without connecting when no endpoint is configured', () => {
+    vi.stubEnv('VITE_REALTIME_WS_URL', '')
+    const onStatus = vi.fn()
+    client = createRealtimeClient({ onConfig: vi.fn(), onStatus })
+    expect(onStatus).toHaveBeenCalledWith('offline')
+    expect(FakeWebSocket.instances.length).toBe(0)
+  })
+
   it('subscribes with the bearer token once the socket opens', () => {
     const onConfig = vi.fn()
     client = createRealtimeClient({ onConfig })
     const ws = FakeWebSocket.instances[0]
+    expect(ws.url).toBe('ws://127.0.0.1:6001')
     ws.open()
     expect(ws.sent).toContainEqual({ type: 'subscribe', token: 'tok-123' })
   })

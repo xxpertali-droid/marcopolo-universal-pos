@@ -83,7 +83,8 @@ class StockAdjustmentController extends Controller
             $change,
             $data['type'] ?? ($change > 0 ? 'restock' : 'adjustment'),
             $data['reason'] ?? null,
-            $request->user()->id
+            $request->user()->id,
+            $request->user()->branch_id
         );
 
         // Alert admins when a MANUAL adjustment is unusually large (sales,

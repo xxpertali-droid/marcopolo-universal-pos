@@ -46,6 +46,8 @@ class CakeOrderController extends Controller
 
     public function show(CakeOrder $cakeOrder)
     {
+        $this->assertInActiveBusiness($cakeOrder);
+
         return response()->json([
             'success' => true,
             'message' => 'Cake order retrieved',
@@ -56,6 +58,7 @@ class CakeOrderController extends Controller
     public function store(Request $request)
     {
         $data = $this->validateOrder($request);
+        $this->assertCustomerForOrder($data);
 
         $order = CakeOrder::create(array_merge($data, [
             'order_number' => $this->nextOrderNumber(),
@@ -95,7 +98,13 @@ class CakeOrderController extends Controller
             'scheduled_date' => 'nullable|date',
         ]);
 
-        $recipe = \App\Models\Recipe::with('ingredients')->findOrFail($data['recipe_id']);
+        $recipe = \App\Models\Recipe::with('ingredients', 'product')->findOrFail($data['recipe_id']);
+        if ($recipe->product !== null) {
+            $this->assertProductInActiveBusiness($recipe->product);
+        }
+        if (! empty($data['oven_id'])) {
+            $this->assertInActiveBusiness(\App\Models\Oven::findOrFail($data['oven_id']));
+        }
 
         $order = app(\App\Services\ProductionEngineService::class)->createOrder(
             $recipe,
@@ -132,7 +141,10 @@ class CakeOrderController extends Controller
 
     public function update(Request $request, CakeOrder $cakeOrder)
     {
+        $this->assertInActiveBusiness($cakeOrder);
+
         $data = $this->validateOrder($request, $cakeOrder);
+        $this->assertCustomerForOrder($data);
 
         // A reference photo may be uploaded separately (see storePhoto); only a
         // plain string path is accepted here.
@@ -150,6 +162,8 @@ class CakeOrderController extends Controller
      */
     public function storePhoto(Request $request, CakeOrder $cakeOrder)
     {
+        $this->assertInActiveBusiness($cakeOrder);
+
         $request->validate([
             'reference_photo' => 'required|image|mimes:jpeg,png,jpg,webp|max:5120',
         ]);
@@ -173,6 +187,8 @@ class CakeOrderController extends Controller
      */
     public function addPayment(Request $request, CakeOrder $cakeOrder)
     {
+        $this->assertInActiveBusiness($cakeOrder);
+
         if ($cakeOrder->status === 'cancelled') {
             throw ValidationException::withMessages([
                 'order' => 'A cancelled order cannot receive a payment.',
@@ -219,6 +235,8 @@ class CakeOrderController extends Controller
      */
     public function status(Request $request, CakeOrder $cakeOrder)
     {
+        $this->assertInActiveBusiness($cakeOrder);
+
         $data = $request->validate([
             'status' => 'required|in:'.implode(',', CakeOrder::STATUSES),
         ]);
@@ -240,6 +258,7 @@ class CakeOrderController extends Controller
 
     public function destroy(CakeOrder $cakeOrder)
     {
+        $this->assertInActiveBusiness($cakeOrder);
         $cakeOrder->delete();
 
         return response()->json([
@@ -253,11 +272,29 @@ class CakeOrderController extends Controller
      */
     public function printSlip(CakeOrder $cakeOrder)
     {
+        $this->assertInActiveBusiness($cakeOrder);
+
         return response()->json([
             'success' => true,
             'message' => 'Order slip',
             'data' => $this->present($cakeOrder->load('payments.creator:id,name', 'customer:id,name,phone')),
         ]);
+    }
+
+    /**
+     * Reject linking the order to a customer explicitly owned by another
+     * business type (untagged customers belong everywhere — safe migration).
+     */
+    private function assertCustomerForOrder(array $data): void
+    {
+        if (empty($data['customer_id'])) {
+            return;
+        }
+
+        $customer = \App\Models\Customer::find($data['customer_id']);
+        if ($customer) {
+            $this->assertCustomerInActiveBusiness($customer);
+        }
     }
 
     private function validateOrder(Request $request, ?CakeOrder $order = null): array

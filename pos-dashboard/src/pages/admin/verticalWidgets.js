@@ -28,7 +28,7 @@ export const VERTICAL_WIDGETS = {
   grocery: [
     { key: 'expiring_soon', label: 'adminDash.vertical.expiringSoon', format: 'int', to: '/admin/grocery' },
     { key: 'weighable_products', label: 'adminDash.vertical.weighable', format: 'int', to: '/admin/grocery' },
-    { key: 'items_in_stock', label: 'adminDash.vertical.inStock', format: 'int', to: '/admin/inventory' },
+    { key: 'items_in_stock', label: 'adminDash.vertical.inStock', format: 'int', to: '/admin/products' },
     inventoryWidget,
   ],
   bakery: [
@@ -50,10 +50,10 @@ export const VERTICAL_WIDGETS = {
     { key: 'housekeeping_pending', label: 'adminDash.vertical.housekeeping', format: 'int', to: '/admin/hotel' },
   ],
   catering: [
-    { key: 'upcoming_events', label: 'adminDash.vertical.upcomingEvents', format: 'int', to: '/admin/events' },
-    { key: 'event_guests_total', label: 'adminDash.vertical.guests', format: 'int', to: '/admin/events' },
-    { key: 'advance_collected', label: 'adminDash.vertical.advanceCollected', format: 'money', to: '/admin/events' },
-    { key: 'balance_remaining', label: 'adminDash.vertical.balanceRemaining', format: 'money', to: '/admin/events' },
+    { key: 'upcoming_events', label: 'adminDash.vertical.upcomingEvents', format: 'int', to: '/admin/catering/events' },
+    { key: 'event_guests_total', label: 'adminDash.vertical.guests', format: 'int', to: '/admin/catering/events' },
+    { key: 'advance_collected', label: 'adminDash.vertical.advanceCollected', format: 'money', to: '/admin/catering/events' },
+    { key: 'balance_remaining', label: 'adminDash.vertical.balanceRemaining', format: 'money', to: '/admin/catering/events' },
   ],
   wholesale: [
     { key: 'cheques_pending', label: 'adminDash.vertical.chequesPending', format: 'int', to: '/admin/wholesale' },

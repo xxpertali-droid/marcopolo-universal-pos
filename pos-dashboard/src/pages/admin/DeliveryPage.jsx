@@ -240,14 +240,14 @@ export default function DeliveryPage() {
             <div className="overflow-x-auto">
               <table className="w-full text-sm">
                 <thead>
-                  <tr className="bg-slate-50 text-left text-xs uppercase tracking-wide text-slate-500">
+                  <tr className="bg-slate-50 text-start text-xs uppercase tracking-wide text-slate-500">
                     <th className="px-5 py-3">{t('common.order')}</th>
                     <th className="px-5 py-3">{t('common.customer')}</th>
                     <th className="px-5 py-3">{t('common.source')}</th>
                     <th className="px-5 py-3">{t('common.rider')}</th>
                     <th className="px-5 py-3">{t('common.charge')}</th>
                     <th className="px-5 py-3">{t('common.status')}</th>
-                    <th className="px-5 py-3 text-right">{t('common.actions')}</th>
+                    <th className="px-5 py-3 text-end">{t('common.actions')}</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
@@ -301,12 +301,12 @@ export default function DeliveryPage() {
           <div className="overflow-x-auto">
             <table className="w-full text-sm">
               <thead>
-                <tr className="bg-slate-50 text-left text-xs uppercase tracking-wide text-slate-500">
+                <tr className="bg-slate-50 text-start text-xs uppercase tracking-wide text-slate-500">
                   <th className="px-5 py-3 w-10"><SelectionCheckbox {...riderSel.headerProps} label={t('bulk.selectAll')} /></th>
                   <th className="px-5 py-3">{t('common.rider')}</th>
                   <th className="px-5 py-3">{t('common.vehicle')}</th>
                   <th className="px-5 py-3">{t('common.status')}</th>
-                  <th className="px-5 py-3 text-right">{t('common.actions')}</th>
+                  <th className="px-5 py-3 text-end">{t('common.actions')}</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">

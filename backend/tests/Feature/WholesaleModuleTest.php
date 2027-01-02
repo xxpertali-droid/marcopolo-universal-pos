@@ -169,4 +169,85 @@ class WholesaleModuleTest extends TestCase
         Setting::set('business_type', 'wholesale');
         $this->getJson('/api/v1/wholesale/salesmen')->assertStatus(200);
     }
+
+    public function test_reports_include_untagged_salesman_and_route(): void
+    {
+        $admin = $this->admin();
+        Sanctum::actingAs($admin);
+
+        // Schema-legal legacy rows: business_type left NULL (untagged). The
+        // master lists and Setting::activeBusinessScope() treat NULL as shared,
+        // so the reports MUST include them too (regression: they used a bare
+        // where('business_type', active) that silently hid untagged rows).
+        $salesman = Salesman::create(['name' => 'Legacy Saleem', 'phone' => '+1000004445', 'commission_percent' => 5]);
+        $route = Route::create(['name' => 'Legacy Zone']);
+        $this->assertNull($salesman->business_type);
+        $this->assertNull($route->business_type);
+
+        $product = $this->product();
+        $customer = Customer::create([
+            'name' => 'Legacy Customer', 'phone' => '+1000003334',
+            'salesman_id' => $salesman->id, 'route_id' => $route->id, 'price_level' => 'wholesale',
+        ]);
+
+        Sanctum::actingAs($this->cashier());
+        $this->postJson('/api/v1/orders', [
+            'items' => [['product_id' => $product->id, 'quantity' => 3]],
+            'payment_method' => 'cash', 'customer_id' => $customer->id,
+        ])->assertStatus(201);
+
+        Sanctum::actingAs($admin);
+        $sm = $this->getJson('/api/v1/wholesale/reports/salesman-sales?days=30')->assertOk()->json('data');
+        $this->assertContains(
+            $salesman->id,
+            collect($sm['rows'])->pluck('salesman_id')->all(),
+            'An untagged salesman must appear in the salesman-sales report.'
+        );
+
+        $rs = $this->getJson('/api/v1/wholesale/reports/route-sales?days=30')->assertOk()->json('data');
+        $this->assertContains(
+            $route->id,
+            collect($rs['rows'])->pluck('route_id')->all(),
+            'An untagged route must appear in the route-sales report.'
+        );
+    }
+
+    public function test_report_excludes_orders_from_other_business_types(): void
+    {
+        $admin = $this->admin();
+        Sanctum::actingAs($admin);
+
+        $salesman = $this->postJson('/api/v1/wholesale/salesmen', [
+            'name' => 'Saleem', 'phone' => '+1000004444', 'commission_percent' => 5,
+        ])->assertStatus(201)->json('data');
+        $route = $this->postJson('/api/v1/wholesale/routes', ['name' => 'North Zone'])->assertStatus(201)->json('data');
+        $product = $this->product();
+        $customer = Customer::create([
+            'name' => 'Shared Customer', 'phone' => '+1000003335',
+            'salesman_id' => $salesman['id'], 'route_id' => $route['id'], 'price_level' => 'wholesale',
+        ]);
+
+        Sanctum::actingAs($this->cashier());
+        $order = $this->postJson('/api/v1/orders', [
+            'items' => [['product_id' => $product->id, 'quantity' => 3]],
+            'payment_method' => 'cash', 'customer_id' => $customer->id,
+        ])->assertStatus(201)->json('data');
+
+        // Sanity: while the order belongs to the active business it counts.
+        Sanctum::actingAs($admin);
+        $sm = $this->getJson('/api/v1/wholesale/reports/salesman-sales?days=30')->assertOk()->json('data');
+        $this->assertContains($salesman['id'], collect($sm['rows'])->pluck('salesman_id')->all());
+
+        // Simulate the same customer's order belonging to ANOTHER vertical.
+        // A shared/untagged customer can carry a salesman_id, so without the
+        // inActiveBusiness() order scope this would leak into the report.
+        \App\Models\PosOrder::where('id', $order['id'])->update(['business_type' => 'retail']);
+
+        $sm2 = $this->getJson('/api/v1/wholesale/reports/salesman-sales?days=30')->assertOk()->json('data');
+        $this->assertNotContains(
+            $salesman['id'],
+            collect($sm2['rows'])->pluck('salesman_id')->all(),
+            'A foreign-vertical order must not leak into the wholesale salesman report.'
+        );
+    }
 }

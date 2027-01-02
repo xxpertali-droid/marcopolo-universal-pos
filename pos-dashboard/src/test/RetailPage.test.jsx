@@ -63,7 +63,45 @@ describe('RetailPage', () => {
     fireEvent.change(screen.getByLabelText('Group discount'), { target: { value: '15' } })
     fireEvent.click(screen.getByRole('button', { name: /Add/i }))
     await waitFor(() => expect(api.post).toHaveBeenCalledWith('/customer-groups', {
-      name: 'Wholesale', code: 'wholesale', discount_percent: 15, credit_limit: null,
+      name: 'Wholesale', code: 'wholesale', discount_percent: 15,
+      loyalty_multiplier: 1, tier_min_spend: null, credit_limit: null,
     }))
+  })
+
+  it('lists products in the Labels tab and opens the print modal', async () => {
+    api.get.mockImplementation((url) => {
+      if (url === '/retail/promotions') return Promise.resolve({ data: { data: promotions } })
+      if (url === '/categories') return Promise.resolve({ data: { data: [] } })
+      if (url === '/products') return Promise.resolve({ data: { data: { items: [{ id: 9, name: 'T-Shirt', barcode: '890123', selling_price: '500.00' }] } } })
+      if (url === '/customer-groups') return Promise.resolve({ data: { data: groups } })
+      return Promise.reject(new Error('unhandled ' + url))
+    })
+    wrap(<RetailPage />)
+    await screen.findByText('Eid Sale')
+    fireEvent.click(screen.getByRole('button', { name: /Labels/i }))
+    expect(await screen.findByText('T-Shirt')).toBeInTheDocument()
+    // Selecting a product enables the print button (the second checkbox is the row's).
+    fireEvent.click(screen.getAllByRole('checkbox')[1])
+    expect(await screen.findByRole('button', { name: /Print Labels \(1\)/i })).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: /Print Labels \(1\)/i }))
+    expect(await screen.findByText('Product Labels')).toBeInTheDocument()
+  })
+
+  it('shows the variant matrix tab and posts to the retail endpoint', async () => {
+    api.get.mockImplementation((url) => {
+      if (url === '/retail/promotions') return Promise.resolve({ data: { data: promotions } })
+      if (url === '/categories') return Promise.resolve({ data: { data: [] } })
+      if (url === '/products') return Promise.resolve({ data: { data: { items: [{ id: 5, name: 'Shirt' }] } } })
+      if (url === '/customer-groups') return Promise.resolve({ data: { data: groups } })
+      return Promise.reject(new Error('unhandled ' + url))
+    })
+    wrap(<RetailPage />)
+    await screen.findByText('Eid Sale')
+    fireEvent.click(screen.getByRole('button', { name: /Variants/i }))
+    expect(await screen.findByText('Size × Colour Variant Matrix')).toBeInTheDocument()
+    fireEvent.change(screen.getByLabelText('Product'), { target: { value: '5' } })
+    api.post.mockResolvedValue({ data: { success: true, message: 'Variant matrix created — 2 variant(s)' } })
+    fireEvent.click(screen.getByRole('button', { name: /Create Matrix/i }))
+    await waitFor(() => expect(api.post).toHaveBeenCalledWith('/retail/products/5/variant-matrix', expect.objectContaining({ sizes: ['S', 'M', 'L'], colors: ['Red', 'Blue'] })))
   })
 })

@@ -10,11 +10,21 @@ class Route extends Model
 {
     use HasFactory;
 
-    protected $fillable = ['name', 'business_type', 'is_active'];
+    protected $fillable = ['name', 'territory_id', 'day_of_week', 'vehicle_id', 'business_type', 'is_active'];
 
     protected $casts = [
         'is_active' => 'boolean',
     ];
+
+    public function territory(): \Illuminate\Database\Eloquent\Relations\BelongsTo
+    {
+        return $this->belongsTo(Territory::class);
+    }
+
+    public function vehicle(): \Illuminate\Database\Eloquent\Relations\BelongsTo
+    {
+        return $this->belongsTo(Vehicle::class);
+    }
 
     public function customers(): HasMany
     {

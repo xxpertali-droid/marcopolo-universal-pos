@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { render, screen, waitFor, fireEvent } from '@testing-library/react'
+import { MemoryRouter } from 'react-router-dom'
 import { LocaleProvider } from '../i18n/LocaleContext.jsx'
 import SettingsPage from '../pages/admin/SettingsPage.jsx'
 
@@ -56,7 +57,7 @@ beforeEach(() => {
 
 describe('SettingsPage — module activation', () => {
   it('renders a toggle per module from the authoritative catalog', async () => {
-    render(<LocaleProvider><SettingsPage /></LocaleProvider>)
+    render(<MemoryRouter><LocaleProvider><SettingsPage /></LocaleProvider></MemoryRouter>)
     // The Business modules card lists the active vertical's modules. Query by
     // role+name (the checkbox), not by text: the BusinessTypeSelector on the
     // same tab renders the same module names as chips, so `getByText('Events')`
@@ -70,7 +71,7 @@ describe('SettingsPage — module activation', () => {
 
   it('persists a module override when a toggle is switched off', async () => {
     api.put.mockResolvedValue({ data: { success: true } })
-    render(<LocaleProvider><SettingsPage /></LocaleProvider>)
+    render(<MemoryRouter><LocaleProvider><SettingsPage /></LocaleProvider></MemoryRouter>)
     await screen.findByText('Business modules')
 
     // Find the checkbox for "Advance Orders" (the activation panel's toggle)

@@ -128,21 +128,21 @@ export default function ReceiptModal({
             <div className="border-t border-dashed border-slate-300 my-2" />
             <table className="w-full">
               <thead>
-                <tr className={`${font} text-left text-slate-500`}>
+                <tr className={`${font} text-start text-slate-500`}>
                   <th>{t('receipt.item')}</th>
-                  <th className="text-right">{t('receipt.qty')}</th>
-                  <th className="text-right">{t('receipt.price')}</th>
+                  <th className="text-end">{t('receipt.qty')}</th>
+                  <th className="text-end">{t('receipt.price')}</th>
                 </tr>
               </thead>
               <tbody className={font}>
                 {items.map((it) => (
                   <tr key={it.id}>
-                    <td className="pr-1">
+                    <td className="pe-1">
                       {it.product_name}
                       {it.variant_name && <span className="block text-slate-500">{it.variant_name}</span>}
                     </td>
-                    <td className="text-right">{it.quantity}</td>
-                    <td className="text-right">{amt(it.line_total)}</td>
+                    <td className="text-end">{it.quantity}</td>
+                    <td className="text-end">{amt(it.line_total)}</td>
                   </tr>
                 ))}
               </tbody>

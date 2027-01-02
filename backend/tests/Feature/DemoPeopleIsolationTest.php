@@ -6,8 +6,10 @@ use App\Models\Customer;
 use App\Models\Setting;
 use App\Models\Supplier;
 use App\Models\User;
+use Database\Seeders\BusinessTypeDemoSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Laravel\Sanctum\Sanctum;
 use Tests\TestCase;
@@ -129,5 +131,50 @@ class DemoPeopleIsolationTest extends TestCase
 
         $this->assertContains($g->id, $ids);
         $this->assertNotContains($m->id, $ids, 'a medical supplier must not appear in the grocery list');
+    }
+
+    /**
+     * Regression: the demo seeder sampled names with array_rand() (with
+     * replacement), so the SAME name was drawn more than once per business type
+     * and the same "business" appeared repeatedly under a single business type.
+     * The seeder now draws names without replacement, so every customer and
+     * supplier is uniquely named within its owning vertical.
+     */
+    public function test_demo_seeder_creates_uniquely_named_people_per_business_type(): void
+    {
+        (new BusinessTypeDemoSeeder())->runAll();
+
+        $customerDups = DB::table('customers')
+            ->selectRaw('name, business_type, COUNT(*) as c')
+            ->groupBy('name', 'business_type')
+            ->havingRaw('COUNT(*) > 1')
+            ->get();
+
+        $this->assertCount(0, $customerDups, 'no demo customer name may repeat within a business type');
+
+        $supplierDups = DB::table('suppliers')
+            ->selectRaw('name, business_type, COUNT(*) as c')
+            ->groupBy('name', 'business_type')
+            ->havingRaw('COUNT(*) > 1')
+            ->get();
+
+        $this->assertCount(0, $supplierDups, 'no demo supplier name may repeat within a business type');
+    }
+
+    /**
+     * Security regression: the base demo seeder used the trivial literal
+     * "password" for every seeded staff login. Seeded staff are real accounts,
+     * so each must get a strong, deterministic password instead.
+     */
+    public function test_demo_seeder_staff_accounts_use_strong_passwords(): void
+    {
+        (new BusinessTypeDemoSeeder())->runAll();
+
+        $staff = DB::table('users')->where('email', 'like', '%@marcopolo.pk')->get();
+        $this->assertGreaterThan(0, $staff->count(), 'the seeder should create staff accounts');
+
+        foreach ($staff as $user) {
+            $this->assertFalse(Hash::check('password', $user->password), "{$user->email} must not use the trivial password");
+        }
     }
 }

@@ -38,6 +38,7 @@ beforeEach(() => {
     return Promise.reject(new Error('unhandled ' + url))
   })
   api.post.mockResolvedValue({ data: { success: true } })
+  api.put.mockResolvedValue({ data: { success: true } })
   api.patch.mockResolvedValue({ data: { success: true } })
 })
 
@@ -74,6 +75,54 @@ describe('BatchesTab', () => {
     fireEvent.click(screen.getByText('Save'))
 
     await waitFor(() => expect(api.post).toHaveBeenCalledWith('/batches/11/unrecall', { quantity: 5 }))
+  })
+
+  it('creates a batch for the selected medicine', async () => {
+    wrap(<BatchesTab />)
+    await screen.findByText('LOT-A')
+
+    fireEvent.click(screen.getByText('Add batch'))
+    fireEvent.change(await screen.findByLabelText('Batch number'), { target: { value: 'LOT-C' } })
+    fireEvent.change(screen.getByLabelText('Quantity'), { target: { value: '40' } })
+    fireEvent.change(screen.getByLabelText('Expiry date'), { target: { value: '2028-03-31' } })
+    fireEvent.change(screen.getByLabelText('Cost price'), { target: { value: '30' } })
+    fireEvent.click(screen.getByText('Save'))
+
+    await waitFor(() => expect(api.post).toHaveBeenCalledWith('/products/1/batches', expect.objectContaining({
+      batch_number: 'LOT-C',
+      quantity: 40,
+      expiry_date: '2028-03-31',
+      cost_price: 30,
+    })))
+  })
+
+  it('rejects an empty quantity without calling the API', async () => {
+    wrap(<BatchesTab />)
+    await screen.findByText('LOT-A')
+
+    fireEvent.click(screen.getByText('Add batch'))
+    await screen.findByLabelText('Quantity')
+    fireEvent.click(screen.getByText('Save'))
+
+    expect(await screen.findByText(/Enter a valid quantity/i)).toBeInTheDocument()
+    expect(api.post).not.toHaveBeenCalled()
+  })
+
+  it('edits an existing non-recalled batch', async () => {
+    wrap(<BatchesTab />)
+    await screen.findByText('LOT-A')
+
+    fireEvent.click(screen.getByText('Edit'))
+    const qty = await screen.findByLabelText('Quantity')
+    expect(qty).toHaveValue(20)
+    fireEvent.change(qty, { target: { value: '25' } })
+    fireEvent.click(screen.getByText('Save'))
+
+    await waitFor(() => expect(api.put).toHaveBeenCalledWith('/batches/10', expect.objectContaining({
+      batch_number: 'LOT-A',
+      quantity: 25,
+      expiry_date: '2027-06-30',
+    })))
   })
 })
 

@@ -361,4 +361,168 @@ class RetailModuleTest extends TestCase
         ])->assertStatus(201)->json('data');
         $this->assertEquals(50, round((float) $at['promotion_discount'], 2));
     }
+
+    // ---- Variant matrix (size × colour) -------------------------------------
+
+    public function test_variant_matrix_creates_size_colour_variants(): void
+    {
+        $admin = $this->admin();
+        $product = $this->product(100, 0);
+        $product->update(['barcode' => '890'.substr(md5(uniqid('', true)), 0, 13)]);
+
+        $response = $this->actingAs($admin, 'sanctum')
+            ->postJson("/api/v1/retail/products/{$product->id}/variant-matrix", [
+                'sizes' => ['S', 'M', 'L'],
+                'colors' => ['Black', 'Navy'],
+                'cells' => [
+                    ['size' => 'S', 'color' => 'Black', 'stock' => 4, 'price' => 500],
+                    ['size' => 'M', 'color' => 'Navy', 'stock' => 6, 'price' => 550, 'purchase_price' => 300],
+                    ['size' => 'L', 'color' => 'Black', 'stock' => 2, 'price' => 600],
+                ],
+            ]);
+
+        $response->assertStatus(201)->assertJsonPath('data.created', 3);
+        $this->assertDatabaseHas('product_variants', ['product_id' => $product->id, 'size' => 'S', 'color' => 'Black', 'stock_quantity' => 4]);
+        $this->assertDatabaseHas('product_variants', ['product_id' => $product->id, 'size' => 'M', 'color' => 'Navy', 'stock_quantity' => 6]);
+
+        // Aggregate stock mirrors the matrix (0 + 4 + 6 + 2 = 12).
+        $this->assertSame(12, (int) $product->refresh()->stock_quantity);
+
+        // Variant barcode auto-generated when omitted.
+        $variant = ProductVariant::where('product_id', $product->id)->where('size', 'S')->first();
+        $this->assertNotNull($variant->barcode);
+    }
+
+    public function test_variant_matrix_rejects_duplicate_cell_and_barcode(): void
+    {
+        $admin = $this->admin();
+        $product = $this->product(100, 0);
+
+        // Duplicate size/colour cell.
+        $this->actingAs($admin, 'sanctum')
+            ->postJson("/api/v1/retail/products/{$product->id}/variant-matrix", [
+                'sizes' => ['M'], 'colors' => ['Red'],
+                'cells' => [
+                    ['size' => 'M', 'color' => 'Red', 'stock' => 1],
+                    ['size' => 'M', 'color' => 'Red', 'stock' => 2],
+                ],
+            ])->assertStatus(422);
+
+        // Duplicate barcode in the payload.
+        $this->actingAs($admin, 'sanctum')
+            ->postJson("/api/v1/retail/products/{$product->id}/variant-matrix", [
+                'sizes' => ['S', 'M'], 'colors' => ['Red'],
+                'cells' => [
+                    ['size' => 'S', 'color' => 'Red', 'stock' => 1, 'barcode' => '890123'],
+                    ['size' => 'M', 'color' => 'Red', 'stock' => 1, 'barcode' => '890123'],
+                ],
+            ])->assertStatus(422);
+    }
+
+    public function test_variant_matrix_is_scoped_to_retail_business(): void
+    {
+        // A product belonging to another vertical cannot get a retail matrix.
+        $cat = Category::create(['name' => 'GarmentCat', 'slug' => 'gc-x', 'business_type' => 'garments']);
+        $garment = Product::create([
+            'category_id' => $cat->id, 'business_type' => 'garments',
+            'name' => 'Kurta', 'sku' => 'GAR-1', 'selling_price' => 100, 'stock_quantity' => 5,
+        ]);
+
+        $this->actingAs($this->admin(), 'sanctum')
+            ->postJson("/api/v1/retail/products/{$garment->id}/variant-matrix", [
+                'sizes' => ['M'], 'colors' => ['Red'],
+                'cells' => [['size' => 'M', 'color' => 'Red', 'stock' => 1]],
+            ])->assertStatus(403);
+    }
+
+    public function test_retail_uses_own_variant_matrix_and_cannot_reach_garments_variant_endpoints(): void
+    {
+        $admin = $this->admin();
+        $product = $this->product(100, 0);
+
+        // Retail's own variant-matrix endpoint stays available (variant_matrix is shared).
+        $this->actingAs($admin, 'sanctum')
+            ->postJson("/api/v1/retail/products/{$product->id}/variant-matrix", [
+                'sizes' => ['M'], 'colors' => ['Red'],
+                'cells' => [['size' => 'M', 'color' => 'Red', 'stock' => 2, 'price' => 100]],
+            ])->assertStatus(201);
+
+        $variant = ProductVariant::where('product_id', $product->id)->firstOrFail();
+
+        $this->actingAs($admin, 'sanctum')
+            ->getJson('/api/v1/retail/reports/variant-stock')
+            ->assertOk();
+
+        // Garments-only variant endpoints are gated by garments_store, not variant_matrix.
+        $this->actingAs($admin, 'sanctum')
+            ->postJson("/api/v1/garments/products/{$product->id}/variant-matrix", [
+                'sizes' => ['M'], 'colors' => ['Red'],
+                'cells' => [['size' => 'M', 'color' => 'Red', 'stock' => 1]],
+            ])->assertStatus(403);
+        $this->actingAs($admin, 'sanctum')
+            ->getJson('/api/v1/garments/variant-stock')
+            ->assertStatus(403);
+        $this->actingAs($admin, 'sanctum')
+            ->postJson("/api/v1/garments/variants/{$variant->id}/stock", ['change' => 1])
+            ->assertStatus(403);
+        $this->actingAs($admin, 'sanctum')
+            ->postJson("/api/v1/garments/variants/{$variant->id}/barcode")
+            ->assertStatus(403);
+        $this->actingAs($admin, 'sanctum')
+            ->getJson('/api/v1/garments/reports/size-color-sales')
+            ->assertStatus(403);
+    }
+
+    // ---- Membership tiers (loyalty multiplier) ------------------------------
+
+    public function test_tier_loyalty_multiplier_applies_at_accrual(): void
+    {
+        $product = $this->product(100, 20);
+        $group = CustomerGroup::create(['name' => 'VIP', 'code' => 'vip', 'loyalty_multiplier' => 1.5]);
+        $customer = Customer::create(['name' => 'VIP Earn', 'phone' => '+1000007444', 'loyalty_points' => 0, 'group_id' => $group->id]);
+
+        Sanctum::actingAs($this->cashier());
+        $order = $this->postJson('/api/v1/orders', [
+            'items' => [['product_id' => $product->id, 'quantity' => 1]],
+            'payment_method' => 'cash',
+            'customer_id' => $customer->id,
+        ])->assertStatus(201)->json('data');
+
+        // Base earn rate 1 × 100 total × 1.5 multiplier = 150 points.
+        $expected = (int) floor((float) $order['total'] * 1 * 1.5);
+        $this->assertSame($expected, (int) $customer->fresh()->loyalty_points);
+    }
+
+    public function test_tier_fields_are_exposed_and_persisted(): void
+    {
+        Sanctum::actingAs($this->admin());
+        $group = $this->postJson('/api/v1/customer-groups', [
+            'name' => 'Gold', 'code' => 'gold',
+            'discount_percent' => 5, 'loyalty_multiplier' => 2, 'tier_min_spend' => 50000,
+        ])->assertStatus(201)->json('data');
+
+        $this->assertSame('2.0000', (string) $group['loyalty_multiplier']);
+        $this->assertSame('50000.00', (string) $group['tier_min_spend']);
+
+        // The retail loyalty-rules payload surfaces tiers (with the multiplier).
+        $rules = $this->getJson('/api/v1/retail/loyalty-rules')->assertOk()->json('data');
+        $this->assertTrue(collect($rules['tiers'])->contains('id', $group['id']));
+    }
+
+    public function test_tier_multiplier_defaults_to_one_for_untiered_customer(): void
+    {
+        $product = $this->product(100, 20);
+        $customer = Customer::create(['name' => 'Plain', 'phone' => '+1000007333', 'loyalty_points' => 0]);
+
+        Sanctum::actingAs($this->cashier());
+        $order = $this->postJson('/api/v1/orders', [
+            'items' => [['product_id' => $product->id, 'quantity' => 1]],
+            'payment_method' => 'cash',
+            'customer_id' => $customer->id,
+        ])->assertStatus(201)->json('data');
+
+        // No tier → multiplier 1.0, so points = floor(total × 1 × 1).
+        $expected = (int) floor((float) $order['total'] * 1);
+        $this->assertSame($expected, (int) $customer->fresh()->loyalty_points);
+    }
 }

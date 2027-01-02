@@ -66,7 +66,7 @@ export function BulkSelectionToolbar({
           type="button"
           onClick={onClear}
           disabled={busy}
-          className="ml-auto inline-flex items-center gap-1 rounded-xl px-2.5 py-1.5 text-xs font-medium text-slate-500 hover:text-crimson-600 disabled:opacity-50"
+          className="ms-auto inline-flex items-center gap-1 rounded-xl px-2.5 py-1.5 text-xs font-medium text-slate-500 hover:text-crimson-600 disabled:opacity-50"
         >
           <Icon name="x" className="h-3.5 w-3.5" />
           {t('bulk.clear')}

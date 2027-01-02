@@ -7,17 +7,22 @@ import { useCurrency } from '../../utils/currency.js'
 import { formatDate } from '../../utils/date.js'
 import { useBusiness } from '../../context/BusinessContext.jsx'
 import { matchesBusinessType } from '../../utils/business.js'
+import { isModuleActive } from '../../components/admin/nav.js'
 
 const today = () => new Date().toISOString().slice(0, 10)
 const dt = (iso) => (iso ? formatDate(iso, { month: 'short', day: 'numeric', year: 'numeric' }) : '—')
 
-const newLine = () => ({ key: Math.random().toString(36).slice(2), product_id: '', quantity: 1, unit_cost: '' })
+const newLine = () => ({ key: Math.random().toString(36).slice(2), product_id: '', quantity: 1, unit_cost: '', batch_number: '', expiry_date: '' })
 const emptyForm = { supplier_id: '', purchase_date: today(), reference: '', invoice_number: '', due_date: '', receive: true, notes: '', paid_amount: '' }
 
 export default function NewPurchasePage() {
   useCurrency()
   const { t } = useLocale()
-  const { businessType } = useBusiness()
+  const { businessType, activeModules } = useBusiness()
+  // Batch/expiry capture on purchase lines is only meaningful for verticals
+  // with lot tracking (medical, grocery); the backend creates a ProductBatch
+  // per line when batch_number / expiry_date is supplied.
+  const batchTracking = isModuleActive(activeModules, 'batches')
   const [suppliers, setSuppliers] = useState([])
   const [products, setProducts] = useState([])
   const [form, setForm] = useState(emptyForm)
@@ -118,7 +123,13 @@ export default function NewPurchasePage() {
     try {
       await api.post('/purchases', {
         supplier_id: form.supplier_id,
-        items: lines.map((l) => ({ product_id: l.product_id, quantity: Number(l.quantity), unit_cost: Number(l.unit_cost) })),
+        items: lines.map((l) => ({
+          product_id: l.product_id,
+          quantity: Number(l.quantity),
+          unit_cost: Number(l.unit_cost),
+          ...(String(l.batch_number || '').trim() ? { batch_number: String(l.batch_number).trim() } : {}),
+          ...(l.expiry_date ? { expiry_date: l.expiry_date } : {}),
+        })),
         paid_amount: Number(form.paid_amount) > 0 ? Math.min(Number(form.paid_amount), totals.total) : totals.total,
         reference: form.reference.trim() || null,
         invoice_number: form.invoice_number.trim() || null,
@@ -210,13 +221,15 @@ export default function NewPurchasePage() {
             <GhostBtn type="button" onClick={addLine}>{t('purchase.addProduct')}</GhostBtn>
           </div>
           <div className="overflow-x-auto">
-            <table className="w-full text-left text-sm">
+            <table className="w-full text-start text-sm">
               <thead>
                 <tr className="border-b border-slate-100 bg-slate-50/60">
                   <th className={thCls}>{t('common.product')}</th>
                   <th className={`${thCls} w-36`}>{t('purchase.unitCost')}</th>
                   <th className={`${thCls} w-28`}>{t('held.qty')}</th>
-                  <th className={`${thCls} text-right w-32`}>{t('purchase.lineTotal')}</th>
+                  {batchTracking && <th className={`${thCls} w-36`}>{t('purchase.batchNumber')}</th>}
+                  {batchTracking && <th className={`${thCls} w-36`}>{t('purchase.expiryDate')}</th>}
+                  <th className={`${thCls} text-end w-32`}>{t('purchase.lineTotal')}</th>
                   <th className={`${thCls} w-10`}></th>
                 </tr>
               </thead>
@@ -241,8 +254,18 @@ export default function NewPurchasePage() {
                       <td className={tdCls}>
                         <input type="number" min="1" step="1" value={l.quantity} onChange={(e) => setLine(l.key, { quantity: e.target.value })} className={inputCls} />
                       </td>
-                      <td className={`${tdCls} text-right font-semibold text-slate-800`}>{fmt(lineTotal)}</td>
-                      <td className={`${tdCls} text-right`}>
+                      {batchTracking && (
+                        <td className={tdCls}>
+                          <input aria-label={t('purchase.batchNumber')} value={l.batch_number || ''} onChange={(e) => setLine(l.key, { batch_number: e.target.value })} className={inputCls} placeholder={t('purchase.batchNumberPlaceholder')} />
+                        </td>
+                      )}
+                      {batchTracking && (
+                        <td className={tdCls}>
+                          <input aria-label={t('purchase.expiryDate')} type="date" value={l.expiry_date || ''} onChange={(e) => setLine(l.key, { expiry_date: e.target.value })} className={inputCls} />
+                        </td>
+                      )}
+                      <td className={`${tdCls} text-end font-semibold text-slate-800`}>{fmt(lineTotal)}</td>
+                      <td className={`${tdCls} text-end`}>
                         <button type="button" onClick={() => removeLine(l.key)} className="text-slate-300 hover:text-crimson-600" title={t('purchase.removeLine')} disabled={lines.length === 1}>
                           <Icon name="trash" className="h-4 w-4" />
                         </button>
@@ -278,10 +301,10 @@ export default function NewPurchasePage() {
               <th className={thCls}>{t('common.date')}</th>
               <th className={thCls}>{t('purchase.supplier')}</th>
               <th className={thCls}>{t('purchase.reference')}</th>
-              <th className={`${thCls} text-right`}>{t('orders.items')}</th>
-              <th className={`${thCls} text-right`}>{t('common.total')}</th>
+              <th className={`${thCls} text-end`}>{t('orders.items')}</th>
+              <th className={`${thCls} text-end`}>{t('common.total')}</th>
               <th className={thCls}>{t('common.status')}</th>
-              <th className={`${thCls} text-right`}></th>
+              <th className={`${thCls} text-end`}></th>
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-100">
@@ -290,10 +313,10 @@ export default function NewPurchasePage() {
                 <td className={`${tdCls} text-slate-500`}>{dt(p.purchase_date)}</td>
                 <td className={`${tdCls} font-medium text-slate-900`}>{p.supplier?.name || '—'}</td>
                 <td className={`${tdCls} text-slate-500`}>{p.reference || '—'}</td>
-                <td className={`${tdCls} text-right`}>{p.items_count}</td>
-                <td className={`${tdCls} text-right font-bold`}>{fmt(p.total)}</td>
+                <td className={`${tdCls} text-end`}>{p.items_count}</td>
+                <td className={`${tdCls} text-end font-bold`}>{fmt(p.total)}</td>
                 <td className={tdCls}><StatusBadge value={p.status} /></td>
-                <td className={`${tdCls} text-right`}>
+                <td className={`${tdCls} text-end`}>
                   <button onClick={() => viewDetail(p.id)} className="text-xs font-semibold text-navy hover:underline">{t('common.view')}</button>
                 </td>
               </tr>
@@ -326,18 +349,18 @@ export default function NewPurchasePage() {
                   <thead>
                     <tr className="border-b border-slate-100 bg-slate-50/60">
                       <th className={thCls}>{t('common.product')}</th>
-                      <th className={`${thCls} text-right`}>{t('held.qty')}</th>
-                      <th className={`${thCls} text-right`}>{t('purchase.unitCost')}</th>
-                      <th className={`${thCls} text-right`}>{t('purchase.lineTotal')}</th>
+                      <th className={`${thCls} text-end`}>{t('held.qty')}</th>
+                      <th className={`${thCls} text-end`}>{t('purchase.unitCost')}</th>
+                      <th className={`${thCls} text-end`}>{t('purchase.lineTotal')}</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
                     {detail.items.map((it) => (
                       <tr key={it.id}>
                         <td className={`${tdCls} font-medium text-slate-800`}>{it.product_name}</td>
-                        <td className={`${tdCls} text-right`}>{it.quantity}</td>
-                        <td className={`${tdCls} text-right`}>{fmt(it.unit_cost)}</td>
-                        <td className={`${tdCls} text-right font-semibold`}>{fmt(it.line_total)}</td>
+                        <td className={`${tdCls} text-end`}>{it.quantity}</td>
+                        <td className={`${tdCls} text-end`}>{fmt(it.unit_cost)}</td>
+                        <td className={`${tdCls} text-end font-semibold`}>{fmt(it.line_total)}</td>
                       </tr>
                     ))}
                   </tbody>

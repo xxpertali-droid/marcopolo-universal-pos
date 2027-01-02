@@ -113,6 +113,12 @@ class DeliveryController extends Controller
      */
     public function status(Request $request, Delivery $delivery)
     {
+        // A delivery belongs to the business of its order; never mutate another
+        // vertical's delivery by guessing its id.
+        if ($delivery->posOrder) {
+            $this->assertInActiveBusiness($delivery->posOrder);
+        }
+
         $data = $request->validate([
             'status' => 'required|in:'.implode(',', Delivery::STATUSES),
         ]);
@@ -201,6 +207,8 @@ class DeliveryController extends Controller
 
     public function updateRider(Request $request, Rider $rider)
     {
+        $this->assertInActiveBusiness($rider);
+
         $data = $request->validate([
             'name' => 'required|string|max:150',
             'phone' => 'nullable|string|max:30',
@@ -221,6 +229,7 @@ class DeliveryController extends Controller
 
     public function destroyRider(Rider $rider)
     {
+        $this->assertInActiveBusiness($rider);
         $rider->delete();
 
         return response()->json([

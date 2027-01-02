@@ -136,12 +136,22 @@ class PurchaseController extends Controller
                 $ref = $data['reference'] ?? 'PUR-'.now()->format('ymdHis').'-'.$data['supplier_id'];
                 $date = $data['purchase_date'] ?? now()->toDateString();
 
+                // When the caller does not give an explicit due date, fall back to
+                // the supplier's negotiated payment terms: purchase date + N days.
+                $dueDate = $data['due_date'] ?? null;
+                if ($dueDate === null) {
+                    $termsDays = (int) (Supplier::whereKey($data['supplier_id'])->value('payment_terms_days') ?? 0);
+                    if ($termsDays > 0) {
+                        $dueDate = \Illuminate\Support\Carbon::parse($date)->addDays($termsDays)->toDateString();
+                    }
+                }
+
                 $purchase = Purchase::create([
                     'supplier_id' => $data['supplier_id'],
                     'user_id' => $request->user()->id,
                     'reference' => $ref,
                     'invoice_number' => $data['invoice_number'] ?? null,
-                    'due_date' => $data['due_date'] ?? null,
+                    'due_date' => $dueDate,
                     'notes' => $data['notes'] ?? null,
                     'subtotal' => $subtotal,
                     'tax' => $tax,
@@ -169,11 +179,18 @@ class PurchaseController extends Controller
                     ]);
                     if ($receiveNow) {
                         $qty = round((float) $line['quantity'], 3);
+                        // Weighted-average costing: update the product's moving
+                        // average cost from the received quantity and unit cost.
+                        if ($product->tracksStock()) {
+                            app(\App\Services\WeightedAverageCostService::class)
+                                ->applyPurchase($product, $qty, (float) $line['unit_cost']);
+                        }
                         $product->adjustStock(
                             $qty,
                             'purchase',
                             'Purchase '.$ref,
-                            $request->user()->id
+                            $request->user()->id,
+                            $request->user()->branch_id
                         );
 
                         // Expiry / batch-tracked grocery purchases create a real
@@ -283,12 +300,16 @@ class PurchaseController extends Controller
                         ]);
                     }
 
-                    $product->adjustStock($qty, 'purchase', 'Receive '.$purchase->reference, $request->user()->id);
+                    if ($product->tracksStock()) {
+                        app(\App\Services\WeightedAverageCostService::class)
+                            ->applyPurchase($product, $qty, (float) $item->unit_cost);
+                    }
+                    $product->adjustStock($qty, 'purchase', 'Receive '.$purchase->reference, $request->user()->id, $request->user()->branch_id);
                     $item->increment('received_quantity', $qty);
 
                     // Create a lot when expiry / batch info is supplied (or the
                     // product is batch-managed) so FEFO and expiry reports work.
-                    if (! empty($line['expiry_date']) || ! empty($line['batch_number']) || $product->batch_tracking) {
+                    if (! empty($line['expiry_date']) || ! empty($line['batch_number']) || $product->batch_tracking || $product->expiry_date) {
                         $batch = $product->batches()->create([
                             'purchase_id' => $purchase->id,
                             'batch_number' => $line['batch_number'] ?? $item->batch_number ?? ('PUR-'.$purchase->id),
@@ -393,7 +414,8 @@ class PurchaseController extends Controller
                         - $received,
                         'adjustment',
                         'Purchase return '.$purchase->reference,
-                        $request->user()->id
+                        $request->user()->id,
+                        $request->user()->branch_id
                     );
 
                     // Pull the returned quantity back out of its lot, if tracked.

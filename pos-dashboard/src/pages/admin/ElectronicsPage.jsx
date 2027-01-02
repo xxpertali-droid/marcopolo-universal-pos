@@ -6,6 +6,13 @@ import { ModuleHeader, ModuleTabs } from '../../components/admin/ModuleShell.jsx
 import { useBusiness } from '../../context/BusinessContext.jsx'
 import { matchesBusinessType } from '../../utils/business.js'
 import { useCurrency } from '../../utils/currency.js'
+import DeviceTrackingTab from './electronics/DeviceTrackingTab.jsx'
+import CatalogTab from './electronics/CatalogTab.jsx'
+import ServiceTab from './electronics/ServiceTab.jsx'
+import ClaimsTab from './electronics/ClaimsTab.jsx'
+import RmaTab from './electronics/RmaTab.jsx'
+import FinancingTab from './electronics/FinancingTab.jsx'
+import ReportsTab from './electronics/ReportsTab.jsx'
 
 // Electronics Store vertical (module: electronics_store):
 //  1. Serials / IMEI (register, duplicate-block, lifecycle history)
@@ -13,7 +20,13 @@ import { useCurrency } from '../../utils/currency.js'
 //  3. Repair job cards (status flow, parts, labour, advance)
 //  4. Installment / EMI plans (schedule, payments, overdue reminders)
 //  5. Trade-in / exchange
-//  6. Reports (serial stock, warranty expiry, installments, repairs)
+//  6. Device tracking (IMEI lookup, activation, used/refurbished, customer history)
+//  7. Catalogue (brands, models + specs, RAM/storage/colour variants, bundles)
+//  8. Service (service centres, technicians, repair-parts inventory)
+//  9. Warranty claims
+// 10. RMA management
+// 11. Financing management
+// 12. Reports (expanded electronics reports)
 const toList = (d) => (Array.isArray(d) ? d : (d?.rows || d?.items || []))
 const today = () => new Date().toISOString().slice(0, 10)
 const TABS = [
@@ -22,6 +35,12 @@ const TABS = [
   { id: 'repairs', key: 'electronics.tabRepairs', icon: 'alert' },
   { id: 'installments', key: 'electronics.tabInstallments', icon: 'finance' },
   { id: 'tradeins', key: 'electronics.tabTradeIns', icon: 'refund' },
+  { id: 'devices', key: 'electronics.tabDevices', icon: 'box' },
+  { id: 'catalog', key: 'electronics.tabCatalog', icon: 'tag' },
+  { id: 'service', key: 'electronics.tabService', icon: 'users' },
+  { id: 'claims', key: 'electronics.tabClaims', icon: 'clipboard' },
+  { id: 'rma', key: 'electronics.tabRma', icon: 'refund' },
+  { id: 'financing', key: 'electronics.tabFinancing', icon: 'finance' },
   { id: 'reports', key: 'electronics.tabReports', icon: 'reports' },
 ]
 
@@ -37,6 +56,12 @@ export default function ElectronicsPage() {
       {tab === 'repairs' && <RepairsTab />}
       {tab === 'installments' && <InstallmentsTab />}
       {tab === 'tradeins' && <TradeInsTab />}
+      {tab === 'devices' && <DeviceTrackingTab />}
+      {tab === 'catalog' && <CatalogTab />}
+      {tab === 'service' && <ServiceTab />}
+      {tab === 'claims' && <ClaimsTab />}
+      {tab === 'rma' && <RmaTab />}
+      {tab === 'financing' && <FinancingTab />}
       {tab === 'reports' && <ReportsTab />}
     </div>
   )
@@ -102,8 +127,8 @@ function SerialsTab() {
 
       <div className="mt-6 overflow-auto rounded-lg border border-slate-200">
         <div className="overflow-x-auto"><table className="w-full text-sm">
-          <thead className="bg-slate-50 text-slate-500 text-left">
-            <tr><th className="px-3 py-2 font-medium">{t('electronics.serialImei')}</th><th className="px-3 py-2 font-medium">{t('common.product')}</th><th className="px-3 py-2 font-medium">{t('common.status')}</th><th className="px-3 py-2 font-medium text-right">{t('common.history')}</th></tr>
+          <thead className="bg-slate-50 text-slate-500 text-start">
+            <tr><th className="px-3 py-2 font-medium">{t('electronics.serialImei')}</th><th className="px-3 py-2 font-medium">{t('common.product')}</th><th className="px-3 py-2 font-medium">{t('common.status')}</th><th className="px-3 py-2 font-medium text-end">{t('common.history')}</th></tr>
           </thead>
           <tbody>
             {rows.map((s) => (
@@ -111,7 +136,7 @@ function SerialsTab() {
                 <td className="px-3 py-2 font-mono text-slate-700">{s.serial_number}</td>
                 <td className="px-3 py-2 text-slate-500">{s.product?.name || '—'}</td>
                 <td className="px-3 py-2"><span className={`px-2 py-0.5 rounded-full text-xs font-medium ${s.status === 'in_stock' ? 'bg-emerald-100 text-emerald-700' : s.status === 'sold' ? 'bg-sky-100 text-sky-700' : 'bg-amber-100 text-amber-700'}`}>{t(`electronics.status.${s.status}`)}</span></td>
-                <td className="px-3 py-2 text-right"><GhostBtn onClick={() => viewHistory(s)} className="!py-1 !px-2 text-xs">{t('common.history')}</GhostBtn></td>
+                <td className="px-3 py-2 text-end"><GhostBtn onClick={() => viewHistory(s)} className="!py-1 !px-2 text-xs">{t('common.history')}</GhostBtn></td>
               </tr>
             ))}
             {rows.length === 0 && <tr><td colSpan="4" className="px-3 py-6 text-center text-slate-400">{t('electronics.emptySerials')}</td></tr>}
@@ -212,8 +237,8 @@ function WarrantiesTab() {
 
       <div className="mt-6 overflow-auto rounded-lg border border-slate-200">
         <div className="overflow-x-auto"><table className="w-full text-sm">
-          <thead className="bg-slate-50 text-slate-500 text-left">
-            <tr><th className="px-3 py-2 font-medium">{t('common.customer')}</th><th className="px-3 py-2 font-medium">{t('common.product')}</th><th className="px-3 py-2 font-medium">{t('common.window')}</th><th className="px-3 py-2 font-medium">{t('common.status')}</th><th className="px-3 py-2 font-medium text-right">{t('common.actions')}</th></tr>
+          <thead className="bg-slate-50 text-slate-500 text-start">
+            <tr><th className="px-3 py-2 font-medium">{t('common.customer')}</th><th className="px-3 py-2 font-medium">{t('common.product')}</th><th className="px-3 py-2 font-medium">{t('common.window')}</th><th className="px-3 py-2 font-medium">{t('common.status')}</th><th className="px-3 py-2 font-medium text-end">{t('common.actions')}</th></tr>
           </thead>
           <tbody>
             {rows.map((w) => (
@@ -222,7 +247,7 @@ function WarrantiesTab() {
                 <td className="px-3 py-2 text-slate-500">{w.product?.name || '—'}</td>
                 <td className="px-3 py-2 text-slate-500">{w.start_date} → {w.end_date}</td>
                 <td className="px-3 py-2"><span className={`px-2 py-0.5 rounded-full text-xs font-medium ${w.status === 'active' ? 'bg-emerald-100 text-emerald-700' : w.status === 'claimed' ? 'bg-amber-100 text-amber-700' : 'bg-slate-100 text-slate-500'}`}>{t(`electronics.status.${w.status}`)}</span></td>
-                <td className="px-3 py-2 text-right">{w.status === 'active' && <GhostBtn onClick={() => claim(w)} className="!py-1 !px-2 text-xs">{t('common.claim')}</GhostBtn>}</td>
+                <td className="px-3 py-2 text-end">{w.status === 'active' && <GhostBtn onClick={() => claim(w)} className="!py-1 !px-2 text-xs">{t('common.claim')}</GhostBtn>}</td>
               </tr>
             ))}
             {rows.length === 0 && <tr><td colSpan="5" className="px-3 py-6 text-center text-slate-400">{t('electronics.emptyWarranties')}</td></tr>}
@@ -294,8 +319,8 @@ function RepairsTab() {
 
       <div className="mt-6 overflow-auto rounded-lg border border-slate-200">
         <div className="overflow-x-auto"><table className="w-full text-sm">
-          <thead className="bg-slate-50 text-slate-500 text-left">
-            <tr><th className="px-3 py-2 font-medium">{t('common.job')}</th><th className="px-3 py-2 font-medium">{t('common.customer')}</th><th className="px-3 py-2 font-medium">{t('common.device')}</th><th className="px-3 py-2 font-medium">{t('common.status')}</th><th className="px-3 py-2 font-medium text-right">{t('common.balance')}</th><th className="px-3 py-2 font-medium text-right">{t('common.advance')}</th></tr>
+          <thead className="bg-slate-50 text-slate-500 text-start">
+            <tr><th className="px-3 py-2 font-medium">{t('common.job')}</th><th className="px-3 py-2 font-medium">{t('common.customer')}</th><th className="px-3 py-2 font-medium">{t('common.device')}</th><th className="px-3 py-2 font-medium">{t('common.status')}</th><th className="px-3 py-2 font-medium text-end">{t('common.balance')}</th><th className="px-3 py-2 font-medium text-end">{t('common.advance')}</th></tr>
           </thead>
           <tbody>
             {rows.map((r) => (
@@ -308,8 +333,8 @@ function RepairsTab() {
                     {REPAIR_STATUS.map((s) => <option key={s} value={s}>{t(`electronics.status.${s}`)}</option>)}
                   </select>
                 </td>
-                <td className="px-3 py-2 text-right font-semibold text-navy">{fmt(r.balance_due)}</td>
-                <td className="px-3 py-2 text-right text-slate-500">{fmt(r.advance_paid)}</td>
+                <td className="px-3 py-2 text-end font-semibold text-navy">{fmt(r.balance_due)}</td>
+                <td className="px-3 py-2 text-end text-slate-500">{fmt(r.advance_paid)}</td>
               </tr>
             ))}
             {rows.length === 0 && <tr><td colSpan="6" className="px-3 py-6 text-center text-slate-400">{t('electronics.emptyRepairs')}</td></tr>}
@@ -390,19 +415,19 @@ function InstallmentsTab() {
 
       <div className="mt-6 overflow-auto rounded-lg border border-slate-200">
         <div className="overflow-x-auto"><table className="w-full text-sm">
-          <thead className="bg-slate-50 text-slate-500 text-left">
-            <tr><th className="px-3 py-2 font-medium">{t('common.plan')}</th><th className="px-3 py-2 font-medium">{t('common.customer')}</th><th className="px-3 py-2 font-medium text-right">{t('common.financed')}</th><th className="px-3 py-2 font-medium text-right">{t('common.monthly')}</th><th className="px-3 py-2 font-medium text-right">{t('common.paid')}</th><th className="px-3 py-2 font-medium">{t('common.status')}</th><th className="px-3 py-2 font-medium text-right">{t('common.actions')}</th></tr>
+          <thead className="bg-slate-50 text-slate-500 text-start">
+            <tr><th className="px-3 py-2 font-medium">{t('common.plan')}</th><th className="px-3 py-2 font-medium">{t('common.customer')}</th><th className="px-3 py-2 font-medium text-end">{t('common.financed')}</th><th className="px-3 py-2 font-medium text-end">{t('common.monthly')}</th><th className="px-3 py-2 font-medium text-end">{t('common.paid')}</th><th className="px-3 py-2 font-medium">{t('common.status')}</th><th className="px-3 py-2 font-medium text-end">{t('common.actions')}</th></tr>
           </thead>
           <tbody>
             {rows.map((r) => (
               <tr key={r.id} className="border-t border-slate-100">
                 <td className="px-3 py-2 font-mono text-slate-700">{r.plan_number}</td>
                 <td className="px-3 py-2 text-slate-500">{r.customer_name}</td>
-                <td className="px-3 py-2 text-right">{fmt(r.financed_amount)}</td>
-                <td className="px-3 py-2 text-right">{fmt(r.monthly_installment)}</td>
-                <td className="px-3 py-2 text-right">{fmt(r.total_paid)}</td>
+                <td className="px-3 py-2 text-end">{fmt(r.financed_amount)}</td>
+                <td className="px-3 py-2 text-end">{fmt(r.monthly_installment)}</td>
+                <td className="px-3 py-2 text-end">{fmt(r.total_paid)}</td>
                 <td className="px-3 py-2"><span className={`px-2 py-0.5 rounded-full text-xs font-medium ${r.status === 'active' ? 'bg-emerald-100 text-emerald-700' : r.status === 'defaulted' ? 'bg-rose-100 text-rose-700' : 'bg-slate-100 text-slate-500'}`}>{t(`electronics.status.${r.status}`)}</span></td>
-                <td className="px-3 py-2 text-right">{r.status === 'active' && <GhostBtn onClick={() => pay(r)} className="!py-1 !px-2 text-xs">{t('common.pay')}</GhostBtn>}</td>
+                <td className="px-3 py-2 text-end">{r.status === 'active' && <GhostBtn onClick={() => pay(r)} className="!py-1 !px-2 text-xs">{t('common.pay')}</GhostBtn>}</td>
               </tr>
             ))}
             {rows.length === 0 && <tr><td colSpan="7" className="px-3 py-6 text-center text-slate-400">{t('electronics.emptyPlans')}</td></tr>}
@@ -420,7 +445,7 @@ function TradeInsTab() {
   const { businessType } = useBusiness()
   const [rows, setRows] = useState([])
   const [products, setProducts] = useState([])
-  const [form, setForm] = useState({ customer_name: '', customer_phone: '', old_product_name: '', old_serial_number: '', trade_value: '', new_product_id: '', mode: 'trade_in' })
+  const [form, setForm] = useState({ customer_name: '', customer_phone: '', old_product_name: '', old_serial_number: '', device_condition: 'good', trade_value: '', new_product_id: '', mode: 'trade_in' })
   const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState('')
   const [msg, setMsg] = useState('')
@@ -442,11 +467,12 @@ function TradeInsTab() {
       const r = await api.post('/electronics/trade-ins', {
         customer_name: form.customer_name, customer_phone: form.customer_phone,
         old_product_name: form.old_product_name, old_serial_number: form.old_serial_number,
+        device_condition: form.device_condition,
         trade_value: Number(form.trade_value), mode: form.mode,
         new_product_id: form.new_product_id ? Number(form.new_product_id) : undefined,
       })
       setMsg(r.data?.message || t('electronics.msgTradeInRecorded'))
-      setForm({ customer_name: '', customer_phone: '', old_product_name: '', old_serial_number: '', trade_value: '', new_product_id: '', mode: 'trade_in' })
+      setForm({ customer_name: '', customer_phone: '', old_product_name: '', old_serial_number: '', device_condition: 'good', trade_value: '', new_product_id: '', mode: 'trade_in' })
       load()
     } catch (e2) { setError(e2.response?.data?.message || t('electronics.errRecordTradeIn')) } finally { setSubmitting(false) }
   }
@@ -460,11 +486,17 @@ function TradeInsTab() {
         <div>
           <label className={labelCls}>{t('common.mode')}</label>
           <select className={inputCls} value={form.mode} onChange={(e) => setForm({ ...form, mode: e.target.value })}>
-            <option value="trade_in">{t('electronics.tradeIn')}</option><option value="exchange">{t('electronics.exchange')}</option>
+            <option value="trade_in">{t('electronics.tradeIn')}</option><option value="exchange">{t('electronics.exchange')}</option><option value="buyback">{t('electronics.buyback')}</option>
           </select>
         </div>
         <div><label className={labelCls}>{t('common.oldProduct')}</label><input className={inputCls} value={form.old_product_name} onChange={(e) => setForm({ ...form, old_product_name: e.target.value })} required /></div>
         <div><label className={labelCls}>{t('common.oldSerial')}</label><input className={inputCls} value={form.old_serial_number} onChange={(e) => setForm({ ...form, old_serial_number: e.target.value })} /></div>
+        <div>
+          <label className={labelCls}>{t('electronics.deviceCondition')}</label>
+          <select className={inputCls} value={form.device_condition} onChange={(e) => setForm({ ...form, device_condition: e.target.value })}>
+            {['new', 'like_new', 'good', 'fair', 'poor'].map((c) => <option key={c} value={c}>{t(`electronics.tradeCondition.${c}`)}</option>)}
+          </select>
+        </div>
         <div><label className={labelCls}>{t('common.tradeValue')}</label><input type="number" step="any" className={inputCls} value={form.trade_value} onChange={(e) => setForm({ ...form, trade_value: e.target.value })} required /></div>
         <div>
           <label className={labelCls}>{t('common.newProduct')}</label>
@@ -480,8 +512,8 @@ function TradeInsTab() {
 
       <div className="mt-6 overflow-auto rounded-lg border border-slate-200">
         <div className="overflow-x-auto"><table className="w-full text-sm">
-          <thead className="bg-slate-50 text-slate-500 text-left">
-            <tr><th className="px-3 py-2 font-medium">{t('common.trade')}</th><th className="px-3 py-2 font-medium">{t('common.customer')}</th><th className="px-3 py-2 font-medium">{t('common.oldDevice')}</th><th className="px-3 py-2 font-medium text-right">{t('common.tradeValue')}</th><th className="px-3 py-2 font-medium text-right">{t('common.difference')}</th><th className="px-3 py-2 font-medium">{t('common.status')}</th></tr>
+          <thead className="bg-slate-50 text-slate-500 text-start">
+            <tr><th className="px-3 py-2 font-medium">{t('common.trade')}</th><th className="px-3 py-2 font-medium">{t('common.customer')}</th><th className="px-3 py-2 font-medium">{t('common.oldDevice')}</th><th className="px-3 py-2 font-medium text-end">{t('common.tradeValue')}</th><th className="px-3 py-2 font-medium text-end">{t('common.difference')}</th><th className="px-3 py-2 font-medium">{t('common.status')}</th></tr>
           </thead>
           <tbody>
             {rows.map((r) => (
@@ -489,8 +521,8 @@ function TradeInsTab() {
                 <td className="px-3 py-2 font-mono text-slate-700">{r.trade_number}</td>
                 <td className="px-3 py-2 text-slate-500">{r.customer_name}</td>
                 <td className="px-3 py-2 text-slate-500">{r.old_product_name}</td>
-                <td className="px-3 py-2 text-right">{fmt(r.trade_value)}</td>
-                <td className="px-3 py-2 text-right font-semibold text-navy">{fmt(r.price_difference)}</td>
+                <td className="px-3 py-2 text-end">{fmt(r.trade_value)}</td>
+                <td className="px-3 py-2 text-end font-semibold text-navy">{fmt(r.price_difference)}</td>
                 <td className="px-3 py-2"><span className={`px-2 py-0.5 rounded-full text-xs font-medium ${r.status === 'completed' ? 'bg-emerald-100 text-emerald-700' : 'bg-slate-100 text-slate-500'}`}>{t(`electronics.status.${r.status}`)}</span></td>
               </tr>
             ))}
@@ -502,79 +534,3 @@ function TradeInsTab() {
   )
 }
 
-// ---- Reports ---------------------------------------------------------------
-function ReportsTab() {
-  useCurrency()
-  const { t } = useLocale()
-  const [days, setDays] = useState(30)
-  const [tab, setTab] = useState('serial')
-  const [rows, setRows] = useState([])
-  const [totals, setTotals] = useState({})
-  const [loading, setLoading] = useState(false)
-  const [error, setError] = useState('')
-
-  const load = useCallback(async () => {
-    setLoading(true); setError('')
-    try {
-      const path = { serial: '/electronics/reports/serial-stock', warranty: '/electronics/reports/warranty-expiry', installment: '/electronics/reports/installments', repair: '/electronics/reports/repairs' }[tab]
-      const params = tab === 'warranty' || tab === 'repair' ? { days } : {}
-      const r = await api.get(path, { params })
-      const d = r.data?.data
-      setRows(tab === 'serial' ? (d?.by_status || []) : (d?.rows || d?.items || []))
-      setTotals(tab === 'installment' ? (d?.totals || {}) : (d?.totals || {}))
-    } catch (e) { setError(e.response?.data?.message || t('electronics.errLoadReport')) } finally { setLoading(false) }
-  }, [tab, days, t])
-  useEffect(() => { load() }, [load])
-
-  const reportTabs = [
-    { id: 'serial', key: 'electronics.reportSerialStock' },
-    { id: 'warranty', key: 'electronics.reportWarrantyExpiry' },
-    { id: 'installment', key: 'electronics.tabInstallments' },
-    { id: 'repair', key: 'electronics.tabRepairs' },
-  ]
-
-  return (
-    <Card className="p-5">
-      <div className="flex items-center justify-between mb-4 flex-wrap gap-3">
-        <h3 className="text-base font-semibold text-slate-800">{t('electronics.reportsTitle')}</h3>
-        <div className="flex items-center gap-2">
-          {reportTabs.map((rt) => (
-            <button key={rt.id} onClick={() => setTab(rt.id)}
-              className={`px-3 py-1.5 rounded-lg text-xs font-medium ${tab === rt.id ? 'bg-navy text-white' : 'bg-slate-50 text-slate-600 border border-slate-200'}`}>
-              {t(rt.key)}
-            </button>
-          ))}
-          {(tab === 'warranty' || tab === 'repair') && <input type="number" min="1" className={inputCls} value={days} onChange={(e) => setDays(Number(e.target.value) || 30)} />}
-          <PrimaryBtn onClick={load}>{t('common.load')}</PrimaryBtn>
-        </div>
-      </div>
-      {error && <p className="text-sm text-rose-600 mb-3">{error}</p>}
-      {loading ? <p className="text-sm text-slate-400">{t('common.loading')}</p> : (
-        rows.length === 0 ? <EmptyState label={t('common.noData')} /> : (
-          <div className="overflow-auto rounded-lg border border-slate-200">
-            <div className="overflow-x-auto"><table className="w-full text-sm">
-              <thead className="bg-slate-50 text-slate-500 text-left">
-                <tr>
-                  {tab === 'serial' && <><th className="px-3 py-2 font-medium">{t('common.status')}</th><th className="px-3 py-2 font-medium text-right">{t('common.count')}</th></>}
-                  {tab === 'warranty' && <><th className="px-3 py-2 font-medium">{t('common.customer')}</th><th className="px-3 py-2 font-medium">{t('common.product')}</th><th className="px-3 py-2 font-medium">{t('electronics.expires')}</th></>}
-                  {tab === 'installment' && <><th className="px-3 py-2 font-medium">{t('common.plan')}</th><th className="px-3 py-2 font-medium">{t('common.customer')}</th><th className="px-3 py-2 font-medium text-right">{t('electronics.outstanding')}</th><th className="px-3 py-2 font-medium">{t('common.status')}</th></>}
-                  {tab === 'repair' && <><th className="px-3 py-2 font-medium">{t('common.job')}</th><th className="px-3 py-2 font-medium">{t('common.customer')}</th><th className="px-3 py-2 font-medium">{t('common.status')}</th><th className="px-3 py-2 font-medium text-right">{t('common.balance')}</th></>}
-                </tr>
-              </thead>
-              <tbody>
-                {rows.map((r, i) => (
-                  <tr key={r.id || r.status || i} className="border-t border-slate-100">
-                    {tab === 'serial' && <><td className="px-3 py-2 text-slate-700">{t(`electronics.status.${r.status}`)}</td><td className="px-3 py-2 text-right">{r.total}</td></>}
-                    {tab === 'warranty' && <><td className="px-3 py-2 text-slate-700">{r.customer_name}</td><td className="px-3 py-2 text-slate-500">{r.product?.name || '—'}</td><td className="px-3 py-2 text-slate-500">{r.end_date}</td></>}
-                    {tab === 'installment' && <><td className="px-3 py-2 font-mono text-slate-700">{r.plan_number}</td><td className="px-3 py-2 text-slate-500">{r.customer_name}</td><td className="px-3 py-2 text-right">{fmt(r.outstanding)}</td><td className="px-3 py-2 text-slate-500">{t(`electronics.status.${r.status}`)}</td></>}
-                    {tab === 'repair' && <><td className="px-3 py-2 font-mono text-slate-700">{r.job_number}</td><td className="px-3 py-2 text-slate-500">{r.customer_name}</td><td className="px-3 py-2 text-slate-500">{t(`electronics.status.${r.status}`)}</td><td className="px-3 py-2 text-right">{fmt(r.balance_due)}</td></>}
-                  </tr>
-                ))}
-              </tbody>
-            </table></div>
-          </div>
-        )
-      )}
-    </Card>
-  )
-}

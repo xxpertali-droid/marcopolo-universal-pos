@@ -56,6 +56,12 @@ class BackupController extends Controller
 
         $scope = $data['scope'] ?? 'full';
 
+        // A full backup is a long synchronous job (zipping the database dump and
+        // uploaded files). On a large install or a busy server it can exceed
+        // PHP's default 30s max_execution_time and abort mid-way with a 500, so
+        // lift the limit for this request only.
+        @set_time_limit(0);
+
         try {
             $backup = $this->service->create('manual', $scope, $request->user()->id, 'Manual backup');
             app(AuditService::class)->log('backup.created', $request->user()->id, ['scope' => $scope, 'size' => $backup->size_bytes], 'Backup created', Backup::class, $backup->id);

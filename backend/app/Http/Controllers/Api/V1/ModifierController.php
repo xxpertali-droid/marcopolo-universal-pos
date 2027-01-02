@@ -11,6 +11,7 @@ use App\Models\Product;
 use App\Models\Setting;
 use Illuminate\Http\Request;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 
@@ -58,18 +59,22 @@ class ModifierController extends Controller
     public function store(Request $request)
     {
         $data = $this->validateGroup($request);
-        $group = ModifierGroup::create([
-            'name' => $data['name'],
-            'business_type' => Setting::activeBusinessType(),
-            'is_required' => $data['is_required'] ?? false,
-            'is_multiple' => $data['is_multiple'] ?? false,
-            'min_selections' => $data['min_selections'] ?? 0,
-            'max_selections' => $data['max_selections'] ?? null,
-            'is_active' => $data['is_active'] ?? true,
-            'sort_order' => $data['sort_order'] ?? 0,
-        ]);
+        $group = DB::transaction(function () use ($data) {
+            $group = ModifierGroup::create([
+                'name' => $data['name'],
+                'business_type' => Setting::activeBusinessType(),
+                'is_required' => $data['is_required'] ?? false,
+                'is_multiple' => $data['is_multiple'] ?? false,
+                'min_selections' => $data['min_selections'] ?? 0,
+                'max_selections' => $data['max_selections'] ?? null,
+                'is_active' => $data['is_active'] ?? true,
+                'sort_order' => $data['sort_order'] ?? 0,
+            ]);
 
-        $this->syncOptions($group, $data['options'] ?? []);
+            $this->syncOptions($group, $data['options'] ?? []);
+
+            return $group;
+        });
 
         return response()->json([
             'success' => true,
@@ -83,19 +88,21 @@ class ModifierController extends Controller
         $this->assertInActiveBusiness($group);
 
         $data = $this->validateGroup($request);
-        $group->update([
-            'name' => $data['name'],
-            'is_required' => $data['is_required'] ?? false,
-            'is_multiple' => $data['is_multiple'] ?? false,
-            'min_selections' => $data['min_selections'] ?? 0,
-            'max_selections' => $data['max_selections'] ?? null,
-            'is_active' => $data['is_active'] ?? true,
-            'sort_order' => $data['sort_order'] ?? 0,
-        ]);
+        DB::transaction(function () use ($group, $data) {
+            $group->update([
+                'name' => $data['name'],
+                'is_required' => $data['is_required'] ?? false,
+                'is_multiple' => $data['is_multiple'] ?? false,
+                'min_selections' => $data['min_selections'] ?? 0,
+                'max_selections' => $data['max_selections'] ?? null,
+                'is_active' => $data['is_active'] ?? true,
+                'sort_order' => $data['sort_order'] ?? 0,
+            ]);
 
-        if (array_key_exists('options', $data)) {
-            $this->syncOptions($group, $data['options']);
-        }
+            if (array_key_exists('options', $data)) {
+                $this->syncOptions($group, $data['options']);
+            }
+        });
 
         return response()->json([
             'success' => true,

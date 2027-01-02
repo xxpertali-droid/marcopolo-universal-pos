@@ -106,5 +106,10 @@ jobs:
       - name: Run frontend tests
         run: npm run test
 
+      # vite.config.js refuses a production build without a non-localhost API URL.
+      # CI only validates the build, so a neutral placeholder is sufficient.
+      - name: Configure build-time API URL
+        run: echo "VITE_API_URL=https://ci.example.com/api/v1" > .env.production
+
       - name: Build frontend
         run: npm run build

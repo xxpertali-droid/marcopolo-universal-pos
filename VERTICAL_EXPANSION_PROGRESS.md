@@ -80,12 +80,19 @@ frontend pages + i18n). Existing coverage confirmed by code inspection:
   run and every isolated re-run pass. Another session also added a
   `2026_12_28_000001_add_grocery_production_foundation` migration during this work.
 
-## Known follow-ups (not yet done, tracked)
+## Known follow-ups (tracked)
 
+- ✅ **Per-supplier payment terms** — CLOSED 2026-12-30: `suppliers.payment_terms_days`
+  (default 0, mirrors `customers.credit_due_days`); `PurchaseController` defaults a
+  purchase's `due_date` to `purchase_date + terms`; `SupplierPaymentTermsTest` 7; full
+  suite 1032. (`DEVELOPMENT_STATUS.md` 2026-12-30 §7.)
+- ⚠️ Stock reservation wiring on held orders (the `inventory.reserved_quantity` column
+  exists but is not decremented by the held-order flow). **Scope note:** `Inventory` is
+  NOT the authoritative availability source — the sale flow reads `BranchStock`/
+  `products.stock_quantity`. Wiring reservations alone would not affect sellable stock;
+  a correct fix makes `Inventory.available_quantity` the availability source (broad
+  POS-sale refactor). Decision pending.
 - Weighted-average costing (no `cost_method` column; single purchase-cost method today).
-- Stock reservation wiring on held orders (the `inventory.reserved_quantity` column
-  exists but is not decremented by the held-order flow).
-- Per-supplier payment terms column on `suppliers` (only `customers.credit_due_days` exists).
 - Medical "controlled-product permission restrictions" are enforced at sale time
   (patient + prescriber required) but there is no separate role gate for the register.
 - Pending order alerts / purchase approval notifications / reservation reminders

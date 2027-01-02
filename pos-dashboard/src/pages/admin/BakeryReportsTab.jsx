@@ -9,42 +9,42 @@ const errMsg = (e) => (e?.response?.data?.errors ? Object.values(e.response.data
 
 const REPORTS = [
   { id: 'daily-production', key: 'bakery.reportDailyProduction', columns: [
-    { key: 'date', label: 'Date' }, { key: 'orders', label: 'Orders' }, { key: 'planned_qty', label: 'Planned' },
-    { key: 'produced_qty', label: 'Produced' }, { key: 'production_cost', label: 'Cost', money: true },
+    { key: 'date', labelKey: 'common.date' }, { key: 'orders', labelKey: 'common.orders' }, { key: 'planned_qty', labelKey: 'common.planned' },
+    { key: 'produced_qty', labelKey: 'common.produced' }, { key: 'production_cost', labelKey: 'common.cost', money: true },
   ]},
   { id: 'production-cost', key: 'bakery.reportProductionCost', columns: [
-    { key: 'order_number', label: 'Order' }, { key: 'product_name', label: 'Product' }, { key: 'produced_qty', label: 'Produced' },
-    { key: 'ingredient_cost', label: 'Ingredients', money: true }, { key: 'labour_cost', label: 'Labour', money: true },
-    { key: 'overhead_cost', label: 'Overhead', money: true }, { key: 'packaging_cost', label: 'Packaging', money: true },
-    { key: 'total_cost', label: 'Total', money: true },
+    { key: 'order_number', labelKey: 'common.order' }, { key: 'product_name', labelKey: 'common.product' }, { key: 'produced_qty', labelKey: 'common.produced' },
+    { key: 'ingredient_cost', labelKey: 'common.ingredients', money: true }, { key: 'labour_cost', labelKey: 'common.labour', money: true },
+    { key: 'overhead_cost', labelKey: 'common.overhead', money: true }, { key: 'packaging_cost', labelKey: 'common.packaging', money: true },
+    { key: 'total_cost', labelKey: 'common.total', money: true },
   ]},
   { id: 'ingredient-consumption', key: 'bakery.reportIngredientConsumption', columns: [
-    { key: 'ingredient_name', label: 'Ingredient' }, { key: 'planned_qty', label: 'Planned' },
-    { key: 'actual_qty', label: 'Actual' }, { key: 'variance_qty', label: 'Variance' }, { key: 'total_cost', label: 'Cost', money: true },
+    { key: 'ingredient_name', labelKey: 'common.ingredient' }, { key: 'planned_qty', labelKey: 'common.planned' },
+    { key: 'actual_qty', labelKey: 'common.actual' }, { key: 'variance_qty', labelKey: 'common.variance' }, { key: 'total_cost', labelKey: 'common.cost', money: true },
   ]},
   { id: 'ingredient-stock', key: 'bakery.reportIngredientStock', columns: [
-    { key: 'name', label: 'Ingredient' }, { key: 'stock_quantity', label: 'On hand' }, { key: 'reserved_qty', label: 'Reserved' },
-    { key: 'available_qty', label: 'Available' }, { key: 'purchase_price', label: 'Unit cost', money: true }, { key: 'stock_value', label: 'Value', money: true },
+    { key: 'name', labelKey: 'common.ingredient' }, { key: 'stock_quantity', labelKey: 'common.onHand' }, { key: 'reserved_qty', labelKey: 'common.reserved' },
+    { key: 'available_qty', labelKey: 'common.available' }, { key: 'purchase_price', labelKey: 'common.unitCost', money: true }, { key: 'stock_value', labelKey: 'common.value', money: true },
   ]},
   { id: 'batch-performance', key: 'bakery.reportBatchPerformance', columns: [
-    { key: 'order_number', label: 'Order' }, { key: 'product_name', label: 'Product' }, { key: 'status', label: 'Status' },
-    { key: 'actual_yield', label: 'Yield' }, { key: 'yield_percent', label: 'Yield %' }, { key: 'waste_percent', label: 'Waste %' },
-    { key: 'total_cost', label: 'Cost', money: true }, { key: 'gross_profit', label: 'Profit', money: true },
+    { key: 'order_number', labelKey: 'common.order' }, { key: 'product_name', labelKey: 'common.product' }, { key: 'status', labelKey: 'common.status' },
+    { key: 'actual_yield', labelKey: 'common.yield' }, { key: 'yield_percent', labelKey: 'common.yieldPercent' }, { key: 'waste_percent', labelKey: 'common.wastePercent' },
+    { key: 'total_cost', labelKey: 'common.cost', money: true }, { key: 'gross_profit', labelKey: 'common.profit', money: true },
   ]},
   { id: 'cake-orders', key: 'bakery.reportCakeOrders', columns: [
-    { key: 'status', label: 'Status' }, { key: 'count', label: 'Orders' }, { key: 'value', label: 'Value', money: true },
+    { key: 'status', labelKey: 'common.status' }, { key: 'count', labelKey: 'common.orders' }, { key: 'value', labelKey: 'common.value', money: true },
   ]},
   { id: 'expiry-loss', key: 'bakery.reportExpiryLoss', columns: [
-    { key: 'product_name', label: 'Product' }, { key: 'batch_number', label: 'Batch' }, { key: 'quantity', label: 'Qty' },
-    { key: 'expiry_date', label: 'Expiry' }, { key: 'value', label: 'Value', money: true },
+    { key: 'product_name', labelKey: 'common.product' }, { key: 'batch_number', labelKey: 'common.batch' }, { key: 'quantity', labelKey: 'common.qty' },
+    { key: 'expiry_date', labelKey: 'common.expiry' }, { key: 'value', labelKey: 'common.value', money: true },
   ]},
   { id: 'finished-goods', key: 'bakery.reportFinishedGoods', columns: [
-    { key: 'name', label: 'Product' }, { key: 'stock_quantity', label: 'Stock' }, { key: 'selling_price', label: 'Price', money: true },
-    { key: 'shelf_life_days', label: 'Shelf life (days)' }, { key: 'near_expiry_qty', label: 'Near expiry' }, { key: 'expired_qty', label: 'Expired' },
+    { key: 'name', labelKey: 'common.product' }, { key: 'stock_quantity', labelKey: 'common.stock' }, { key: 'selling_price', labelKey: 'common.price', money: true },
+    { key: 'shelf_life_days', labelKey: 'common.shelfLife' }, { key: 'near_expiry_qty', labelKey: 'common.nearExpiry' }, { key: 'expired_qty', labelKey: 'common.expired' },
   ]},
   { id: 'profitability', key: 'bakery.reportProfitability', columns: [
-    { key: 'product_name', label: 'Product' }, { key: 'qty_produced', label: 'Produced' },
-    { key: 'production_cost', label: 'Production cost', money: true }, { key: 'gross_profit', label: 'Gross profit', money: true },
+    { key: 'product_name', labelKey: 'common.product' }, { key: 'qty_produced', labelKey: 'common.produced' },
+    { key: 'production_cost', labelKey: 'common.productionCost', money: true }, { key: 'gross_profit', labelKey: 'common.grossProfit', money: true },
   ]},
 ]
 
@@ -69,7 +69,7 @@ export default function BakeryReportsTab() {
       const r = await api.get(`/bakery/reports/${active}`, { params })
       setData(r.data?.data)
     } catch (e) {
-      setError(errMsg(e) || 'Could not load report.')
+      setError(errMsg(e) || t('bakery.couldNotLoadReport'))
       setData(null)
     } finally { setLoading(false) }
   }, [active, from, to])
@@ -110,14 +110,14 @@ export default function BakeryReportsTab() {
       )}
 
       {loading ? <Card><LoadingState /></Card> : rows.length === 0 ? (
-        <Card><EmptyState label="No data for this period." /></Card>
+        <Card><EmptyState label={t('bakery.noDataPeriod')} /></Card>
       ) : (
         <Card className="overflow-hidden">
           <div className="overflow-x-auto">
             <table className="w-full text-sm">
               <thead>
-                <tr className="bg-slate-50 text-left text-xs uppercase tracking-wide text-slate-500">
-                  {report.columns.map((c) => <th key={c.key} className="px-4 py-3">{c.label}</th>)}
+                <tr className="bg-slate-50 text-start text-xs uppercase tracking-wide text-slate-500">
+                  {report.columns.map((c) => <th key={c.key} className="px-4 py-3">{t(c.labelKey)}</th>)}
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">

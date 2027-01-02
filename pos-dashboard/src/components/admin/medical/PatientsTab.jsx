@@ -56,7 +56,7 @@ export default function PatientsTab() {
               </td>
               <td className="px-4 py-3 text-sm text-slate-600">{row.phone || '—'}</td>
               <td className="px-4 py-3 text-sm text-slate-600">{row.email || '—'}</td>
-              <td className="px-4 py-3 text-sm font-semibold text-slate-800 text-right">{fmt(row.balance ?? row.outstanding ?? 0)}</td>
+              <td className="px-4 py-3 text-sm font-semibold text-slate-800 text-end">{fmt(row.balance ?? row.outstanding ?? 0)}</td>
               <td className="px-4 py-3 text-sm text-slate-600">{row.status || 'active'}</td>
             </tr>
           ))}

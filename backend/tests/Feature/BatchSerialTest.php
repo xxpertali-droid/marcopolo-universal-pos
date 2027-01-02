@@ -64,8 +64,10 @@ class BatchSerialTest extends TestCase
     {
         Sanctum::actingAs($this->user('cashier'));
         $product = $this->product(stock: 0);
-        ProductBatch::create(['product_id' => $product->id, 'batch_number' => 'OLD', 'expiry_date' => '2026-12-31', 'quantity' => 10]);
-        ProductBatch::create(['product_id' => $product->id, 'batch_number' => 'NEW', 'expiry_date' => '2027-12-31', 'quantity' => 10]);
+        // Relative future dates keep the FIFO fixture independent of the calendar
+        // (hardcoded dates become "expired" and the app rightly refuses to sell them).
+        ProductBatch::create(['product_id' => $product->id, 'batch_number' => 'OLD', 'expiry_date' => now()->addDays(30)->toDateString(), 'quantity' => 10]);
+        ProductBatch::create(['product_id' => $product->id, 'batch_number' => 'NEW', 'expiry_date' => now()->addMonths(6)->toDateString(), 'quantity' => 10]);
         // Product aggregate mirrors the batches (so availableAt passes).
         $product->adjustStock(20, 'restock', 'seed', null, null);
 

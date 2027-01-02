@@ -80,9 +80,9 @@ function LowStockNow({ businessType }) {
               <tr className="border-b border-slate-100 bg-slate-50/60">
                 <th className={thCls}>{t('common.product')}</th>
                 <th className={thCls}>{t('common.category')}</th>
-                <th className={`${thCls} text-right`}>{t('lowstock.inStock')}</th>
-                <th className={`${thCls} text-right`}>{t('lowstock.threshold')}</th>
-                <th className={`${thCls} text-right`}>{t('common.price')}</th>
+                <th className={`${thCls} text-end`}>{t('lowstock.inStock')}</th>
+                <th className={`${thCls} text-end`}>{t('lowstock.threshold')}</th>
+                <th className={`${thCls} text-end`}>{t('common.price')}</th>
                 <th className={thCls}>{t('common.status')}</th>
               </tr>
             </thead>
@@ -91,9 +91,9 @@ function LowStockNow({ businessType }) {
                 <tr key={p.id} className="hover:bg-slate-50">
                   <td className={`${tdCls} font-semibold text-slate-900`}>{p.name}</td>
                   <td className={`${tdCls} text-slate-500`}>{p.category?.name}</td>
-                  <td className={`${tdCls} text-right font-bold text-crimson-600`}>{p.stock_quantity}</td>
-                  <td className={`${tdCls} text-right text-slate-500`}>{p.low_stock_threshold}</td>
-                  <td className={`${tdCls} text-right`}>{fmt(p.selling_price)}</td>
+                  <td className={`${tdCls} text-end font-bold text-crimson-600`}>{p.stock_quantity}</td>
+                  <td className={`${tdCls} text-end text-slate-500`}>{p.low_stock_threshold}</td>
+                  <td className={`${tdCls} text-end`}>{fmt(p.selling_price)}</td>
                   <td className={tdCls}>
                     <span className="rounded-full bg-crimson-100 px-2 py-0.5 text-[10px] font-bold uppercase text-crimson-700">
                       {t('products.low')}
@@ -181,11 +181,11 @@ function PredictedShortages() {
               <tr className="border-b border-slate-100 bg-slate-50/60">
                 <th className={thCls}>{t('common.product')}</th>
                 <th className={thCls}>{t('forecast.risk')}</th>
-                <th className={`${thCls} text-right`}>{t('lowstock.inStock')}</th>
-                <th className={`${thCls} text-right`}>{t('forecast.velocity')}</th>
-                <th className={`${thCls} text-right`}>{t('forecast.cover')}</th>
-                <th className={`${thCls} text-right`}>{t('forecast.reorderPoint')}</th>
-                <th className={`${thCls} text-right`}>{t('forecast.recommend')}</th>
+                <th className={`${thCls} text-end`}>{t('lowstock.inStock')}</th>
+                <th className={`${thCls} text-end`}>{t('forecast.velocity')}</th>
+                <th className={`${thCls} text-end`}>{t('forecast.cover')}</th>
+                <th className={`${thCls} text-end`}>{t('forecast.reorderPoint')}</th>
+                <th className={`${thCls} text-end`}>{t('forecast.recommend')}</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
@@ -202,15 +202,15 @@ function PredictedShortages() {
                       {t(`forecast.risk${i.risk.charAt(0).toUpperCase()}${i.risk.slice(1)}`)}
                     </span>
                   </td>
-                  <td className={`${tdCls} text-right font-bold tabular-nums ${i.risk === 'critical' ? 'text-crimson-600' : 'text-slate-800'}`}>{i.stock_quantity}</td>
-                  <td className={`${tdCls} text-right tabular-nums text-slate-600`}>{i.daily_velocity}</td>
-                  <td className={`${tdCls} text-right tabular-nums`}>
+                  <td className={`${tdCls} text-end font-bold tabular-nums ${i.risk === 'critical' ? 'text-crimson-600' : 'text-slate-800'}`}>{i.stock_quantity}</td>
+                  <td className={`${tdCls} text-end tabular-nums text-slate-600`}>{i.daily_velocity}</td>
+                  <td className={`${tdCls} text-end tabular-nums`}>
                     {i.days_of_cover == null ? '—' : (
                       <span className="font-semibold text-slate-800">{i.days_of_cover} <span className="text-xs font-normal text-slate-400">{t('forecast.days')}</span></span>
                     )}
                   </td>
-                  <td className={`${tdCls} text-right tabular-nums text-slate-600`}>{i.reorder_point}</td>
-                  <td className={`${tdCls} text-right`}>
+                  <td className={`${tdCls} text-end tabular-nums text-slate-600`}>{i.reorder_point}</td>
+                  <td className={`${tdCls} text-end`}>
                     <span className="font-bold text-navy tabular-nums">{fmtNum(i.recommended_order_qty)}</span>
                     <span className="ms-1 text-xs text-slate-400">{t('forecast.units')}</span>
                   </td>

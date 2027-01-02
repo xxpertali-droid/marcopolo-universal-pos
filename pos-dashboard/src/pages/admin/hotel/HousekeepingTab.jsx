@@ -4,6 +4,7 @@ import { Card, EmptyState, inputCls, labelCls, PrimaryBtn, GhostBtn, ErrorBanner
 import { Icon } from '../../../icons.jsx'
 import { toList, HK_STATUSES, backendError } from './helpers.js'
 import { useLocale } from '../../../i18n/LocaleContext.jsx'
+import MaintenancePanel from './MaintenancePanel.jsx'
 
 const COLUMN_STYLES = {
   pending: 'bg-amber-50/60 ring-amber-200',
@@ -18,6 +19,7 @@ const PRIORITY_STYLES = {
 
 export default function HousekeepingTab() {
   const { t } = useLocale()
+  const [view, setView] = useState('housekeeping') // 'housekeeping' | 'maintenance'
   const [tasks, setTasks] = useState([])
   const [rooms, setRooms] = useState([])
   const [users, setUsers] = useState([])
@@ -78,6 +80,18 @@ export default function HousekeepingTab() {
 
   return (
     <div className="space-y-6">
+      <div className="flex flex-wrap items-center gap-2 border-b border-slate-200">
+        {[['housekeeping', t('housekeeping.tabHousekeeping')], ['maintenance', t('maint.title')]].map(([k, label]) => (
+          <button key={k} onClick={() => setView(k)} className={`-mb-px border-b-2 px-4 py-2.5 text-sm font-medium transition ${view === k ? 'border-navy text-navy' : 'border-transparent text-slate-500 hover:text-slate-800'}`}>
+            {label}
+          </button>
+        ))}
+      </div>
+
+      {view === 'maintenance' ? (
+        <MaintenancePanel />
+      ) : (
+      <>
       <div className="flex items-center justify-between flex-wrap gap-3">
         <p className="text-sm text-slate-500">{tasks.length} {t("housekeeping.taskUnit")}</p>
         <PrimaryBtn onClick={() => { setShowNew(true); setError('') }}>+ {t("housekeeping.newTask")}</PrimaryBtn>
@@ -173,6 +187,8 @@ export default function HousekeepingTab() {
             <div className="flex justify-end gap-2 mt-5"><GhostBtn type="button" onClick={() => setShowNew(false)}>{t("common.cancel")}</GhostBtn><PrimaryBtn type="submit" disabled={busy}>{busy ? t("common.saving") : t("housekeeping.createTask")}</PrimaryBtn></div>
           </div>
         </form>
+      )}
+      </>
       )}
     </div>
   )

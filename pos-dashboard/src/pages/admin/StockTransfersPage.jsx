@@ -170,17 +170,17 @@ export default function StockTransfersPage() {
               <table className="w-full text-sm">
                 <thead>
                   <tr className="border-b border-slate-100 bg-slate-50/60">
-                    <th className={thCls}>{t('common.product')}</th><th className={`${thCls} text-right`}>{t('common.branch')}</th>
-                    <th className={`${thCls} text-right`}>{t('common.warehouse')}</th><th className={`${thCls} text-right`}>{t('common.status')}</th>
+                    <th className={thCls}>{t('common.product')}</th><th className={`${thCls} text-end`}>{t('common.branch')}</th>
+                    <th className={`${thCls} text-end`}>{t('common.warehouse')}</th><th className={`${thCls} text-end`}>{t('common.status')}</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
                   {inventory.map((it) => (
                     <tr key={it.id} className="hover:bg-slate-50">
                       <td className={`${tdCls} font-medium text-slate-800`}>{it.name}<span className="block text-[10px] text-slate-400">{it.sku}</span></td>
-                      <td className={`${tdCls} text-right font-bold`}>{it.branch_stock}</td>
-                      <td className={`${tdCls} text-right text-slate-500`}>{it.warehouse_stock}</td>
-                      <td className={`${tdCls} text-right`}>
+                      <td className={`${tdCls} text-end font-bold`}>{it.branch_stock}</td>
+                      <td className={`${tdCls} text-end text-slate-500`}>{it.warehouse_stock}</td>
+                      <td className={`${tdCls} text-end`}>
                         <span className={`rounded-full px-2 py-0.5 text-[10px] font-semibold uppercase ${it.is_low ? 'bg-crimson-100 text-crimson-700' : 'bg-emerald-100 text-emerald-700'}`}>
                           {it.is_low ? t('products.low') : t('transfers.ok')}
                         </span>
@@ -205,7 +205,7 @@ export default function StockTransfersPage() {
             <tr className="border-b border-slate-100 bg-slate-50/60">
               <th className={`${thCls} w-10`}><SelectionCheckbox {...sel.headerProps} label={t('bulk.selectAll')} /></th>
               <th className={thCls}>{t('common.date')}</th><th className={thCls}>{t('common.product')}</th><th className={thCls}>{t('common.from')}</th>
-              <th className={`${thCls} text-right`}>{t('held.qty')}</th><th className={thCls}>{t('common.to')}</th><th className={thCls}>{t('common.by')}</th><th className={thCls}>{t('common.notes')}</th>
+              <th className={`${thCls} text-end`}>{t('held.qty')}</th><th className={thCls}>{t('common.to')}</th><th className={thCls}>{t('common.by')}</th><th className={thCls}>{t('common.notes')}</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-100">
@@ -215,7 +215,7 @@ export default function StockTransfersPage() {
                 <td className={`${tdCls} text-slate-500`}>{formatDateTime(tr.created_at)}</td>
                 <td className={`${tdCls} font-medium text-slate-800`}>{tr.product?.name}</td>
                 <td className={`${tdCls} text-slate-500`}>{tr.from_branch ? tr.from_branch.name : t('common.warehouse')}</td>
-                <td className={`${tdCls} text-right font-bold`}>{fmt(tr.quantity)}</td>
+                <td className={`${tdCls} text-end font-bold`}>{fmt(tr.quantity)}</td>
                 <td className={`${tdCls} text-slate-600`}>{tr.to_branch?.name}</td>
                 <td className={`${tdCls} text-slate-500`}>{tr.user?.name}</td>
                 <td className={`${tdCls} text-slate-400`}>{tr.notes || '—'}</td>

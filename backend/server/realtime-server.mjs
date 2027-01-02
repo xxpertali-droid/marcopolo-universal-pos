@@ -31,6 +31,11 @@ import { WebSocketServer, WebSocket } from 'ws'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 const PORT = Number(process.env.REALTIME_PORT || 6001)
+// Bind address. Defaults to loopback (the fan-out is normally reached through
+// the same-host reverse proxy / Vite dev proxy). Set REALTIME_HOST=0.0.0.0 only
+// when browsers connect to this port directly on a trusted network.
+const HOST = process.env.REALTIME_HOST || '127.0.0.1'
+const MAX_PUBLISH_BYTES = 1024 * 1024 // 1 MB — config snapshots are tiny
 
 // Resolve the secret: explicit env wins (prod); otherwise read the backend's
 // .env so a locally-started server and the Laravel app always agree.
@@ -47,6 +52,16 @@ function resolveSecret() {
   return 'change-me-in-prod'
 }
 const SECRET = resolveSecret()
+const DEFAULT_SECRET = 'change-me-in-prod'
+// Refuse to run with the well-known default secret in production: anyone who
+// knows it could forge /publish and push fake config to every client.
+if (SECRET === DEFAULT_SECRET || SECRET.trim() === '') {
+  if (process.env.NODE_ENV === 'production') {
+    console.error('[realtime] REFUSING TO START: REALTIME_WS_SECRET is unset or still the default value. Set a strong random secret (e.g. `openssl rand -hex 32`) in the environment and in the backend .env.')
+    process.exit(1)
+  }
+  console.warn('[realtime] WARNING: using the default REALTIME_WS_SECRET (dev only — set a strong secret in production).')
+}
 const VERIFY_URL =
   process.env.REALTIME_VERIFY_URL || 'http://127.0.0.1:8000/api/v1/realtime/authorize'
 const HEARTBEAT_MS = 30000
@@ -91,8 +106,18 @@ const server = http.createServer((req, res) => {
   // Publish: the backend posts a signed config snapshot.
   if (req.method === 'POST' && req.url === '/publish') {
     let body = ''
-    req.on('data', (c) => (body += c))
+    let tooLarge = false
+    req.on('data', (c) => {
+      if (tooLarge) return
+      body += c
+      if (Buffer.byteLength(body) > MAX_PUBLISH_BYTES) {
+        tooLarge = true
+        res.writeHead(413).end('{"error":"payload too large"}')
+        req.destroy()
+      }
+    })
     req.on('end', () => {
+      if (tooLarge) return
       let payload = {}
       try {
         payload = JSON.parse(body || '{}')
@@ -199,8 +224,8 @@ function safeEqual(a, b) {
   return crypto.timingSafeEqual(ba, bb)
 }
 
-server.listen(PORT, () => {
-  console.log(`[realtime] fan-out listening on :${PORT} (verify: ${VERIFY_URL})`)
+server.listen(PORT, HOST, () => {
+  console.log(`[realtime] fan-out listening on ${HOST}:${PORT} (verify: ${VERIFY_URL})`)
 })
 
 process.on('SIGINT', () => {

@@ -119,10 +119,10 @@ export default function HeldOrdersPage() {
             <th className={thCls}>{t('held.heldAt')}</th>
             <th className={thCls}>{t('held.cashier')}</th>
             <th className={thCls}>{t('held.customer')}</th>
-            <th className={`${thCls} text-right`}>{t('orders.items')}</th>
-            <th className={`${thCls} text-right`}>{t('common.total')}</th>
+            <th className={`${thCls} text-end`}>{t('orders.items')}</th>
+            <th className={`${thCls} text-end`}>{t('common.total')}</th>
             <th className={thCls}>{t('common.notes')}</th>
-            <th className={`${thCls} text-right`}>{t('common.actions')}</th>
+            <th className={`${thCls} text-end`}>{t('common.actions')}</th>
           </tr>
         </thead>
         <tbody className="divide-y divide-slate-100">
@@ -132,16 +132,16 @@ export default function HeldOrdersPage() {
               <td className={`${tdCls} text-slate-500 whitespace-nowrap`}>{dt(h.held_at)}</td>
               <td className={`${tdCls} font-medium text-slate-900`}>{h.cashier || '—'}</td>
               <td className={`${tdCls} text-slate-600`}>{h.customer || t('held.walkIn')}</td>
-              <td className={`${tdCls} text-right`}>{h.items_count}</td>
-              <td className={`${tdCls} text-right font-bold`}>{fmt(h.total)}</td>
+              <td className={`${tdCls} text-end`}>{h.items_count}</td>
+              <td className={`${tdCls} text-end font-bold`}>{fmt(h.total)}</td>
               <td className={`${tdCls} text-slate-500 max-w-[180px] truncate`}>{h.notes || '—'}</td>
-              <td className={`${tdCls} text-right whitespace-nowrap`}>
-                <button onClick={() => setDetail(h)} className="text-xs font-semibold text-slate-500 hover:underline mr-3">{t('common.view')}</button>
-                <button onClick={() => resumeInPos(h.id)} className="text-xs font-semibold text-navy hover:underline mr-3">{t('held.resume')}</button>
-                <button onClick={() => setEditing(h)} className="text-xs font-semibold text-navy hover:underline mr-3">{t('common.edit')}</button>
+              <td className={`${tdCls} text-end whitespace-nowrap`}>
+                <button onClick={() => setDetail(h)} className="text-xs font-semibold text-slate-500 hover:underline me-3">{t('common.view')}</button>
+                <button onClick={() => resumeInPos(h.id)} className="text-xs font-semibold text-navy hover:underline me-3">{t('held.resume')}</button>
+                <button onClick={() => setEditing(h)} className="text-xs font-semibold text-navy hover:underline me-3">{t('common.edit')}</button>
                 {confirmDelete === h.id ? (
                   <>
-                    <button onClick={() => destroy(h.id)} disabled={busy} className="text-xs font-semibold text-crimson-600 mr-2">{t('common.confirm')}</button>
+                    <button onClick={() => destroy(h.id)} disabled={busy} className="text-xs font-semibold text-crimson-600 me-2">{t('common.confirm')}</button>
                     <button onClick={() => setConfirmDelete(null)} className="text-xs text-slate-500">{t('common.cancel')}</button>
                   </>
                 ) : (
@@ -175,16 +175,16 @@ export default function HeldOrdersPage() {
             <TableShell>
               <thead>
                 <tr className="border-b border-slate-100 bg-slate-50/60">
-                  <th className={thCls}>{t('common.product')}</th><th className={`${thCls} text-right`}>{t('held.qty')}</th><th className={`${thCls} text-right`}>{t('common.price')}</th><th className={`${thCls} text-right`}>{t('held.line')}</th>
+                  <th className={thCls}>{t('common.product')}</th><th className={`${thCls} text-end`}>{t('held.qty')}</th><th className={`${thCls} text-end`}>{t('common.price')}</th><th className={`${thCls} text-end`}>{t('held.line')}</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
                 {(detail.items || []).map((it, i) => (
                   <tr key={i}>
                     <td className={`${tdCls} font-medium text-slate-800`}>{it.name}</td>
-                    <td className={`${tdCls} text-right`}>{it.quantity}</td>
-                    <td className={`${tdCls} text-right`}>{fmt(it.unit_price)}</td>
-                    <td className={`${tdCls} text-right font-semibold`}>{fmt(it.line_total)}</td>
+                    <td className={`${tdCls} text-end`}>{it.quantity}</td>
+                    <td className={`${tdCls} text-end`}>{fmt(it.unit_price)}</td>
+                    <td className={`${tdCls} text-end font-semibold`}>{fmt(it.line_total)}</td>
                   </tr>
                 ))}
               </tbody>
@@ -220,7 +220,7 @@ export default function HeldOrdersPage() {
                       const items = editing.items.map((x, xi) => (xi === i ? { ...x, quantity: e.target.value } : x))
                       setEditing({ ...editing, items })
                     }}
-                    className={inputCls + ' w-24 text-right'}
+                    className={inputCls + ' w-24 text-end'}
                   />
                 </div>
               ))}

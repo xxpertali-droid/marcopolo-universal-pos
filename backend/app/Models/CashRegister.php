@@ -2,12 +2,15 @@
 
 namespace App\Models;
 
+use App\Models\Concerns\ScopesToUserBranch;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class CashRegister extends Model
 {
+    use ScopesToUserBranch;
+
     protected $fillable = [
         'user_id', 'branch_id', 'register_id', 'opening_balance', 'cash_in', 'cash_out', 'cash_sales',
         'card_sales', 'mobile_sales', 'expenses', 'expected_balance', 'actual_balance',

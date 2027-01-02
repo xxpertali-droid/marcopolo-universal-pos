@@ -197,7 +197,7 @@ export default function BakeryPage() {
           { id: 'recipes', label: t('bakery.title'), icon: 'purchase', count: total },
           ...(batchProduction ? [{ id: 'production', label: t('bakery.tabProduction'), icon: 'purchase' }] : []),
           ...(cakeOrdersEnabled ? [{ id: 'cakes', label: t('bakery.tabCakes'), icon: 'box' }] : []),
-          ...(wastageEnabled ? [{ id: 'wastage', label: 'Wastage', icon: 'alert' }] : []),
+          ...(wastageEnabled ? [{ id: 'wastage', label: t('bakery.tabWastage'), icon: 'alert' }] : []),
           ...(batchProduction ? [{ id: 'reports', label: t('bakery.tabReports'), icon: 'chart' }] : []),
         ]}
         active={tab}

@@ -11,6 +11,8 @@ import { BulkSelectionToolbar } from '../../../components/BulkSelectionToolbar.j
 import { BulkConfirmModal } from '../../../components/BulkConfirmModal.jsx'
 import { BulkResultModal } from '../../../components/BulkResultModal.jsx'
 import { bulk } from '../../../utils/bulkApi.js'
+import RateRulesPanel from './RateRulesPanel.jsx'
+import PackagesPanel from './PackagesPanel.jsx'
 
 
 const emptyRoom = { number: '', floor: '', type: '', rate_per_night: '', status: 'available', is_active: true }
@@ -18,6 +20,7 @@ const emptyRoom = { number: '', floor: '', type: '', rate_per_night: '', status:
 export default function RoomsTab() {
   useCurrency()
   const { t } = useLocale()
+  const [view, setView] = useState('rooms') // 'rooms' | 'pricing' | 'packages'
   const [rows, setRows] = useState([])
   const [meta, setMeta] = useState({ total: 0, last_page: 1, current_page: 1 })
   const [page, setPage] = useState(1)
@@ -91,6 +94,20 @@ export default function RoomsTab() {
 
   return (
     <div className="space-y-6">
+      <div className="flex flex-wrap items-center gap-2 border-b border-slate-200">
+        {[['rooms', t('rooms.tabRooms')], ['pricing', t('rateRules.title')], ['packages', t('packages.title')]].map(([k, label]) => (
+          <button key={k} onClick={() => setView(k)} className={`-mb-px border-b-2 px-4 py-2.5 text-sm font-medium transition ${view === k ? 'border-navy text-navy' : 'border-transparent text-slate-500 hover:text-slate-800'}`}>
+            {label}
+          </button>
+        ))}
+      </div>
+
+      {view === 'pricing' ? (
+        <RateRulesPanel />
+      ) : view === 'packages' ? (
+        <PackagesPanel />
+      ) : (
+      <>
       <div className="flex items-center justify-between flex-wrap gap-3">
         <div className="flex items-center gap-3">
           <p className="text-sm text-slate-500">{meta.total} {t("rooms.roomUnit")}</p>
@@ -201,6 +218,8 @@ export default function RoomsTab() {
         onConfirm={() => runBulk('delete')}
       />
       <BulkResultModal result={bulkResult} onClose={() => setBulkResult(null)} />
+      </>
+      )}
     </div>
   )
 }

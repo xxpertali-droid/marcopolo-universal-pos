@@ -18,8 +18,10 @@ class TailoringOrder extends Model
 
     protected $fillable = [
         'order_number', 'customer_id', 'customer_name', 'customer_phone',
-        'product_id', 'description', 'measurements', 'delivery_date', 'status',
-        'charges', 'advance_paid', 'balance_due', 'notes', 'business_type', 'created_by',
+        'product_id', 'fabric_id', 'style_id', 'measurement_profile_id',
+        'description', 'design_instructions', 'quantity', 'measurements',
+        'delivery_date', 'status', 'charges', 'advance_paid', 'balance_due',
+        'notes', 'business_type', 'created_by',
     ];
 
     protected $casts = [

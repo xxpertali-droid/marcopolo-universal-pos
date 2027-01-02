@@ -38,20 +38,65 @@ use App\Http\Controllers\Api\V1\HotelReservationController;
 use App\Http\Controllers\Api\V1\HotelFolioController;
 use App\Http\Controllers\Api\V1\HotelHousekeepingController;
 use App\Http\Controllers\Api\V1\HotelReportController;
+use App\Http\Controllers\Api\V1\HotelNightAuditController;
+use App\Http\Controllers\Api\V1\HotelRateRuleController;
+use App\Http\Controllers\Api\V1\HotelMaintenanceController;
+use App\Http\Controllers\Api\V1\HotelCorporateAccountController;
+use App\Http\Controllers\Api\V1\HotelPackageController;
+use App\Http\Controllers\Api\V1\CateringDeliveryController;
+use App\Http\Controllers\Api\V1\CateringEquipmentController;
+use App\Http\Controllers\Api\V1\CateringEquipmentIssueController;
 use App\Http\Controllers\Api\V1\CateringEventController;
 use App\Http\Controllers\Api\V1\CateringEnquiryController;
 use App\Http\Controllers\Api\V1\CateringMenuTemplateController;
+use App\Http\Controllers\Api\V1\CateringPaymentController;
+use App\Http\Controllers\Api\V1\CateringStaffController;
+use App\Http\Controllers\Api\V1\CateringVenueController;
+use App\Http\Controllers\Api\V1\CateringPackageController;
+use App\Http\Controllers\Api\V1\CateringQuoteController;
+use App\Http\Controllers\Api\V1\CateringMilestoneController;
+use App\Http\Controllers\Api\V1\CateringContractController;
+use App\Http\Controllers\Api\V1\CateringCostingController;
+use App\Http\Controllers\Api\V1\CateringProductionController;
+use App\Http\Controllers\Api\V1\CateringInvoiceController;
+use App\Http\Controllers\Api\V1\CateringRefundController;
+use App\Http\Controllers\Api\V1\CateringReportController;
 use App\Http\Controllers\Api\V1\GroceryController;
 use App\Http\Controllers\Api\V1\RetailController;
 use App\Http\Controllers\Api\V1\WholesaleController;
+use App\Http\Controllers\Api\V1\WholesalePricingController;
+use App\Http\Controllers\Api\V1\WholesaleNetworkController;
+use App\Http\Controllers\Api\V1\WholesaleOrderController;
+use App\Http\Controllers\Api\V1\WholesaleCreditController;
+use App\Http\Controllers\Api\V1\WholesaleReturnController;
+use App\Http\Controllers\Api\V1\WholesaleInventoryController;
+use App\Http\Controllers\Api\V1\WholesaleReportController;
+use App\Http\Controllers\Api\V1\WholesalePortalController;
 use App\Http\Controllers\Api\V1\GarmentsController;
+use App\Http\Controllers\Api\V1\GarmentsCatalogController;
+use App\Http\Controllers\Api\V1\GarmentsTailoringController;
+use App\Http\Controllers\Api\V1\GarmentsPricingController;
+use App\Http\Controllers\Api\V1\GarmentsMerchandisingController;
+use App\Http\Controllers\Api\V1\GarmentsSupplyController;
+use App\Http\Controllers\Api\V1\GarmentsReportController;
 use App\Http\Controllers\Api\V1\ElectronicsController;
+use App\Http\Controllers\Api\V1\ElectronicsCatalogController;
+use App\Http\Controllers\Api\V1\ElectronicsDeviceController;
+use App\Http\Controllers\Api\V1\ElectronicsFinanceController;
+use App\Http\Controllers\Api\V1\ElectronicsRepairController;
+use App\Http\Controllers\Api\V1\ElectronicsReportController;
+use App\Http\Controllers\Api\V1\ElectronicsRmaController;
+use App\Http\Controllers\Api\V1\ElectronicsTradeInController;
+use App\Http\Controllers\Api\V1\ElectronicsWarrantyController;
 use App\Http\Controllers\Api\V1\DemoDataController;
 use App\Http\Controllers\Api\V1\AdminSystemResetController;
 use App\Http\Controllers\Api\V1\BackupController;
 use App\Http\Controllers\Api\V1\AuditLogController;
 use App\Http\Controllers\Api\V1\DeviceController;
 use App\Http\Controllers\Api\V1\BarcodeController;
+use App\Http\Controllers\Api\V1\CustomFieldController;
+use App\Http\Controllers\Api\V1\ServiceOrderController;
+use App\Http\Controllers\Api\V1\RecurringInvoiceController;
 
 // Named 'login' route so Sanctum's unauthenticated redirect resolves and
 // returns a clean JSON 401 instead of a "Route [login] not defined" 500.
@@ -111,7 +156,10 @@ use App\Http\Controllers\Api\V1\UserController;
 Route::prefix('v1')->group(function () {
     // Public
     Route::post('/auth/login', [AuthController::class, 'login']);
-    Route::post('/auth/register', [AuthController::class, 'register']);
+    Route::post('/auth/register', [AuthController::class, 'register'])->middleware('throttle:10,1');
+    // Self-service password recovery (email token). Throttled to slow abuse.
+    Route::post('/auth/forgot-password', [AuthController::class, 'forgotPassword'])->middleware('throttle:6,1');
+    Route::post('/auth/reset-password', [AuthController::class, 'resetPassword'])->middleware('throttle:6,1');
 
     // Public QR / online ordering (guest scans a table QR — no login). Gated by
     // a per-table token; see QrMenuController. Throttled to slow abuse.
@@ -121,15 +169,33 @@ Route::prefix('v1')->group(function () {
         Route::post('/qr-menu/feedback', [QrMenuController::class, 'submitFeedback']);
     });
 
+    // Public B2B customer portal — authenticated by the customer's portal
+    // token (issued by an admin), not a user session. Strictly scoped to the
+    // token's customer. Throttled to slow abuse.
+    Route::middleware('throttle:60,1')->group(function () {
+        Route::get('/wholesale/portal/{token}/catalog', [WholesalePortalController::class, 'catalog']);
+        Route::get('/wholesale/portal/{token}/statement', [WholesalePortalController::class, 'statement']);
+        Route::get('/wholesale/portal/{token}/orders', [WholesalePortalController::class, 'orders']);
+        Route::post('/wholesale/portal/{token}/orders', [WholesalePortalController::class, 'storeOrder']);
+        Route::post('/wholesale/portal/login', [WholesalePortalController::class, 'login']);
+    });
+
     // Device-authenticated heartbeat. A device calls this with its raw token
     // (not a user session), so it sits OUTSIDE auth:sanctum — the controller
     // resolves the device from the token itself.
-    Route::post('/devices/heartbeat', [DeviceController::class, 'heartbeat']);
+    Route::post('/devices/heartbeat', [DeviceController::class, 'heartbeat'])->middleware('throttle:60,1');
+
+    // Guest ID image (sensitive PII) lives on the PRIVATE disk and is served
+    // only through a short-lived signed URL handed out by the authenticated
+    // reservation endpoints. The signature + expiry are the authorisation.
+    Route::get('/hotel-reservations/{hotelReservation}/guest/id/image', [HotelReservationController::class, 'guestIdImage'])
+        ->middleware(['signed', 'throttle:60,1'])
+        ->name('hotel.guest.id.image');
 
     // Auth endpoints: ANY authenticated user — including a self-registered
     // `customer` — must be able to identify (/auth/me) and log out. These are
     // deliberately OUTSIDE the role:cashier gate below.
-    Route::middleware('auth:sanctum')->group(function () {
+    Route::middleware(['auth:sanctum', 'active'])->group(function () {
         Route::post('/auth/logout', [AuthController::class, 'logout']);
         Route::get('/auth/me', [AuthController::class, 'me']);
         Route::put('/auth/preferences', [AuthController::class, 'preferences']);
@@ -147,7 +213,7 @@ Route::prefix('v1')->group(function () {
     // `customer` token (register always creates role=customer, rank below cashier)
     // cannot reach POS operations — it would otherwise pass auth:sanctum and be able
     // to create sales, mutate stock/ledger, and read the full catalog.
-    Route::middleware(['auth:sanctum', 'role:cashier', 'set-locale'])->group(function () {
+    Route::middleware(['auth:sanctum', 'active', 'role:cashier', 'set-locale'])->group(function () {
 
         // Catalog & sales (both roles)
         Route::get('/settings', [SettingsController::class, 'index']);
@@ -360,6 +426,9 @@ Route::prefix('v1')->group(function () {
         Route::get('/pharmacy/reports/profitability', [PharmacyReportController::class, 'profitability'])->middleware('module:prescriptions')->middleware('role:admin');
         Route::get('/pharmacy/reports/valuation', [PharmacyReportController::class, 'valuation'])->middleware('module:prescriptions')->middleware('role:admin');
         Route::get('/pharmacy/reports/controlled-register', [PharmacyReportController::class, 'controlledRegister'])->middleware('module:prescriptions')->middleware('role:admin');
+        Route::get('/pharmacy/reports/salt-wise', [PharmacyReportController::class, 'saltWise'])->middleware('module:prescriptions')->middleware('role:admin');
+        Route::get('/pharmacy/reports/tiered-expiry', [PharmacyReportController::class, 'tieredExpiry'])->middleware('module:prescriptions')->middleware('role:admin');
+        Route::get('/pharmacy/reports/drap-report', [PharmacyReportController::class, 'drapReport'])->middleware('module:prescriptions')->middleware('role:admin');
         // Pharmacy batch traceability (read).
         Route::get('/pharmacy/batches/{batch}/trace', [PharmacyBatchController::class, 'trace'])->middleware('module:prescriptions');
         Route::get('/pharmacy/temperatures', [PharmacyBatchController::class, 'temperatures'])->middleware('module:prescriptions');
@@ -379,21 +448,62 @@ Route::prefix('v1')->group(function () {
         // Folio (reads + POS charge-to-room — cashier + admin, gated by folio_billing).
         Route::get('/hotel-reservations/{hotelReservation}/folio', [HotelFolioController::class, 'show'])->middleware('module:folio_billing');
         Route::get('/hotel-reservations/{hotelReservation}/folio/invoice', [HotelFolioController::class, 'invoice'])->middleware('module:folio_billing');
+        Route::get('/hotel-corporate-accounts', [HotelCorporateAccountController::class, 'index'])->middleware('module:folio_billing');
+        Route::get('/hotel-corporate-accounts/{hotelCorporateAccount}', [HotelCorporateAccountController::class, 'show'])->middleware('module:folio_billing');
+        Route::get('/hotel-packages', [HotelPackageController::class, 'index'])->middleware('module:rooms');
+        Route::get('/hotel-packages/{hotelPackage}', [HotelPackageController::class, 'show'])->middleware('module:rooms');
         // A restaurant/POS order charged to a guest's room — a checkout tender, so
         // a cashier at the till must be able to do it (admin may too).
         Route::post('/hotel-reservations/{hotelReservation}/folio/charge-to-room', [HotelFolioController::class, 'chargeToRoom'])->middleware('module:folio_billing');
         // Housekeeping (reads).
         Route::get('/hotel-housekeeping', [HotelHousekeepingController::class, 'index'])->middleware('module:housekeeping');
+        // Maintenance requests (reads) — gated by housekeeping (the vertical module).
+        Route::get('/hotel-maintenance', [HotelMaintenanceController::class, 'index'])->middleware('module:housekeeping');
         Route::get('/catering-events', [CateringEventController::class, 'index'])->middleware('module:events');
         // Static sub-resource — MUST be registered before the {cateringEvent} route
         // so route-model binding does not try to resolve "stats" as an event id.
         Route::get('/catering-events/stats', [CateringEventController::class, 'stats'])->middleware('module:events');
+        // Advisory capacity/date-conflict check + raw-material shortage surfacing.
+        // Both are static sub-resources — MUST be registered before {cateringEvent}.
+        Route::get('/catering-events/availability', [CateringEventController::class, 'availability'])->middleware('module:events');
+        Route::get('/catering-events/shortages', [CateringEventController::class, 'shortages'])->middleware('module:events');
+        Route::get('/catering-events/history', [CateringEventController::class, 'history'])->middleware('module:events');
         Route::get('/catering-events/{cateringEvent}', [CateringEventController::class, 'show'])->middleware('module:events');
         // Catering enquiries (funnel: enquiry → quotation → booking).
         Route::get('/catering-enquiries', [CateringEnquiryController::class, 'index'])->middleware('module:events');
         Route::get('/catering-enquiries/{cateringEnquiry}', [CateringEnquiryController::class, 'show'])->middleware('module:events');
         // Catering menu templates (reusable menus — bulk_menus module).
         Route::get('/catering-menu-templates', [CateringMenuTemplateController::class, 'index'])->middleware('module:bulk_menus');
+        // Catering ops — equipment fleet, staff assignments, equipment issues,
+        // delivery and the payment ledger (all event operations — events module).
+        Route::get('/catering-equipment', [CateringEquipmentController::class, 'index'])->middleware('module:events');
+        Route::get('/catering-equipment/{cateringEquipment}', [CateringEquipmentController::class, 'show'])->middleware('module:events');
+        Route::get('/catering-staff', [CateringStaffController::class, 'index'])->middleware('module:events');
+        Route::get('/catering-equipment-issues', [CateringEquipmentIssueController::class, 'index'])->middleware('module:events');
+        Route::get('/catering-events/{cateringEvent}/delivery', [CateringDeliveryController::class, 'show'])->middleware('module:events');
+        Route::get('/catering-payments', [CateringPaymentController::class, 'index'])->middleware('module:events');
+        // Catering expansion — venues, packages, quotations, milestones,
+        // contracts, costing, production, consumption, leftovers, invoices,
+        // refunds and reports. All event-scoped (events module).
+        Route::get('/catering-venues', [CateringVenueController::class, 'index'])->middleware('module:events');
+        Route::get('/catering-venues/{cateringVenue}', [CateringVenueController::class, 'show'])->middleware('module:events');
+        Route::get('/catering-packages', [CateringPackageController::class, 'index'])->middleware('module:events');
+        Route::get('/catering-packages/{cateringPackage}', [CateringPackageController::class, 'show'])->middleware('module:events');
+        Route::get('/catering-quotes', [CateringQuoteController::class, 'index'])->middleware('module:events');
+        Route::get('/catering-quotes/{cateringQuote}', [CateringQuoteController::class, 'show'])->middleware('module:events');
+        Route::get('/catering-milestones', [CateringMilestoneController::class, 'index'])->middleware('module:events');
+        Route::get('/catering-events/{cateringEvent}/contract', [CateringContractController::class, 'show'])->middleware('module:events');
+        Route::get('/catering-costs', [CateringCostingController::class, 'index'])->middleware('module:events');
+        Route::get('/catering-events/{cateringEvent}/costing', [CateringCostingController::class, 'breakdown'])->middleware('module:events');
+        Route::get('/catering-events/{cateringEvent}/recipes', [CateringCostingController::class, 'recipeLines'])->middleware('module:events');
+        Route::get('/catering-production-plans', [CateringProductionController::class, 'index'])->middleware('module:events');
+        Route::get('/catering-production-plans/{cateringProductionPlan}', [CateringProductionController::class, 'show'])->middleware('module:events');
+        Route::get('/catering-events/{cateringEvent}/reservations', [CateringProductionController::class, 'reservations'])->middleware('module:events');
+        Route::get('/catering-consumptions', [CateringProductionController::class, 'consumptions'])->middleware('module:events');
+        Route::get('/catering-leftovers', [CateringProductionController::class, 'leftovers'])->middleware('module:events');
+        Route::get('/catering-invoices', [CateringInvoiceController::class, 'index'])->middleware('module:events');
+        Route::get('/catering-refunds', [CateringRefundController::class, 'index'])->middleware('module:events');
+        Route::get('/catering-reports', [CateringReportController::class, 'summary'])->middleware('module:events');
         // Grocery Store vertical (only when the `grocery_store` module is enabled).
         Route::get('/grocery/khata/{customer}/statement', [GroceryController::class, 'khataStatement'])->middleware('module:grocery_store');
         Route::get('/grocery/khata/outstanding', [GroceryController::class, 'khataOutstanding'])->middleware('module:grocery_store');
@@ -434,16 +544,108 @@ Route::prefix('v1')->group(function () {
         Route::get('/wholesale/reports/salesman-sales', [WholesaleController::class, 'salesmanSales'])->middleware('module:wholesale_store');
         Route::get('/wholesale/reports/route-sales', [WholesaleController::class, 'routeSales'])->middleware('module:wholesale_store');
         Route::get('/wholesale/reports/cheque-register', [WholesaleController::class, 'chequeRegister'])->middleware('module:wholesale_store');
+        Route::get('/wholesale/reports/cheque-reminders', [WholesaleController::class, 'chequeReminders'])->middleware('module:wholesale_store');
         Route::get('/wholesale/challans', [WholesaleController::class, 'challans'])->middleware('module:wholesale_store');
+
+        // Wholesale expansion — pricing engine.
+        Route::get('/wholesale/price-tiers', [WholesalePricingController::class, 'tiers'])->middleware('module:wholesale_store');
+        Route::get('/wholesale/customer-price-lists', [WholesalePricingController::class, 'priceLists'])->middleware('module:wholesale_store');
+        Route::get('/wholesale/bulk-discounts', [WholesalePricingController::class, 'bulkDiscounts'])->middleware('module:wholesale_store');
+        Route::post('/wholesale/price-preview', [WholesalePricingController::class, 'preview'])->middleware('module:wholesale_store');
+
+        // Wholesale expansion — network (territories, distributors, vehicles, routes).
+        Route::get('/wholesale/territories', [WholesaleNetworkController::class, 'territories'])->middleware('module:wholesale_store');
+        Route::get('/wholesale/distributors', [WholesaleNetworkController::class, 'distributors'])->middleware('module:wholesale_store');
+        Route::get('/wholesale/vehicles', [WholesaleNetworkController::class, 'vehicles'])->middleware('module:wholesale_store');
+        Route::get('/wholesale/route-plans', [WholesaleNetworkController::class, 'routePlans'])->middleware('module:wholesale_store');
+
+        // Wholesale expansion — credit.
+        Route::get('/wholesale/customers', [WholesaleCreditController::class, 'customers'])->middleware('module:wholesale_store');
+        Route::get('/wholesale/customers/{customer}/statement', [WholesaleCreditController::class, 'statement'])->middleware('module:wholesale_store');
+        Route::get('/wholesale/credit/outstanding/customers', [WholesaleCreditController::class, 'customerOutstanding'])->middleware('module:wholesale_store');
+        Route::get('/wholesale/credit/outstanding/suppliers', [WholesaleCreditController::class, 'supplierOutstanding'])->middleware('module:wholesale_store');
+        Route::get('/wholesale/credit/aging', [WholesaleCreditController::class, 'creditAging'])->middleware('module:wholesale_store');
+        Route::get('/wholesale/credit/reminders', [WholesaleCreditController::class, 'reminders'])->middleware('module:wholesale_store');
+
+        // Wholesale expansion — sales orders, fulfilment, backorders, shipments.
+        Route::get('/wholesale/sales-orders', [WholesaleOrderController::class, 'index'])->middleware('module:wholesale_store');
+        Route::get('/wholesale/sales-orders/{order}', [WholesaleOrderController::class, 'show'])->middleware('module:wholesale_store');
+        Route::get('/wholesale/sales-orders/{order}/availability', [WholesaleOrderController::class, 'availability'])->middleware('module:wholesale_store');
+        Route::get('/wholesale/shipments', [WholesaleOrderController::class, 'shipments'])->middleware('module:wholesale_store');
+        Route::get('/wholesale/backorders', [WholesaleOrderController::class, 'backorders'])->middleware('module:wholesale_store');
+
+        // Wholesale expansion — returns.
+        Route::get('/wholesale/sales-returns', [WholesaleReturnController::class, 'salesReturns'])->middleware('module:wholesale_store');
+        Route::get('/wholesale/sales-returns/{salesReturn}', [WholesaleReturnController::class, 'showSalesReturn'])->middleware('module:wholesale_store');
+        Route::get('/wholesale/supplier-returns', [WholesaleReturnController::class, 'supplierReturns'])->middleware('module:wholesale_store');
+        Route::get('/wholesale/supplier-returns/{supplierReturn}', [WholesaleReturnController::class, 'showSupplierReturn'])->middleware('module:wholesale_store');
+
+        // Wholesale expansion — inventory (warehouses, batches, expiry, forecast).
+        Route::get('/wholesale/warehouses', [WholesaleInventoryController::class, 'warehouses'])->middleware('module:wholesale_store');
+        Route::get('/wholesale/batches', [WholesaleInventoryController::class, 'batches'])->middleware('module:wholesale_store');
+        Route::get('/wholesale/batches/expiry-summary', [WholesaleInventoryController::class, 'expirySummary'])->middleware('module:wholesale_store');
+        Route::get('/wholesale/purchase-forecast', [WholesaleInventoryController::class, 'purchaseForecast'])->middleware('module:wholesale_store');
+        Route::get('/wholesale/stock-transfers', [StockTransferController::class, 'index'])->middleware('module:wholesale_store');
+
+        // Wholesale expansion — commissions + reports.
+        Route::get('/wholesale/commissions', [WholesaleReportController::class, 'commissions'])->middleware('module:wholesale_store');
+        Route::get('/wholesale/reports/sales', [WholesaleReportController::class, 'sales'])->middleware('module:wholesale_store');
+        Route::get('/wholesale/reports/distributor-sales', [WholesaleReportController::class, 'distributorSales'])->middleware('module:wholesale_store');
+        Route::get('/wholesale/reports/customer-outstanding', [WholesaleReportController::class, 'customerOutstanding'])->middleware('module:wholesale_store');
+        Route::get('/wholesale/reports/supplier-outstanding', [WholesaleReportController::class, 'supplierOutstanding'])->middleware('module:wholesale_store');
+        Route::get('/wholesale/reports/warehouse-valuation', [WholesaleReportController::class, 'warehouseValuation'])->middleware('module:wholesale_store');
+        Route::get('/wholesale/reports/stock-movement', [WholesaleReportController::class, 'stockMovement'])->middleware('module:wholesale_store');
+        Route::get('/wholesale/reports/sales-rep-performance', [WholesaleReportController::class, 'salesRepPerformance'])->middleware('module:wholesale_store');
+        Route::get('/wholesale/reports/delivery-performance', [WholesaleReportController::class, 'deliveryPerformance'])->middleware('module:wholesale_store');
+        Route::get('/wholesale/reports/credit-aging', [WholesaleReportController::class, 'creditAging'])->middleware('module:wholesale_store');
+        Route::get('/wholesale/reports/product-profitability', [WholesaleReportController::class, 'productProfitability'])->middleware('module:wholesale_store');
+        Route::get('/wholesale/reports/commissions', [WholesaleReportController::class, 'commissions'])->middleware('module:wholesale_store');
+        Route::get('/wholesale/reports/expiry', [WholesaleReportController::class, 'expiry'])->middleware('module:wholesale_store');
         // Garments vertical (reads — cashier + admin, gated by the garments module flags).
         Route::get('/garments/exchange-policy', [GarmentsController::class, 'exchangePolicy'])->middleware('module:exchange_policy');
         Route::get('/garments/exchanges', [GarmentsController::class, 'exchanges'])->middleware('module:exchange_policy');
         Route::get('/garments/tailoring', [GarmentsController::class, 'tailoringOrders'])->middleware('module:tailoring');
         Route::get('/garments/gift-vouchers', [GarmentsController::class, 'giftVouchers'])->middleware('module:gift_vouchers');
-        Route::get('/garments/reports/size-color-sales', [GarmentsController::class, 'sizeColorSales'])->middleware('module:variant_matrix');
+        Route::get('/garments/reports/size-color-sales', [GarmentsController::class, 'sizeColorSales'])->middleware('module:garments_store');
         Route::get('/garments/reports/collection-stock', [GarmentsController::class, 'collectionStock'])->middleware('module:season_collections');
         Route::get('/garments/reports/exchange', [GarmentsController::class, 'exchangeReport'])->middleware('module:exchange_policy');
         Route::get('/garments/reports/dead-stock', [GarmentsController::class, 'deadStock'])->middleware('module:season_collections');
+        // Garments expansion — reads (masters, pricing, merchandising, supply, reports).
+        Route::get('/garments/sizes', [GarmentsCatalogController::class, 'sizes'])->middleware('module:garments_store');
+        Route::get('/garments/colors', [GarmentsCatalogController::class, 'colors'])->middleware('module:garments_store');
+        Route::get('/garments/fabrics', [GarmentsCatalogController::class, 'fabrics'])->middleware('module:garments_store');
+        Route::get('/garments/styles', [GarmentsCatalogController::class, 'styles'])->middleware('module:garments_store');
+        Route::get('/garments/collections', [GarmentsCatalogController::class, 'collections'])->middleware('module:garments_store');
+        Route::get('/garments/size-charts', [GarmentsCatalogController::class, 'sizeCharts'])->middleware('module:garments_store');
+        Route::get('/garments/measurement-profiles', [GarmentsTailoringController::class, 'measurementProfiles'])->middleware('module:tailoring');
+        Route::get('/garments/custom-orders', [GarmentsTailoringController::class, 'customOrders'])->middleware('module:tailoring');
+        Route::get('/garments/alterations', [GarmentsTailoringController::class, 'alterations'])->middleware('module:tailoring');
+        Route::get('/garments/seasonal-prices', [GarmentsPricingController::class, 'seasonalPrices'])->middleware('module:season_collections');
+        Route::get('/garments/markdowns', [GarmentsPricingController::class, 'markdowns'])->middleware('module:season_collections');
+        Route::get('/garments/lookbooks', [GarmentsMerchandisingController::class, 'lookbooks'])->middleware('module:garments_store');
+        Route::get('/garments/lookbooks/{lookbook}', [GarmentsMerchandisingController::class, 'showLookbook'])->middleware('module:garments_store');
+        Route::get('/garments/bundles', [GarmentsMerchandisingController::class, 'bundles'])->middleware('module:garments_store');
+        Route::get('/garments/bundles/{bundle}', [GarmentsMerchandisingController::class, 'showBundle'])->middleware('module:garments_store');
+        Route::get('/garments/loyalty-tiers', [GarmentsMerchandisingController::class, 'loyaltyTiers'])->middleware('module:garments_store');
+        Route::get('/garments/loyalty/status', [GarmentsMerchandisingController::class, 'loyaltyStatus'])->middleware('module:garments_store');
+        Route::get('/garments/fabric-stocks', [GarmentsSupplyController::class, 'fabricStocks'])->middleware('module:garments_store');
+        Route::get('/garments/production-orders', [GarmentsSupplyController::class, 'productionOrders'])->middleware('module:garments_store');
+        Route::get('/garments/purchase-plans', [GarmentsSupplyController::class, 'purchasePlans'])->middleware('module:garments_store');
+        Route::get('/garments/transfers', [GarmentsSupplyController::class, 'transfers'])->middleware('module:garments_store');
+        Route::get('/garments/commission-rules', [GarmentsSupplyController::class, 'commissionRules'])->middleware('module:garments_store');
+        Route::get('/garments/commission-records', [GarmentsSupplyController::class, 'commissionRecords'])->middleware('module:garments_store');
+        Route::get('/garments/consignment-stocks', [GarmentsSupplyController::class, 'consignmentStocks'])->middleware('module:garments_store');
+        Route::get('/garments/variant-stock', [GarmentsController::class, 'variantStock'])->middleware('module:garments_store');
+        Route::get('/garments/reports/size-performance', [GarmentsReportController::class, 'sizePerformance'])->middleware('module:garments_store');
+        Route::get('/garments/reports/colour-performance', [GarmentsReportController::class, 'colourPerformance'])->middleware('module:garments_store');
+        Route::get('/garments/reports/collection-sales', [GarmentsReportController::class, 'collectionSales'])->middleware('module:garments_store');
+        Route::get('/garments/reports/seasonal-sales', [GarmentsReportController::class, 'seasonalSales'])->middleware('module:garments_store');
+        Route::get('/garments/reports/slow-moving-variants', [GarmentsReportController::class, 'slowMovingVariants'])->middleware('module:garments_store');
+        Route::get('/garments/reports/stock-valuation', [GarmentsReportController::class, 'stockValuation'])->middleware('module:garments_store');
+        Route::get('/garments/reports/tailoring-orders', [GarmentsReportController::class, 'tailoringOrders'])->middleware('module:tailoring');
+        Route::get('/garments/reports/alteration-revenue', [GarmentsReportController::class, 'alterationRevenue'])->middleware('module:tailoring');
+        Route::get('/garments/reports/product-profitability', [GarmentsReportController::class, 'productProfitability'])->middleware('module:garments_store');
+        Route::get('/garments/reports/branch-performance', [GarmentsReportController::class, 'branchPerformance'])->middleware('module:garments_store');
 
         // Electronics vertical — reads (cashier + admin), gated by electronics_store.
         Route::get('/electronics/serials', [ElectronicsController::class, 'serials'])->middleware('module:electronics_store');
@@ -460,6 +662,36 @@ Route::prefix('v1')->group(function () {
         Route::get('/electronics/reports/installments', [ElectronicsController::class, 'installmentReport'])->middleware('module:electronics_store');
         Route::get('/electronics/reports/installments/overdue', [ElectronicsController::class, 'installmentOverdue'])->middleware('module:electronics_store');
         Route::get('/electronics/reports/repairs', [ElectronicsController::class, 'repairReport'])->middleware('module:electronics_store');
+        // Electronics expansion — reads.
+        Route::get('/electronics/device-models', [ElectronicsCatalogController::class, 'deviceModels'])->middleware('module:electronics_store');
+        Route::get('/electronics/service-centers', [ElectronicsCatalogController::class, 'serviceCenters'])->middleware('module:electronics_store');
+        Route::get('/electronics/technicians', [ElectronicsCatalogController::class, 'technicians'])->middleware('module:electronics_store');
+        Route::get('/electronics/bundles', [ElectronicsCatalogController::class, 'bundles'])->middleware('module:electronics_store');
+        Route::get('/electronics/variants', [ElectronicsCatalogController::class, 'variants'])->middleware('module:electronics_store');
+        Route::get('/electronics/accessories', [ElectronicsCatalogController::class, 'accessories'])->middleware('module:electronics_store');
+        Route::get('/electronics/device/lookup', [ElectronicsDeviceController::class, 'lookup'])->middleware('module:electronics_store');
+        Route::get('/electronics/serials/{serial}/events', [ElectronicsDeviceController::class, 'events'])->middleware('module:electronics_store');
+        Route::get('/electronics/used-devices', [ElectronicsDeviceController::class, 'usedDevices'])->middleware('module:electronics_store');
+        Route::get('/electronics/customers/devices-by-phone', [ElectronicsDeviceController::class, 'customerDevicesByPhone'])->middleware('module:electronics_store');
+        Route::get('/electronics/customers/{customer}/devices', [ElectronicsDeviceController::class, 'customerDevices'])->middleware('module:electronics_store');
+        Route::get('/electronics/warranty-claims', [ElectronicsWarrantyController::class, 'claims'])->middleware('module:electronics_store');
+        Route::get('/electronics/repairs/{repairJob}/parts', [ElectronicsRepairController::class, 'parts'])->middleware('module:electronics_store');
+        Route::get('/electronics/repair-parts', [ElectronicsRepairController::class, 'partsInventory'])->middleware('module:electronics_store');
+        Route::get('/electronics/trade-ins/buybacks', [ElectronicsTradeInController::class, 'buybacks'])->middleware('module:electronics_store');
+        Route::get('/electronics/trade-ins/valuation-summary', [ElectronicsTradeInController::class, 'valuationSummary'])->middleware('module:electronics_store');
+        Route::get('/electronics/rma', [ElectronicsRmaController::class, 'index'])->middleware('module:electronics_store');
+        Route::get('/electronics/finance/providers', [ElectronicsFinanceController::class, 'providers'])->middleware('module:electronics_store');
+        Route::get('/electronics/reports/device-sales', [ElectronicsReportController::class, 'deviceSales'])->middleware('module:electronics_store');
+        Route::get('/electronics/reports/imei-history', [ElectronicsReportController::class, 'imeiHistory'])->middleware('module:electronics_store');
+        Route::get('/electronics/reports/warranty-claims', [ElectronicsReportController::class, 'warrantyClaims'])->middleware('module:electronics_store');
+        Route::get('/electronics/reports/repair-revenue', [ElectronicsReportController::class, 'repairRevenue'])->middleware('module:electronics_store');
+        Route::get('/electronics/reports/repair-performance', [ElectronicsReportController::class, 'repairPerformance'])->middleware('module:electronics_store');
+        Route::get('/electronics/reports/technician-performance', [ElectronicsReportController::class, 'technicianPerformance'])->middleware('module:electronics_store');
+        Route::get('/electronics/reports/used-devices', [ElectronicsReportController::class, 'usedDeviceInventory'])->middleware('module:electronics_store');
+        Route::get('/electronics/reports/trade-in-profitability', [ElectronicsReportController::class, 'tradeInProfitability'])->middleware('module:electronics_store');
+        Route::get('/electronics/reports/product-margins', [ElectronicsReportController::class, 'productMargins'])->middleware('module:electronics_store');
+        Route::get('/electronics/reports/supplier-warranty', [ElectronicsReportController::class, 'supplierWarranty'])->middleware('module:electronics_store');
+        Route::get('/electronics/reports/rma', [ElectronicsReportController::class, 'rmaSummary'])->middleware('module:electronics_store');
 
         // Notifications (both roles; strictly user-scoped)
         Route::get('/notifications', [NotificationController::class, 'index']);
@@ -692,21 +924,55 @@ Route::prefix('v1')->group(function () {
             // Reservation extras (advance, no-show, room change, guest profile + ID).
             Route::post('/hotel-reservations/{hotelReservation}/advance', [HotelReservationController::class, 'advance'])->middleware('module:reservations');
             Route::patch('/hotel-reservations/{hotelReservation}/no-show', [HotelReservationController::class, 'noShow'])->middleware('module:reservations');
+            Route::patch('/hotel-reservations/{hotelReservation}/cancel', [HotelReservationController::class, 'cancel'])->middleware('module:reservations');
             Route::patch('/hotel-reservations/{hotelReservation}/room', [HotelReservationController::class, 'changeRoom'])->middleware('module:reservations');
             Route::post('/hotel-reservations/{hotelReservation}/guest', [HotelReservationController::class, 'storeGuest'])->middleware('module:reservations');
             Route::post('/hotel-reservations/{hotelReservation}/guest/id', [HotelReservationController::class, 'uploadGuestId'])->middleware('module:reservations');
             // Folio posting + charge-to-room + final settlement.
             Route::post('/hotel-reservations/{hotelReservation}/folio/items', [HotelFolioController::class, 'postItem'])->middleware('module:folio_billing');
             Route::post('/hotel-reservations/{hotelReservation}/folio/settle', [HotelFolioController::class, 'settle'])->middleware('module:folio_billing');
+            // Corporate accounts (admin-only mutations; reads are in the auth group).
+            Route::post('/hotel-corporate-accounts', [HotelCorporateAccountController::class, 'store'])->middleware('module:folio_billing');
+            Route::put('/hotel-corporate-accounts/{hotelCorporateAccount}', [HotelCorporateAccountController::class, 'update'])->middleware('module:folio_billing');
+            Route::delete('/hotel-corporate-accounts/{hotelCorporateAccount}', [HotelCorporateAccountController::class, 'destroy'])->middleware('module:folio_billing');
+            Route::get('/hotel-corporate-accounts/{hotelCorporateAccount}/statements', [HotelCorporateAccountController::class, 'statements'])->middleware('module:folio_billing');
+            // Hotel packages (admin-only mutations; reads are in the auth group).
+            Route::post('/hotel-packages', [HotelPackageController::class, 'store'])->middleware('module:rooms');
+            Route::put('/hotel-packages/{hotelPackage}', [HotelPackageController::class, 'update'])->middleware('module:rooms');
+            Route::delete('/hotel-packages/{hotelPackage}', [HotelPackageController::class, 'destroy'])->middleware('module:rooms');
             // Housekeeping tasks.
             Route::post('/hotel-housekeeping', [HotelHousekeepingController::class, 'store'])->middleware('module:housekeeping');
             Route::patch('/hotel-housekeeping/{task}/status', [HotelHousekeepingController::class, 'status'])->middleware('module:housekeeping');
             Route::delete('/hotel-housekeeping/{task}', [HotelHousekeepingController::class, 'destroy'])->middleware('module:housekeeping');
+            // Maintenance requests (admin mutations).
+            Route::post('/hotel-maintenance', [HotelMaintenanceController::class, 'store'])->middleware('module:housekeeping');
+            Route::put('/hotel-maintenance/{hotelMaintenanceRequest}', [HotelMaintenanceController::class, 'update'])->middleware('module:housekeeping');
+            Route::patch('/hotel-maintenance/{hotelMaintenanceRequest}/status', [HotelMaintenanceController::class, 'status'])->middleware('module:housekeeping');
+            Route::delete('/hotel-maintenance/{hotelMaintenanceRequest}', [HotelMaintenanceController::class, 'destroy'])->middleware('module:housekeeping');
             // Hotel reports (admin-only).
             Route::get('/hotel/reports/occupancy', [HotelReportController::class, 'occupancy'])->middleware('module:reservations');
             Route::get('/hotel/reports/revenue-per-room', [HotelReportController::class, 'revenuePerRoom'])->middleware('module:folio_billing');
             Route::get('/hotel/reports/guest-list', [HotelReportController::class, 'guestList'])->middleware('module:reservations');
             Route::get('/hotel/reports/arrivals-departures', [HotelReportController::class, 'arrivalsDepartures'])->middleware('module:reservations');
+            Route::get('/hotel/reports/adr-revpar', [HotelReportController::class, 'adrRevpar'])->middleware('module:folio_billing');
+            Route::get('/hotel/reports/booking-performance', [HotelReportController::class, 'bookingPerformance'])->middleware('module:reservations');
+            Route::get('/hotel/reports/outstanding-folios', [HotelReportController::class, 'outstandingFolios'])->middleware('module:folio_billing');
+            Route::get('/hotel/reports/housekeeping-performance', [HotelReportController::class, 'housekeepingPerformance'])->middleware('module:housekeeping');
+            Route::get('/hotel/reports/cancellations', [HotelReportController::class, 'cancellations'])->middleware('module:reservations');
+            Route::get('/hotel/reports/channel-mix', [HotelReportController::class, 'channelMix'])->middleware('module:reservations');
+            // Night audit (daily close) — admin only, gated by folio billing.
+            Route::get('/hotel/night-audit', [HotelNightAuditController::class, 'index'])->middleware('module:folio_billing')->middleware('role:admin');
+            Route::get('/hotel/night-audit/show', [HotelNightAuditController::class, 'show'])->middleware('module:folio_billing')->middleware('role:admin');
+            Route::post('/hotel/night-audit/run', [HotelNightAuditController::class, 'run'])->middleware('module:folio_billing')->middleware('role:admin');
+            Route::post('/hotel/night-audit/{hotelNightAudit}/close', [HotelNightAuditController::class, 'close'])->middleware('module:folio_billing')->middleware('role:admin');
+            Route::post('/hotel/night-audit/{hotelNightAudit}/reopen', [HotelNightAuditController::class, 'reopen'])->middleware('module:folio_billing')->middleware('role:admin');
+            // Seasonal / dynamic pricing rules (admin, gated by rooms module).
+            Route::get('/hotel/rate-rules', [HotelRateRuleController::class, 'index'])->middleware('module:rooms');
+            Route::get('/hotel/rate-rules/resolve', [HotelRateRuleController::class, 'resolve'])->middleware('module:rooms')->middleware('role:admin');
+            Route::post('/hotel/rate-rules', [HotelRateRuleController::class, 'store'])->middleware('module:rooms')->middleware('role:admin');
+            Route::put('/hotel/rate-rules/{hotelRateRule}', [HotelRateRuleController::class, 'update'])->middleware('module:rooms')->middleware('role:admin');
+            Route::delete('/hotel/rate-rules/{hotelRateRule}', [HotelRateRuleController::class, 'destroy'])->middleware('module:rooms')->middleware('role:admin');
+            Route::post('/hotel/rate-rules/bulk', [HotelRateRuleController::class, 'bulk'])->middleware('module:rooms')->middleware('role:admin');
             Route::post('/catering-events', [CateringEventController::class, 'store'])->middleware('module:events');
             Route::put('/catering-events/{cateringEvent}', [CateringEventController::class, 'update'])->middleware('module:events');
             Route::delete('/catering-events/{cateringEvent}', [CateringEventController::class, 'destroy'])->middleware('module:events');
@@ -724,6 +990,59 @@ Route::prefix('v1')->group(function () {
             Route::post('/catering-menu-templates', [CateringMenuTemplateController::class, 'store'])->middleware('module:bulk_menus');
             Route::put('/catering-menu-templates/{menuTemplate}', [CateringMenuTemplateController::class, 'update'])->middleware('module:bulk_menus');
             Route::delete('/catering-menu-templates/{menuTemplate}', [CateringMenuTemplateController::class, 'destroy'])->middleware('module:bulk_menus');
+            // Catering ops — equipment fleet, staff, issues, delivery, payments.
+            Route::post('/catering-equipment', [CateringEquipmentController::class, 'store'])->middleware('module:events');
+            Route::put('/catering-equipment/{cateringEquipment}', [CateringEquipmentController::class, 'update'])->middleware('module:events');
+            Route::delete('/catering-equipment/{cateringEquipment}', [CateringEquipmentController::class, 'destroy'])->middleware('module:events');
+            Route::post('/catering-staff', [CateringStaffController::class, 'store'])->middleware('module:events');
+            Route::put('/catering-staff/{cateringStaffAssignment}', [CateringStaffController::class, 'update'])->middleware('module:events');
+            Route::delete('/catering-staff/{cateringStaffAssignment}', [CateringStaffController::class, 'destroy'])->middleware('module:events');
+            Route::post('/catering-equipment-issues', [CateringEquipmentIssueController::class, 'store'])->middleware('module:events');
+            Route::put('/catering-equipment-issues/{cateringEquipmentIssue}', [CateringEquipmentIssueController::class, 'update'])->middleware('module:events');
+            Route::delete('/catering-equipment-issues/{cateringEquipmentIssue}', [CateringEquipmentIssueController::class, 'destroy'])->middleware('module:events');
+            Route::put('/catering-events/{cateringEvent}/delivery', [CateringDeliveryController::class, 'upsert'])->middleware('module:events');
+            Route::post('/catering-payments', [CateringPaymentController::class, 'store'])->middleware('module:events');
+            Route::delete('/catering-payments/{cateringPayment}', [CateringPaymentController::class, 'destroy'])->middleware('module:events');
+            // Catering expansion — admin mutations.
+            Route::post('/catering-events/{cateringEvent}/complete', [CateringEventController::class, 'complete'])->middleware('module:events');
+            Route::post('/catering-events/{cateringEvent}/apply-package', [CateringPackageController::class, 'apply'])->middleware('module:events');
+            Route::post('/catering-venues', [CateringVenueController::class, 'store'])->middleware('module:events');
+            Route::put('/catering-venues/{cateringVenue}', [CateringVenueController::class, 'update'])->middleware('module:events');
+            Route::delete('/catering-venues/{cateringVenue}', [CateringVenueController::class, 'destroy'])->middleware('module:events');
+            Route::post('/catering-packages', [CateringPackageController::class, 'store'])->middleware('module:events');
+            Route::put('/catering-packages/{cateringPackage}', [CateringPackageController::class, 'update'])->middleware('module:events');
+            Route::delete('/catering-packages/{cateringPackage}', [CateringPackageController::class, 'destroy'])->middleware('module:events');
+            Route::post('/catering-quotes', [CateringQuoteController::class, 'store'])->middleware('module:events');
+            Route::post('/catering-milestones', [CateringMilestoneController::class, 'store'])->middleware('module:events');
+            Route::put('/catering-milestones/{cateringMilestone}', [CateringMilestoneController::class, 'update'])->middleware('module:events');
+            Route::delete('/catering-milestones/{cateringMilestone}', [CateringMilestoneController::class, 'destroy'])->middleware('module:events');
+            Route::post('/catering-milestones/{cateringMilestone}/pay', [CateringMilestoneController::class, 'markPaid'])->middleware('module:events');
+            Route::put('/catering-events/{cateringEvent}/contract', [CateringContractController::class, 'upsert'])->middleware('module:events');
+            Route::post('/catering-costs', [CateringCostingController::class, 'store'])->middleware('module:events');
+            Route::put('/catering-costs/{cateringEventCost}', [CateringCostingController::class, 'update'])->middleware('module:events');
+            Route::delete('/catering-costs/{cateringEventCost}', [CateringCostingController::class, 'destroy'])->middleware('module:events');
+            Route::post('/catering-events/{cateringEvent}/recipes', [CateringCostingController::class, 'storeRecipeLine'])->middleware('module:events');
+            Route::delete('/catering-event-recipes/{cateringEventRecipe}', [CateringCostingController::class, 'destroyRecipeLine'])->middleware('module:events');
+            Route::post('/catering-production-plans', [CateringProductionController::class, 'store'])->middleware('module:events');
+            Route::put('/catering-production-plans/{cateringProductionPlan}', [CateringProductionController::class, 'update'])->middleware('module:events');
+            Route::delete('/catering-production-plans/{cateringProductionPlan}', [CateringProductionController::class, 'destroy'])->middleware('module:events');
+            Route::post('/catering-production-plans/{cateringProductionPlan}/generate', [CateringProductionController::class, 'generate'])->middleware('module:events');
+            Route::post('/catering-production-plans/{cateringProductionPlan}/complete', [CateringProductionController::class, 'complete'])->middleware('module:events');
+            Route::put('/catering-production-items/{cateringProductionItem}', [CateringProductionController::class, 'updateItem'])->middleware('module:events');
+            Route::post('/catering-events/{cateringEvent}/reserve', [CateringProductionController::class, 'reserve'])->middleware('module:events');
+            Route::post('/catering-events/{cateringEvent}/release-reservations', [CateringProductionController::class, 'releaseReservations'])->middleware('module:events');
+            Route::post('/catering-events/{cateringEvent}/consume-reservations', [CateringProductionController::class, 'consumeReservations'])->middleware('module:events');
+            Route::post('/catering-consumptions', [CateringProductionController::class, 'storeConsumption'])->middleware('module:events');
+            Route::delete('/catering-consumptions/{cateringConsumption}', [CateringProductionController::class, 'destroyConsumption'])->middleware('module:events');
+            Route::post('/catering-leftovers', [CateringProductionController::class, 'storeLeftover'])->middleware('module:events');
+            Route::delete('/catering-leftovers/{cateringLeftover}', [CateringProductionController::class, 'destroyLeftover'])->middleware('module:events');
+            Route::post('/catering-invoices', [CateringInvoiceController::class, 'store'])->middleware('module:events');
+            Route::post('/catering-invoices/{cateringEventInvoice}/pay', [CateringInvoiceController::class, 'markPaid'])->middleware('module:events');
+            Route::post('/catering-invoices/{cateringEventInvoice}/void', [CateringInvoiceController::class, 'void'])->middleware('module:events');
+            Route::delete('/catering-invoices/{cateringEventInvoice}', [CateringInvoiceController::class, 'destroy'])->middleware('module:events');
+            Route::post('/catering-refunds', [CateringRefundController::class, 'store'])->middleware('module:events');
+            Route::put('/catering-refunds/{cateringEventRefund}', [CateringRefundController::class, 'update'])->middleware('module:events');
+            Route::delete('/catering-refunds/{cateringEventRefund}', [CateringRefundController::class, 'destroy'])->middleware('module:events');
             // Grocery Store vertical — admin-only mutation.
             Route::post('/grocery/bulk-price-update', [GroceryController::class, 'bulkPriceUpdate'])->middleware('module:grocery_store');
             Route::post('/grocery/bundles', [GroceryController::class, 'storeBundle'])->middleware('module:grocery_store');
@@ -739,6 +1058,7 @@ Route::prefix('v1')->group(function () {
             Route::delete('/retail/promotions/{promotion}', [RetailController::class, 'destroyPromotion'])->middleware('module:retail_store');
             Route::post('/retail/promotions/bulk', [RetailController::class, 'bulkPromotions'])->middleware('module:retail_store');
             Route::put('/retail/loyalty-rules', [RetailController::class, 'updateLoyaltyRules'])->middleware('module:retail_store');
+            Route::post('/retail/products/{product}/variant-matrix', [RetailController::class, 'variantMatrixStore'])->middleware('module:variant_matrix');
             // Wholesale vertical — admin-only mutations.
             Route::post('/wholesale/salesmen', [WholesaleController::class, 'storeSalesman'])->middleware('module:wholesale_store');
             Route::put('/wholesale/salesmen/{salesman}', [WholesaleController::class, 'updateSalesman'])->middleware('module:wholesale_store');
@@ -754,8 +1074,55 @@ Route::prefix('v1')->group(function () {
             Route::post('/wholesale/cheques/bulk', [WholesaleController::class, 'bulkCheques'])->middleware('module:wholesale_store');
             Route::post('/wholesale/challans', [WholesaleController::class, 'storeChallan'])->middleware('module:wholesale_store');
             Route::patch('/wholesale/challans/{challan}/status', [WholesaleController::class, 'challanStatus'])->middleware('module:wholesale_store');
+            // Wholesale expansion — pricing engine mutations.
+            Route::post('/wholesale/price-tiers', [WholesalePricingController::class, 'storeTier'])->middleware('module:wholesale_store');
+            Route::put('/wholesale/price-tiers/{tier}', [WholesalePricingController::class, 'updateTier'])->middleware('module:wholesale_store');
+            Route::delete('/wholesale/price-tiers/{tier}', [WholesalePricingController::class, 'destroyTier'])->middleware('module:wholesale_store');
+            Route::post('/wholesale/customer-price-lists', [WholesalePricingController::class, 'storePriceList'])->middleware('module:wholesale_store');
+            Route::put('/wholesale/customer-price-lists/{priceList}', [WholesalePricingController::class, 'updatePriceList'])->middleware('module:wholesale_store');
+            Route::delete('/wholesale/customer-price-lists/{priceList}', [WholesalePricingController::class, 'destroyPriceList'])->middleware('module:wholesale_store');
+            Route::post('/wholesale/bulk-discounts', [WholesalePricingController::class, 'storeBulkDiscount'])->middleware('module:wholesale_store');
+            Route::put('/wholesale/bulk-discounts/{bulkDiscount}', [WholesalePricingController::class, 'updateBulkDiscount'])->middleware('module:wholesale_store');
+            Route::delete('/wholesale/bulk-discounts/{bulkDiscount}', [WholesalePricingController::class, 'destroyBulkDiscount'])->middleware('module:wholesale_store');
+            // Wholesale expansion — network mutations.
+            Route::post('/wholesale/territories', [WholesaleNetworkController::class, 'storeTerritory'])->middleware('module:wholesale_store');
+            Route::put('/wholesale/territories/{territory}', [WholesaleNetworkController::class, 'updateTerritory'])->middleware('module:wholesale_store');
+            Route::delete('/wholesale/territories/{territory}', [WholesaleNetworkController::class, 'destroyTerritory'])->middleware('module:wholesale_store');
+            Route::post('/wholesale/distributors', [WholesaleNetworkController::class, 'storeDistributor'])->middleware('module:wholesale_store');
+            Route::put('/wholesale/distributors/{customer}', [WholesaleNetworkController::class, 'updateDistributor'])->middleware('module:wholesale_store');
+            Route::patch('/wholesale/customers/{customer}/credit', [WholesaleNetworkController::class, 'updateCredit'])->middleware('module:wholesale_store');
+            Route::post('/wholesale/vehicles', [WholesaleNetworkController::class, 'storeVehicle'])->middleware('module:wholesale_store');
+            Route::put('/wholesale/vehicles/{vehicle}', [WholesaleNetworkController::class, 'updateVehicle'])->middleware('module:wholesale_store');
+            Route::delete('/wholesale/vehicles/{vehicle}', [WholesaleNetworkController::class, 'destroyVehicle'])->middleware('module:wholesale_store');
+            // Wholesale expansion — sales orders + fulfilment.
+            Route::post('/wholesale/sales-orders', [WholesaleOrderController::class, 'store'])->middleware('module:wholesale_store');
+            Route::post('/wholesale/salesman-orders', [WholesaleOrderController::class, 'storeSalesmanOrder'])->middleware('module:wholesale_store');
+            Route::post('/wholesale/sales-orders/{order}/confirm', [WholesaleOrderController::class, 'confirm'])->middleware('module:wholesale_store');
+            Route::post('/wholesale/sales-orders/{order}/cancel', [WholesaleOrderController::class, 'cancel'])->middleware('module:wholesale_store');
+            Route::post('/wholesale/sales-orders/{order}/shipments', [WholesaleOrderController::class, 'storeShipment'])->middleware('module:wholesale_store');
+            Route::patch('/wholesale/shipments/{shipment}', [WholesaleOrderController::class, 'updateShipment'])->middleware('module:wholesale_store');
+            Route::post('/wholesale/shipments/{shipment}/challan', [WholesaleOrderController::class, 'shipmentChallan'])->middleware('module:wholesale_store');
+            Route::post('/wholesale/quotations/{quotation}/to-sales-order', [WholesaleOrderController::class, 'quotationToOrder'])->middleware('module:wholesale_store');
+            // Wholesale expansion — returns.
+            Route::post('/wholesale/sales-returns', [WholesaleReturnController::class, 'storeSalesReturn'])->middleware('module:wholesale_store');
+            Route::post('/wholesale/supplier-returns', [WholesaleReturnController::class, 'storeSupplierReturn'])->middleware('module:wholesale_store');
+            // Wholesale expansion — credit operations.
+            Route::post('/wholesale/customers/{customer}/payments', [WholesaleCreditController::class, 'recordPayment'])->middleware('module:wholesale_store');
+            Route::post('/wholesale/credit/reminders/generate', [WholesaleCreditController::class, 'generateReminders'])->middleware('module:wholesale_store');
+            Route::patch('/wholesale/credit/reminders/{reminder}', [WholesaleCreditController::class, 'updateReminder'])->middleware('module:wholesale_store');
+            Route::post('/wholesale/credit/reminders/{reminder}/send', [WholesaleCreditController::class, 'sendReminder'])->middleware('module:wholesale_store');
+            // Wholesale expansion — inventory.
+            Route::post('/wholesale/warehouses', [WholesaleInventoryController::class, 'storeWarehouse'])->middleware('module:wholesale_store');
+            Route::put('/wholesale/warehouses/{branch}', [WholesaleInventoryController::class, 'updateWarehouse'])->middleware('module:wholesale_store');
+            Route::post('/wholesale/stock-transfers', [StockTransferController::class, 'store'])->middleware('module:wholesale_store');
+            // Wholesale expansion — commissions.
+            Route::patch('/wholesale/commissions/{commission}/status', [WholesaleReportController::class, 'updateCommissionStatus'])->middleware('module:wholesale_store');
+            // Wholesale expansion — B2B portal tokens.
+            Route::post('/wholesale/customers/{customer}/portal-token', [WholesalePortalController::class, 'issueToken'])->middleware('module:wholesale_store');
+            Route::delete('/wholesale/customers/{customer}/portal-token', [WholesalePortalController::class, 'revokeToken'])->middleware('module:wholesale_store');
+            Route::put('/wholesale/customers/{customer}/portal-password', [WholesalePortalController::class, 'setPassword'])->middleware('module:wholesale_store');
             // Garments vertical (admin mutations — gated by the garments module flags).
-            Route::post('/garments/products/{product}/variant-matrix', [GarmentsController::class, 'variantMatrixStore'])->middleware('module:variant_matrix');
+            Route::post('/garments/products/{product}/variant-matrix', [GarmentsController::class, 'variantMatrixStore'])->middleware('module:garments_store');
             Route::put('/garments/products/{product}/tags', [GarmentsController::class, 'updateProductTags'])->middleware('module:season_collections');
             Route::post('/garments/clearance', [GarmentsController::class, 'clearanceBulk'])->middleware('module:season_collections');
             Route::put('/garments/exchange-policy', [GarmentsController::class, 'updateExchangePolicy'])->middleware('module:exchange_policy');
@@ -767,6 +1134,81 @@ Route::prefix('v1')->group(function () {
             Route::post('/garments/gift-vouchers', [GarmentsController::class, 'storeGiftVoucher'])->middleware('module:gift_vouchers');
             Route::post('/garments/gift-vouchers/redeem', [GarmentsController::class, 'redeemGiftVoucher'])->middleware('module:gift_vouchers');
             Route::post('/garments/gift-vouchers/{giftVoucher}/void', [GarmentsController::class, 'voidGiftVoucher'])->middleware('module:gift_vouchers');
+            // Garments expansion — masters.
+            Route::post('/garments/sizes', [GarmentsCatalogController::class, 'storeSize'])->middleware('module:garments_store');
+            Route::put('/garments/sizes/{garmentSize}', [GarmentsCatalogController::class, 'updateSize'])->middleware('module:garments_store');
+            Route::delete('/garments/sizes/{garmentSize}', [GarmentsCatalogController::class, 'destroySize'])->middleware('module:garments_store');
+            Route::post('/garments/colors', [GarmentsCatalogController::class, 'storeColor'])->middleware('module:garments_store');
+            Route::put('/garments/colors/{garmentColor}', [GarmentsCatalogController::class, 'updateColor'])->middleware('module:garments_store');
+            Route::delete('/garments/colors/{garmentColor}', [GarmentsCatalogController::class, 'destroyColor'])->middleware('module:garments_store');
+            Route::post('/garments/fabrics', [GarmentsCatalogController::class, 'storeFabric'])->middleware('module:garments_store');
+            Route::put('/garments/fabrics/{garmentFabric}', [GarmentsCatalogController::class, 'updateFabric'])->middleware('module:garments_store');
+            Route::delete('/garments/fabrics/{garmentFabric}', [GarmentsCatalogController::class, 'destroyFabric'])->middleware('module:garments_store');
+            Route::post('/garments/styles', [GarmentsCatalogController::class, 'storeStyle'])->middleware('module:garments_store');
+            Route::put('/garments/styles/{garmentStyle}', [GarmentsCatalogController::class, 'updateStyle'])->middleware('module:garments_store');
+            Route::delete('/garments/styles/{garmentStyle}', [GarmentsCatalogController::class, 'destroyStyle'])->middleware('module:garments_store');
+            Route::post('/garments/collections', [GarmentsCatalogController::class, 'storeCollection'])->middleware('module:garments_store');
+            Route::put('/garments/collections/{garmentCollection}', [GarmentsCatalogController::class, 'updateCollection'])->middleware('module:garments_store');
+            Route::delete('/garments/collections/{garmentCollection}', [GarmentsCatalogController::class, 'destroyCollection'])->middleware('module:garments_store');
+            Route::post('/garments/size-charts', [GarmentsCatalogController::class, 'storeSizeChart'])->middleware('module:garments_store');
+            Route::put('/garments/size-charts/{garmentSizeChart}', [GarmentsCatalogController::class, 'updateSizeChart'])->middleware('module:garments_store');
+            Route::delete('/garments/size-charts/{garmentSizeChart}', [GarmentsCatalogController::class, 'destroySizeChart'])->middleware('module:garments_store');
+            // Garments expansion — tailoring, measurements, alterations, custom orders, payments.
+            Route::post('/garments/measurement-profiles', [GarmentsTailoringController::class, 'storeMeasurementProfile'])->middleware('module:tailoring');
+            Route::put('/garments/measurement-profiles/{profile}', [GarmentsTailoringController::class, 'updateMeasurementProfile'])->middleware('module:tailoring');
+            Route::delete('/garments/measurement-profiles/{profile}', [GarmentsTailoringController::class, 'destroyMeasurementProfile'])->middleware('module:tailoring');
+            Route::post('/garments/custom-orders', [GarmentsTailoringController::class, 'storeCustomOrder'])->middleware('module:tailoring');
+            Route::patch('/garments/custom-orders/{customOrder}/status', [GarmentsTailoringController::class, 'customOrderStatus'])->middleware('module:tailoring');
+            Route::post('/garments/custom-orders/{customOrder}/payment', [GarmentsTailoringController::class, 'customOrderPayment'])->middleware('module:tailoring');
+            Route::post('/garments/alterations', [GarmentsTailoringController::class, 'storeAlteration'])->middleware('module:tailoring');
+            Route::patch('/garments/alterations/{alteration}/status', [GarmentsTailoringController::class, 'alterationStatus'])->middleware('module:tailoring');
+            Route::get('/garments/tailoring/{order}/payments', [GarmentsTailoringController::class, 'tailoringPayments'])->middleware('module:tailoring');
+            Route::post('/garments/tailoring/{order}/payment', [GarmentsTailoringController::class, 'storeTailoringPayment'])->middleware('module:tailoring');
+            // Garments expansion — seasonal pricing + markdowns.
+            Route::post('/garments/seasonal-prices', [GarmentsPricingController::class, 'storeSeasonalPrice'])->middleware('module:season_collections');
+            Route::put('/garments/seasonal-prices/{seasonalPrice}', [GarmentsPricingController::class, 'updateSeasonalPrice'])->middleware('module:season_collections');
+            Route::delete('/garments/seasonal-prices/{seasonalPrice}', [GarmentsPricingController::class, 'destroySeasonalPrice'])->middleware('module:season_collections');
+            Route::post('/garments/seasonal-prices/{seasonalPrice}/apply', [GarmentsPricingController::class, 'applySeasonalPrice'])->middleware('module:season_collections');
+            Route::post('/garments/seasonal-prices/{seasonalPrice}/end', [GarmentsPricingController::class, 'endSeasonalPrice'])->middleware('module:season_collections');
+            Route::post('/garments/markdowns', [GarmentsPricingController::class, 'storeMarkdown'])->middleware('module:season_collections');
+            Route::put('/garments/markdowns/{markdown}', [GarmentsPricingController::class, 'updateMarkdown'])->middleware('module:season_collections');
+            Route::delete('/garments/markdowns/{markdown}', [GarmentsPricingController::class, 'destroyMarkdown'])->middleware('module:season_collections');
+            Route::post('/garments/markdowns/{markdown}/apply', [GarmentsPricingController::class, 'applyMarkdown'])->middleware('module:season_collections');
+            Route::post('/garments/markdowns/{markdown}/end', [GarmentsPricingController::class, 'endMarkdown'])->middleware('module:season_collections');
+            // Garments expansion — merchandising (lookbooks, bundles, loyalty).
+            Route::post('/garments/lookbooks', [GarmentsMerchandisingController::class, 'storeLookbook'])->middleware('module:garments_store');
+            Route::put('/garments/lookbooks/{lookbook}', [GarmentsMerchandisingController::class, 'updateLookbook'])->middleware('module:garments_store');
+            Route::delete('/garments/lookbooks/{lookbook}', [GarmentsMerchandisingController::class, 'destroyLookbook'])->middleware('module:garments_store');
+            Route::post('/garments/lookbooks/{lookbook}/items', [GarmentsMerchandisingController::class, 'addLookbookItem'])->middleware('module:garments_store');
+            Route::delete('/garments/lookbooks/{lookbook}/items/{item}', [GarmentsMerchandisingController::class, 'removeLookbookItem'])->middleware('module:garments_store');
+            Route::post('/garments/bundles', [GarmentsMerchandisingController::class, 'storeBundle'])->middleware('module:garments_store');
+            Route::put('/garments/bundles/{bundle}', [GarmentsMerchandisingController::class, 'updateBundle'])->middleware('module:garments_store');
+            Route::delete('/garments/bundles/{bundle}', [GarmentsMerchandisingController::class, 'destroyBundle'])->middleware('module:garments_store');
+            Route::post('/garments/loyalty-tiers', [GarmentsMerchandisingController::class, 'storeLoyaltyTier'])->middleware('module:garments_store');
+            Route::put('/garments/loyalty-tiers/{loyaltyTier}', [GarmentsMerchandisingController::class, 'updateLoyaltyTier'])->middleware('module:garments_store');
+            Route::delete('/garments/loyalty-tiers/{loyaltyTier}', [GarmentsMerchandisingController::class, 'destroyLoyaltyTier'])->middleware('module:garments_store');
+            // Garments expansion — supply chain.
+            Route::post('/garments/fabric-stocks', [GarmentsSupplyController::class, 'storeFabricStock'])->middleware('module:garments_store');
+            Route::post('/garments/fabric-stocks/{fabricStock}/movement', [GarmentsSupplyController::class, 'fabricMovement'])->middleware('module:garments_store');
+            Route::post('/garments/production-orders', [GarmentsSupplyController::class, 'storeProductionOrder'])->middleware('module:garments_store');
+            Route::put('/garments/production-orders/{productionOrder}', [GarmentsSupplyController::class, 'updateProductionOrder'])->middleware('module:garments_store');
+            Route::patch('/garments/production-orders/{productionOrder}/status', [GarmentsSupplyController::class, 'productionStatus'])->middleware('module:garments_store');
+            Route::post('/garments/purchase-plans', [GarmentsSupplyController::class, 'storePurchasePlan'])->middleware('module:garments_store');
+            Route::put('/garments/purchase-plans/{purchasePlan}', [GarmentsSupplyController::class, 'updatePurchasePlan'])->middleware('module:garments_store');
+            Route::patch('/garments/purchase-plans/{purchasePlan}/status', [GarmentsSupplyController::class, 'purchasePlanStatus'])->middleware('module:garments_store');
+            Route::post('/garments/transfers', [GarmentsSupplyController::class, 'storeTransfer'])->middleware('module:garments_store');
+            Route::post('/garments/transfers/{transfer}/receive', [GarmentsSupplyController::class, 'receiveTransfer'])->middleware('module:garments_store');
+            Route::post('/garments/transfers/{transfer}/cancel', [GarmentsSupplyController::class, 'cancelTransfer'])->middleware('module:garments_store');
+            Route::post('/garments/commission-rules', [GarmentsSupplyController::class, 'storeCommissionRule'])->middleware('module:garments_store');
+            Route::put('/garments/commission-rules/{commissionRule}', [GarmentsSupplyController::class, 'updateCommissionRule'])->middleware('module:garments_store');
+            Route::delete('/garments/commission-rules/{commissionRule}', [GarmentsSupplyController::class, 'destroyCommissionRule'])->middleware('module:garments_store');
+            Route::patch('/garments/commission-records/{commissionRecord}/pay', [GarmentsSupplyController::class, 'payCommissionRecord'])->middleware('module:garments_store');
+            Route::post('/garments/consignment-stocks', [GarmentsSupplyController::class, 'storeConsignmentStock'])->middleware('module:garments_store');
+            Route::post('/garments/consignment-stocks/{consignmentStock}/sell', [GarmentsSupplyController::class, 'sellConsignmentStock'])->middleware('module:garments_store');
+            Route::post('/garments/consignment-stocks/{consignmentStock}/return', [GarmentsSupplyController::class, 'returnConsignmentStock'])->middleware('module:garments_store');
+            // Garments expansion — variant stock + per-variant barcode.
+            Route::post('/garments/variants/{variant}/stock', [GarmentsController::class, 'adjustVariantStock'])->middleware('module:garments_store');
+            Route::post('/garments/variants/{variant}/barcode', [GarmentsController::class, 'generateVariantBarcode'])->middleware('module:garments_store');
 
             // Electronics vertical — admin-only mutations (gated by electronics_store).
             Route::post('/electronics/serials', [ElectronicsController::class, 'registerSerial'])->middleware('module:electronics_store');
@@ -777,14 +1219,44 @@ Route::prefix('v1')->group(function () {
             Route::post('/electronics/repairs', [ElectronicsController::class, 'storeRepair'])->middleware('module:electronics_store');
             Route::put('/electronics/repairs/{repairJob}', [ElectronicsController::class, 'updateRepair'])->middleware('module:electronics_store');
             Route::patch('/electronics/repairs/{repairJob}/status', [ElectronicsController::class, 'repairStatus'])->middleware('module:electronics_store');
-            Route::post('/electronics/repairs/{repairJob}/parts', [ElectronicsController::class, 'storeRepairPart'])->middleware('module:electronics_store');
-            Route::delete('/electronics/repairs/{repairJob}/parts/{part}', [ElectronicsController::class, 'destroyRepairPart'])->middleware('module:electronics_store');
             Route::post('/electronics/repairs/{repairJob}/advance', [ElectronicsController::class, 'repairAdvance'])->middleware('module:electronics_store');
             Route::post('/electronics/installments', [ElectronicsController::class, 'storeInstallment'])->middleware('module:electronics_store');
             Route::patch('/electronics/installments/{installmentPlan}/status', [ElectronicsController::class, 'installmentStatus'])->middleware('module:electronics_store');
             Route::post('/electronics/installments/{installmentPlan}/payments', [ElectronicsController::class, 'storeInstallmentPayment'])->middleware('module:electronics_store');
             Route::post('/electronics/trade-ins', [ElectronicsController::class, 'storeTradeIn'])->middleware('module:electronics_store');
             Route::patch('/electronics/trade-ins/{tradeIn}/void', [ElectronicsController::class, 'voidTradeIn'])->middleware('module:electronics_store');
+            // Electronics expansion — admin mutations.
+            Route::post('/electronics/device-models', [ElectronicsCatalogController::class, 'storeDeviceModel'])->middleware('module:electronics_store');
+            Route::put('/electronics/device-models/{deviceModel}', [ElectronicsCatalogController::class, 'updateDeviceModel'])->middleware('module:electronics_store');
+            Route::delete('/electronics/device-models/{deviceModel}', [ElectronicsCatalogController::class, 'destroyDeviceModel'])->middleware('module:electronics_store');
+            Route::post('/electronics/service-centers', [ElectronicsCatalogController::class, 'storeServiceCenter'])->middleware('module:electronics_store');
+            Route::put('/electronics/service-centers/{serviceCenter}', [ElectronicsCatalogController::class, 'updateServiceCenter'])->middleware('module:electronics_store');
+            Route::delete('/electronics/service-centers/{serviceCenter}', [ElectronicsCatalogController::class, 'destroyServiceCenter'])->middleware('module:electronics_store');
+            Route::post('/electronics/technicians', [ElectronicsCatalogController::class, 'storeTechnician'])->middleware('module:electronics_store');
+            Route::put('/electronics/technicians/{technician}', [ElectronicsCatalogController::class, 'updateTechnician'])->middleware('module:electronics_store');
+            Route::delete('/electronics/technicians/{technician}', [ElectronicsCatalogController::class, 'destroyTechnician'])->middleware('module:electronics_store');
+            Route::post('/electronics/bundles', [ElectronicsCatalogController::class, 'storeBundle'])->middleware('module:electronics_store');
+            Route::put('/electronics/bundles/{productBundle}', [ElectronicsCatalogController::class, 'updateBundle'])->middleware('module:electronics_store');
+            Route::delete('/electronics/bundles/{productBundle}', [ElectronicsCatalogController::class, 'destroyBundle'])->middleware('module:electronics_store');
+            Route::post('/electronics/serials/{serial}/activate', [ElectronicsDeviceController::class, 'activate'])->middleware('module:electronics_store');
+            Route::post('/electronics/purchases/{purchase}/serials', [ElectronicsDeviceController::class, 'receivePurchaseSerials'])->middleware('module:electronics_store');
+            Route::put('/electronics/serials/{serial}/condition', [ElectronicsDeviceController::class, 'updateCondition'])->middleware('module:electronics_store');
+            Route::post('/electronics/serials/{serial}/refurbish', [ElectronicsDeviceController::class, 'refurbish'])->middleware('module:electronics_store');
+            Route::post('/electronics/serials/{serial}/scrap', [ElectronicsDeviceController::class, 'scrap'])->middleware('module:electronics_store');
+            Route::put('/electronics/serials/{serial}/supplier-warranty', [ElectronicsDeviceController::class, 'supplierWarranty'])->middleware('module:electronics_store');
+            Route::post('/electronics/warranty-claims', [ElectronicsWarrantyController::class, 'storeClaim'])->middleware('module:electronics_store');
+            Route::patch('/electronics/warranty-claims/{warrantyClaim}/status', [ElectronicsWarrantyController::class, 'updateClaimStatus'])->middleware('module:electronics_store');
+            Route::post('/electronics/repairs/{repairJob}/inspect', [ElectronicsRepairController::class, 'inspect'])->middleware('module:electronics_store');
+            Route::post('/electronics/repairs/{repairJob}/estimate', [ElectronicsRepairController::class, 'estimate'])->middleware('module:electronics_store');
+            Route::post('/electronics/repairs/{repairJob}/approval', [ElectronicsRepairController::class, 'approve'])->middleware('module:electronics_store');
+            Route::post('/electronics/repairs/{repairJob}/assign', [ElectronicsRepairController::class, 'assign'])->middleware('module:electronics_store');
+            Route::post('/electronics/repairs/{repairJob}/deliver', [ElectronicsRepairController::class, 'deliver'])->middleware('module:electronics_store');
+            Route::post('/electronics/repairs/{repairJob}/parts', [ElectronicsRepairController::class, 'addPart'])->middleware('module:electronics_store');
+            Route::delete('/electronics/repairs/{repairJob}/parts/{part}', [ElectronicsRepairController::class, 'removePart'])->middleware('module:electronics_store');
+            Route::post('/electronics/trade-ins/evaluate', [ElectronicsTradeInController::class, 'evaluate'])->middleware('module:electronics_store');
+            Route::post('/electronics/rma', [ElectronicsRmaController::class, 'store'])->middleware('module:electronics_store');
+            Route::patch('/electronics/rma/{rmaRequest}/status', [ElectronicsRmaController::class, 'updateStatus'])->middleware('module:electronics_store');
+            Route::post('/electronics/installments/{installmentPlan}/approve', [ElectronicsFinanceController::class, 'approve'])->middleware('module:electronics_store');
 
             // Universal Device Hub — admin manages hardware (register, update,
             // revoke, activate, remote logout, activity history).
@@ -1011,6 +1483,37 @@ Route::prefix('v1')->group(function () {
             Route::get('/reports/customers/outstanding', [CustomerReportController::class, 'outstanding']);
             Route::get('/reports/customers/inactive', [CustomerReportController::class, 'inactive']);
             Route::get('/reports/customers/{customer}/history', [CustomerReportController::class, 'history']);
+
+            // GENERAL business vertical — flexible service & billing engine.
+            // Service orders (fixed / hourly / recurring), recurring invoices
+            // (self-generating schedules) and custom fields (user-defined data).
+            // Each is gated by its own module so only the general vertical (or an
+            // admin override) can reach it — no other vertical is affected.
+            Route::get('/service-orders', [ServiceOrderController::class, 'index'])->middleware('module:service_orders');
+            Route::get('/service-orders/{serviceOrder}', [ServiceOrderController::class, 'show'])->middleware('module:service_orders');
+            Route::post('/service-orders', [ServiceOrderController::class, 'store'])->middleware('module:service_orders');
+            Route::put('/service-orders/{serviceOrder}', [ServiceOrderController::class, 'update'])->middleware('module:service_orders');
+            Route::delete('/service-orders/{serviceOrder}', [ServiceOrderController::class, 'destroy'])->middleware('module:service_orders');
+            Route::patch('/service-orders/{serviceOrder}/status', [ServiceOrderController::class, 'status'])->middleware('module:service_orders');
+            Route::post('/service-orders/{serviceOrder}/convert', [ServiceOrderController::class, 'convert'])->middleware('module:service_orders');
+
+            Route::get('/recurring-invoices', [RecurringInvoiceController::class, 'index'])->middleware('module:recurring_invoices');
+            Route::get('/recurring-invoices/{recurringInvoice}', [RecurringInvoiceController::class, 'show'])->middleware('module:recurring_invoices');
+            Route::post('/recurring-invoices', [RecurringInvoiceController::class, 'store'])->middleware('module:recurring_invoices');
+            Route::put('/recurring-invoices/{recurringInvoice}', [RecurringInvoiceController::class, 'update'])->middleware('module:recurring_invoices');
+            Route::delete('/recurring-invoices/{recurringInvoice}', [RecurringInvoiceController::class, 'destroy'])->middleware('module:recurring_invoices');
+            Route::patch('/recurring-invoices/{recurringInvoice}/status', [RecurringInvoiceController::class, 'status'])->middleware('module:recurring_invoices');
+            Route::post('/recurring-invoices/{recurringInvoice}/generate', [RecurringInvoiceController::class, 'generateNow'])->middleware('module:recurring_invoices');
+
+            Route::get('/custom-fields', [CustomFieldController::class, 'index'])->middleware('module:custom_fields');
+            Route::post('/custom-fields', [CustomFieldController::class, 'store'])->middleware('module:custom_fields');
+            // Static sub-resource — MUST be registered before the {definition}
+            // wildcard so route-model binding does not resolve "values" as a
+            // definition id (which would 404).
+            Route::get('/custom-fields/values', [CustomFieldController::class, 'values'])->middleware('module:custom_fields');
+            Route::put('/custom-fields/values', [CustomFieldController::class, 'saveValues'])->middleware('module:custom_fields');
+            Route::put('/custom-fields/{definition}', [CustomFieldController::class, 'update'])->middleware('module:custom_fields');
+            Route::delete('/custom-fields/{definition}', [CustomFieldController::class, 'destroy'])->middleware('module:custom_fields');
         });
     });
 });

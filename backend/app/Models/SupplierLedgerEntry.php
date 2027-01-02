@@ -15,6 +15,7 @@ class SupplierLedgerEntry extends Model
         'type',
         'amount',
         'balance_after',
+        'due_date',
         'reference',
         'description',
         'user_id',
@@ -23,6 +24,7 @@ class SupplierLedgerEntry extends Model
     protected $casts = [
         'amount' => 'decimal:2',
         'balance_after' => 'decimal:2',
+        'due_date' => 'date',
     ];
 
     public function supplier(): BelongsTo

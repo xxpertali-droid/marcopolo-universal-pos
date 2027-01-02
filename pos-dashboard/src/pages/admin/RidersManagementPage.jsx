@@ -117,7 +117,7 @@ export default function RidersManagementPage() {
   return (
     <div className="p-6 max-w-7xl mx-auto space-y-6">
       <ModuleHeader accent="restaurant" icon="truck" title={t("riders.riderManagement")} subtitle={t("riders.manageDeliveryRidersAvailabilityVehicleDetails")}>
-        <PrimaryBtn onClick={openNew} className="!bg-white !text-crimson-700 hover:!bg-white/90">+ New Rider</PrimaryBtn>
+        <PrimaryBtn onClick={openNew} className="!bg-white !text-crimson-700 hover:!bg-white/90">{t("riders.newRider")}</PrimaryBtn>
       </ModuleHeader>
 
       {error && <ErrorBanner message={error} />}
@@ -144,13 +144,13 @@ export default function RidersManagementPage() {
           <div className="overflow-x-auto">
             <table className="w-full text-sm">
               <thead>
-                <tr className="bg-slate-50 text-left text-xs uppercase tracking-wide text-slate-500">
+                <tr className="bg-slate-50 text-start text-xs uppercase tracking-wide text-slate-500">
                   <th className="px-5 py-3 w-10"><SelectionCheckbox {...sel.headerProps} label={t('bulk.selectAll')} /></th>
                   <th className="px-5 py-3">{t('riders.riderColumn')}</th>
                   <th className="px-5 py-3">{t('riders.contactColumn')}</th>
                   <th className="px-5 py-3">{t('common.vehicle')}</th>
                   <th className="px-5 py-3">{t('common.status')}</th>
-                  <th className="px-5 py-3 text-right">{t('common.actions')}</th>
+                  <th className="px-5 py-3 text-end">{t('common.actions')}</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">

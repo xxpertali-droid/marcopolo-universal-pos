@@ -160,13 +160,13 @@ export default function RecipesPage() {
           <div className="overflow-x-auto">
             <table className="w-full text-sm">
               <thead>
-                <tr className="bg-slate-50 text-left text-xs uppercase tracking-wide text-slate-500">
+                <tr className="bg-slate-50 text-start text-xs uppercase tracking-wide text-slate-500">
                   <th className="px-5 py-3 w-10"><SelectionCheckbox {...sel.headerProps} label={t('bulk.selectAll')} /></th>
                   <th className="px-5 py-3">{t('common.name')}</th>
                   <th className="px-5 py-3">{t('recipes.yieldColumn')}</th>
                   <th className="px-5 py-3">{t('recipes.ingredientsColumn')}</th>
-                  <th className="px-5 py-3 text-right">{t('recipes.costColumn')}</th>
-                  <th className="px-5 py-3 text-right">{t('common.actions')}</th>
+                  <th className="px-5 py-3 text-end">{t('recipes.costColumn')}</th>
+                  <th className="px-5 py-3 text-end">{t('common.actions')}</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">

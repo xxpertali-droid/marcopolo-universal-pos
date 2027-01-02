@@ -41,12 +41,19 @@ export const NAV = [
       { label: 'Bakery', tk: 'nav.bakery', icon: 'purchase', path: '/admin/bakery', module: 'cake_orders' },
       { label: 'Medical', tk: 'nav.medical', icon: 'management', path: '/admin/medical', module: 'prescriptions' },
       { label: 'Hotel', tk: 'nav.hotel', icon: 'branch', path: '/admin/hotel', module: 'rooms' },
-      { label: 'Catering', tk: 'nav.catering', icon: 'tag', path: '/admin/catering', module: 'events' },
+      // Gated by `bulk_menus` (catering-UNIQUE) — NOT `events`, which is shared
+      // with the Hotel vertical (banquet engine) and would leak the Catering
+      // page into a Hotel install.
+      { label: 'Catering', tk: 'nav.catering', icon: 'tag', path: '/admin/catering', module: 'bulk_menus' },
       { label: 'Grocery Store', tk: 'nav.grocery', icon: 'cart', path: '/admin/grocery', module: 'grocery_store' },
       { label: 'Retail Store', tk: 'nav.retail', icon: 'box', path: '/admin/retail', module: 'retail_store' },
       { label: 'Electronics Store', tk: 'nav.electronics', icon: 'management', path: '/admin/electronics', module: 'electronics_store' },
       { label: 'Wholesale Store', tk: 'nav.wholesale', icon: 'cart', path: '/admin/wholesale', module: 'wholesale_store' },
-      { label: 'Garments', tk: 'nav.garments', icon: 'box', path: '/admin/garments', module: 'variant_matrix' },
+      // Gated by `garments_store` (garments-UNIQUE) — NOT `variant_matrix`,
+      // which is shared with the Retail vertical (size × colour bulk matrix)
+      // and would leak the Garments page into a Retail install.
+      { label: 'Garments', tk: 'nav.garments', icon: 'box', path: '/admin/garments', module: 'garments_store' },
+      { label: 'General Business', tk: 'nav.generalBusiness', icon: 'settings', path: '/admin/general', module: 'service_orders' },
     ],
   },
   {

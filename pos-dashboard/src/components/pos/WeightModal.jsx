@@ -82,7 +82,7 @@ export default function WeightModal({ product, initial, onClose, onConfirm }) {
         </div>
         <p className="mb-4 text-sm text-slate-600">
           <span className="font-semibold">{product?.name}</span>
-          <span className="ml-2 text-xs text-slate-400">{fmt(unitPrice)} / {baseUnit}</span>
+          <span className="ms-2 text-xs text-slate-400">{fmt(unitPrice)} / {baseUnit}</span>
         </p>
 
         <label className="mb-1 block text-xs font-semibold uppercase tracking-wide text-slate-400">

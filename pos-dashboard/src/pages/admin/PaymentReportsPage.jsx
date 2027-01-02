@@ -56,7 +56,7 @@ export default function PaymentReportsPage() {
           <thead>
             <tr className="border-b border-slate-100 bg-slate-50/60">
               <th className={thCls}>{t('common.date')}</th><th className={thCls}>{t('payments.type')}</th><th className={thCls}>{t('payments.party')}</th>
-              <th className={thCls}>{t('payments.reference')}</th><th className={`${thCls} text-right`}>{t('common.amount')}</th><th className={`${thCls} text-right`}>{t('payments.balanceAfter')}</th>
+              <th className={thCls}>{t('payments.reference')}</th><th className={`${thCls} text-end`}>{t('common.amount')}</th><th className={`${thCls} text-end`}>{t('payments.balanceAfter')}</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-100">
@@ -66,8 +66,8 @@ export default function PaymentReportsPage() {
                 <td className={tdCls}><span className={`rounded-full px-2 py-0.5 text-[10px] font-semibold uppercase ${p.party_type === 'customer' ? 'bg-navy-50 text-navy' : 'bg-crimson-50 text-crimson-700'}`}>{partyLabel(p.party_type)}</span></td>
                 <td className={`${tdCls} font-medium text-slate-900`}>{p.party}</td>
                 <td className={`${tdCls} text-slate-500`}>{p.reference || '—'}</td>
-                <td className={`${tdCls} text-right font-semibold text-emerald-600`}>{fmt(p.amount)}</td>
-                <td className={`${tdCls} text-right text-slate-500`}>{fmt(p.balance_after)}</td>
+                <td className={`${tdCls} text-end font-semibold text-emerald-600`}>{fmt(p.amount)}</td>
+                <td className={`${tdCls} text-end text-slate-500`}>{fmt(p.balance_after)}</td>
               </tr>
             ))}
           </tbody>

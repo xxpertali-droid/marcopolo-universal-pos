@@ -77,7 +77,7 @@ export default function BakeryWastageTab() {
   return (
     <div className="space-y-4">
       <div className="flex items-center justify-between">
-        <p className="text-sm text-slate-500">End-of-day write-offs. Recording a wastage deducts the product&apos;s stock.</p>
+        <p className="text-sm text-slate-500">{t("bakeryWastage.description")}</p>
         <PrimaryBtn onClick={openNew} className="!bg-white !text-amber-700 ring-1 ring-amber-200 hover:!bg-amber-50">+ {t("bakeryWastage.recordWastage")}</PrimaryBtn>
       </div>
 
@@ -103,13 +103,13 @@ export default function BakeryWastageTab() {
           <div className="overflow-x-auto">
             <table className="w-full text-sm">
               <thead>
-                <tr className="bg-slate-50 text-left text-xs uppercase tracking-wide text-slate-500">
+                <tr className="bg-slate-50 text-start text-xs uppercase tracking-wide text-slate-500">
                   <th className="px-5 py-3">{t('common.date')}</th>
                   <th className="px-5 py-3">{t('common.product')}</th>
                   <th className="px-5 py-3">{t('common.qty')}</th>
                   <th className="px-5 py-3">{t('common.reason')}</th>
                   <th className="px-5 py-3">{t('common.value')}</th>
-                  <th className="px-5 py-3 text-right">{t('common.actions')}</th>
+                  <th className="px-5 py-3 text-end">{t('common.actions')}</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">

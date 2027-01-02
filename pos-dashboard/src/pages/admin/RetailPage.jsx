@@ -2,6 +2,8 @@ import { useCallback, useEffect, useState } from 'react'
 import api from '../../api/client.js'
 import { Card, EmptyState, inputCls, labelCls, PrimaryBtn, GhostBtn, fmt } from '../../components/ui.jsx'
 import { ModuleHeader, ModuleTabs, ModuleTable, moduleTd, moduleTdRight, moduleTdMuted } from '../../components/admin/ModuleShell.jsx'
+import VariantMatrixTab from '../../components/admin/VariantMatrixTab.jsx'
+import LabelPrintModal from '../../components/products/LabelPrintModal.jsx'
 import { useBusiness } from '../../context/BusinessContext.jsx'
 import { matchesBusinessType } from '../../utils/business.js'
 import { useLocale } from '../../i18n/LocaleContext.jsx'
@@ -17,13 +19,17 @@ import { bulk, bulkEdit } from '../../utils/bulkApi.js'
 // Retail Store vertical (module: retail_store):
 //  1. Seasonal promotions (CRUD, auto-applied at billing)
 //  2. Loyalty / membership rules (earn & redeem configurable)
-//  3. Retail reports (top sellers, variant stock, loyalty ledger, promotion performance)
-//  Barcode label printing lives in the Products tab (LabelPrintModal).
+//  3. Membership tiers / customer groups (discount %, credit limit, loyalty multiplier)
+//  4. Size × colour variant matrix (shared with garments via VariantMatrixTab)
+//  5. Barcode label printing (size choice + live preview via LabelPrintModal)
+//  6. Retail reports (top sellers, variant stock, loyalty ledger, promotion performance)
 const toList = (d) => (Array.isArray(d) ? d : (d?.rows || d?.items || []))
 const TABS = [
   { id: 'promos', key: 'retail.tabPromotions', icon: 'tag' },
   { id: 'loyalty', key: 'retail.tabLoyalty', icon: 'users' },
   { id: 'groups', key: 'retail.tabGroups', icon: 'users' },
+  { id: 'variants', key: 'retail.tabVariants', icon: 'grid' },
+  { id: 'labels', key: 'retail.tabLabels', icon: 'print' },
   { id: 'reports', key: 'retail.tabReports', icon: 'reports' },
 ]
 
@@ -37,6 +43,8 @@ export default function RetailPage() {
       {tab === 'promos' && <PromotionsTab />}
       {tab === 'loyalty' && <LoyaltyTab />}
       {tab === 'groups' && <GroupsTab />}
+      {tab === 'variants' && <VariantMatrixTab endpointBase="/retail/products" titleKey="retail.matrixTitle" hintKey="retail.matrixHint" labels={{ product: t('common.product'), sizesHint: t('retail.sizesHint'), coloursHint: t('retail.coloursHint'), stockPerVariant: t('retail.stockPerVariant'), pricePerVariant: t('retail.pricePerVariant'), createMatrix: t('retail.createMatrix'), creating: t('retail.creating') }} />}
+      {tab === 'labels' && <LabelsTab />}
       {tab === 'reports' && <ReportsTab />}
     </div>
   )
@@ -223,7 +231,7 @@ function PromotionsTab() {
                 <button onClick={() => toggle(p)} className={`rounded-full px-2.5 py-0.5 text-xs font-medium ring-1 ring-inset ${p.is_active ? 'bg-emerald-50 text-emerald-700 ring-emerald-200/70' : 'bg-slate-100 text-slate-500 ring-slate-200/70'}`}>
                   {p.is_active ? t('retail.on') : t('retail.off')}
                 </button>
-                <button onClick={() => remove(p)} className="ml-2 text-xs font-medium text-rose-600 hover:underline">{t('common.delete')}</button>
+                <button onClick={() => remove(p)} className="ms-2 text-xs font-medium text-rose-600 hover:underline">{t('common.delete')}</button>
               </td>
             </tr>
           ))}
@@ -290,7 +298,7 @@ function LoyaltyTab() {
 function GroupsTab() {
   const { t } = useLocale()
   const [rows, setRows] = useState([])
-  const [form, setForm] = useState({ name: '', code: '', discount_percent: '0', credit_limit: '' })
+  const [form, setForm] = useState({ name: '', code: '', discount_percent: '0', loyalty_multiplier: '1', tier_min_spend: '', credit_limit: '' })
   const [error, setError] = useState('')
   const [msg, setMsg] = useState('')
   const [busy, setBusy] = useState(false)
@@ -310,10 +318,12 @@ function GroupsTab() {
         name: form.name.trim(),
         code: form.code.trim(),
         discount_percent: Number(form.discount_percent) || 0,
+        loyalty_multiplier: Number(form.loyalty_multiplier) || 1,
+        tier_min_spend: form.tier_min_spend === '' ? null : Number(form.tier_min_spend),
         credit_limit: form.credit_limit === '' ? null : Number(form.credit_limit),
       })
       setMsg(t('retail.msgGroupCreated'))
-      setForm({ name: '', code: '', discount_percent: '0', credit_limit: '' })
+      setForm({ name: '', code: '', discount_percent: '0', loyalty_multiplier: '1', tier_min_spend: '', credit_limit: '' })
       await load()
     } catch (e2) {
       setError(e2.response?.data?.message || t('retail.errCreateGroup'))
@@ -334,10 +344,12 @@ function GroupsTab() {
     <Card className="p-5">
       <h3 className="text-base font-semibold text-slate-800 mb-1">{t('retail.groupsTitle')}</h3>
       <p className="text-xs text-slate-400 mb-4">{t('retail.groupsDesc')}</p>
-      <form onSubmit={create} className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
+      <form onSubmit={create} className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
         <div><label htmlFor="cg-name" className={labelCls}>{t('common.name')}</label><input id="cg-name" className={inputCls} value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} required /></div>
         <div><label htmlFor="cg-code" className={labelCls}>{t('common.code')}</label><input id="cg-code" className={inputCls} value={form.code} onChange={(e) => setForm({ ...form, code: e.target.value })} required placeholder="vip" /></div>
         <div><label htmlFor="cg-discount" className={labelCls}>{t('retail.groupDiscount')}</label><input id="cg-discount" type="number" step="0.01" min="0" max="100" className={inputCls} value={form.discount_percent} onChange={(e) => setForm({ ...form, discount_percent: e.target.value })} /></div>
+        <div><label htmlFor="cg-mult" className={labelCls}>{t('retail.loyaltyMultiplier')}</label><input id="cg-mult" type="number" step="0.01" min="0" max="10" className={inputCls} value={form.loyalty_multiplier} onChange={(e) => setForm({ ...form, loyalty_multiplier: e.target.value })} /></div>
+        <div><label htmlFor="cg-minspend" className={labelCls}>{t('retail.tierMinSpend')}</label><input id="cg-minspend" type="number" step="0.01" min="0" className={inputCls} value={form.tier_min_spend} onChange={(e) => setForm({ ...form, tier_min_spend: e.target.value })} placeholder="—" /></div>
         <div><label htmlFor="cg-credit" className={labelCls}>{t('bulk.fieldCreditLimit')}</label><input id="cg-credit" type="number" step="0.01" min="0" className={inputCls} value={form.credit_limit} onChange={(e) => setForm({ ...form, credit_limit: e.target.value })} placeholder="—" /></div>
         <div className="flex items-end"><PrimaryBtn disabled={busy}>{t('common.add')}</PrimaryBtn></div>
       </form>
@@ -345,7 +357,7 @@ function GroupsTab() {
       {error && <p className="text-sm text-rose-600 mt-3">{error}</p>}
       <div className="mt-6">
         <ModuleTable
-          headers={[t('common.name'), t('common.code'), { label: t('retail.groupDiscount'), right: true }, { label: t('bulk.fieldCreditLimit'), right: true }, { label: t('retail.groupMembers'), right: true }, { label: t('common.status'), right: true }]}
+          headers={[t('common.name'), t('common.code'), { label: t('retail.groupDiscount'), right: true }, { label: t('retail.loyaltyMultiplier'), right: true }, { label: t('bulk.fieldCreditLimit'), right: true }, { label: t('retail.groupMembers'), right: true }, { label: t('common.status'), right: true }]}
           empty={rows.length === 0 ? t('retail.noGroups') : null}
         >
           {rows.map((g) => (
@@ -353,18 +365,79 @@ function GroupsTab() {
               <td className={moduleTd}>{g.name}</td>
               <td className={moduleTdMuted}>{g.code}</td>
               <td className={`${moduleTdRight} font-semibold text-navy`}>{Number(g.discount_percent) > 0 ? `${g.discount_percent}%` : '—'}</td>
+              <td className={moduleTdRight}>{Number(g.loyalty_multiplier ?? 1) !== 1 ? `${g.loyalty_multiplier}×` : '—'}</td>
               <td className={moduleTdRight}>{g.credit_limit != null ? fmt(g.credit_limit) : '—'}</td>
               <td className={moduleTdRight}>{g.customers_count ?? 0}</td>
               <td className={`${moduleTdRight} text-center`}>
                 <span className={`rounded-full px-2.5 py-0.5 text-xs font-medium ring-1 ring-inset ${g.is_active ? 'bg-emerald-50 text-emerald-700 ring-emerald-200/70' : 'bg-slate-100 text-slate-500 ring-slate-200/70'}`}>
                   {g.is_active ? t('retail.on') : t('retail.off')}
                 </span>
-                <button onClick={() => remove(g)} className="ml-2 text-xs font-medium text-rose-600 hover:underline">{t('common.delete')}</button>
+                <button onClick={() => remove(g)} className="ms-2 text-xs font-medium text-rose-600 hover:underline">{t('common.delete')}</button>
               </td>
             </tr>
           ))}
         </ModuleTable>
       </div>
+    </Card>
+  )
+}
+
+// ---- Label printing --------------------------------------------------------
+function LabelsTab() {
+  const { t } = useLocale()
+  const { businessType } = useBusiness()
+  const [products, setProducts] = useState([])
+  const [selected, setSelected] = useState([])
+  const [error, setError] = useState('')
+  const [loading, setLoading] = useState(false)
+  const [labelsOpen, setLabelsOpen] = useState(false)
+
+  const load = useCallback(async () => {
+    setLoading(true); setError('')
+    try {
+      const r = await api.get('/products', { params: { per_page: 500, ...(businessType ? { business_type: businessType } : {}) } })
+      setProducts(toList(r.data?.data).filter((x) => matchesBusinessType(x, businessType)))
+    } catch (e) { setError(e.response?.data?.message || t('retail.errLoadProducts')) } finally { setLoading(false) }
+  }, [businessType, t])
+  useEffect(() => { load() }, [load])
+
+  const toggle = (p) => setSelected((s) => (s.some((x) => x.id === p.id) ? s.filter((x) => x.id !== p.id) : [...s, p]))
+  const selectedIds = new Set(selected.map((x) => x.id))
+  const printable = products.filter((p) => selectedIds.has(p.id))
+
+  return (
+    <Card className="p-5">
+      <div className="flex flex-wrap items-center justify-between gap-3 mb-1">
+        <h3 className="text-base font-semibold text-slate-800">{t('retail.labelsTitle')}</h3>
+        <button onClick={() => setLabelsOpen(true)} disabled={printable.length === 0} className="rounded-xl bg-navy px-4 py-2.5 text-sm font-semibold text-white hover:bg-navy-700 disabled:opacity-50">
+          {t('labels.button')} ({printable.length})
+        </button>
+      </div>
+      <p className="text-xs text-slate-400 mb-4">{t('retail.labelsHint')}</p>
+      {error && <p className="text-sm text-rose-600 mb-3">{error}</p>}
+      {loading ? <p className="text-sm text-slate-400">{t('common.loading')}…</p> : (
+        products.length === 0 ? <EmptyState title={t('retail.noProducts')} sub={t('retail.noProductsSub')} />
+          : (
+            <div className="overflow-auto rounded-lg border border-slate-200">
+              <div className="overflow-x-auto"><table className="w-full text-sm">
+                <thead className="bg-slate-50 text-slate-500 text-start">
+                  <tr><th className="px-3 py-2 font-medium"><input type="checkbox" checked={printable.length === products.length && products.length > 0} onChange={() => setSelected(printable.length === products.length ? [] : products)} /></th><th className="px-3 py-2 font-medium">{t('common.product')}</th><th className="px-3 py-2 font-medium">{t('retail.barcode')}</th><th className="px-3 py-2 font-medium text-end">{t('common.price')}</th></tr>
+                </thead>
+                <tbody>
+                  {products.map((p) => (
+                    <tr key={p.id} className="border-t border-slate-100">
+                      <td className="px-3 py-2"><input type="checkbox" checked={selectedIds.has(p.id)} onChange={() => toggle(p)} /></td>
+                      <td className="px-3 py-2 text-slate-700">{p.name}</td>
+                      <td className="px-3 py-2 text-slate-500">{p.barcode || p.sku || '—'}</td>
+                      <td className="px-3 py-2 text-end">{fmt(p.selling_price ?? p.price ?? 0)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table></div>
+            </div>
+          )
+      )}
+      {labelsOpen && <LabelPrintModal products={printable} onClose={() => setLabelsOpen(false)} />}
     </Card>
   )
 }

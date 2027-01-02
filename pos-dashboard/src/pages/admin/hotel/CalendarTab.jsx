@@ -114,7 +114,7 @@ export default function CalendarTab() {
               {/* Room rows */}
               {rooms.map((room) => (
                 <div key={room.id} className="grid grid-cols-[120px_repeat(7,1fr)] border-b border-slate-100 last:border-0">
-                  <div className="px-3 py-2 flex items-center gap-2 border-r border-slate-100">
+                  <div className="px-3 py-2 flex items-center gap-2 border-e border-slate-100">
                     <div className="min-w-0">
                       <p className="text-sm font-semibold text-slate-800 truncate">Room {room.number}</p>
                       <p className="text-[10px] text-slate-400 truncate">{room.type}{room.floor ? ` · F${room.floor}` : ''}</p>
@@ -123,7 +123,7 @@ export default function CalendarTab() {
                   {days.map((d) => {
                     const list = byRoomDay[`${room.id}|${d}`] || []
                     return (
-                      <div key={d} className={`px-1 py-1 border-r border-slate-50 last:border-0 min-h-[54px] ${d === todayLocal() ? 'bg-navy-50/40' : ''}`}>
+                      <div key={d} className={`px-1 py-1 border-e border-slate-50 last:border-0 min-h-[54px] ${d === todayLocal() ? 'bg-navy-50/40' : ''}`}>
                         {list.length === 0 ? (
                           <div className="h-full rounded-md bg-slate-50" />
                         ) : (
@@ -132,7 +132,7 @@ export default function CalendarTab() {
                               <button
                                 key={r.id}
                                 onClick={() => setSelected(r)}
-                                className={`w-full text-left rounded-md px-1.5 py-1 text-[11px] font-medium leading-tight ring-1 ${RES_COLORS[r.status] || RES_COLORS.reserved}`}
+                                className={`w-full text-start rounded-md px-1.5 py-1 text-[11px] font-medium leading-tight ring-1 ${RES_COLORS[r.status] || RES_COLORS.reserved}`}
                                 title={`${r.guest_name} · ${r.room?.number || ''} · ${r.status}`}
                               >
                                 <span className="block truncate">{r.guest_name}</span>

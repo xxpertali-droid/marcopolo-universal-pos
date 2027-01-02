@@ -31,7 +31,7 @@ class Backup extends Model
     public function getPathAttribute(): ?string
     {
         return $this->filename
-            ? storage_path('app/backups/'.$this->filename)
+            ? app(\App\Services\BackupService::class)->dir().DIRECTORY_SEPARATOR.$this->filename
             : null;
     }
 

@@ -35,7 +35,7 @@ export default function BakeryProductionTab({ recipes = [], onChanged }) {
       setRows(toList(r.data?.data))
       setError('')
     } catch (e) {
-      setError(errMsg(e) || 'Could not load production orders.')
+      setError(errMsg(e) || t('bakery.couldNotLoadProductionOrders'))
     } finally { setLoading(false) }
   }, [])
 
@@ -68,7 +68,7 @@ export default function BakeryProductionTab({ recipes = [], onChanged }) {
     try {
       await api.post(`/bakery/production-orders/${id}/${action}`, body)
       await refresh(id)
-    } catch (e) { setError(errMsg(e) || 'Action failed.') } finally { setBusy(false) }
+    } catch (e) { setError(errMsg(e) || t('common.actionFailed')) } finally { setBusy(false) }
   }
 
   const create = async (e) => {
@@ -84,7 +84,7 @@ export default function BakeryProductionTab({ recipes = [], onChanged }) {
       setShowNew(false)
       setNewForm({ recipe_id: '', planned_qty: '1', scheduled_date: '' })
       await refresh(r.data?.data?.id)
-    } catch (e2) { setError(errMsg(e2) || 'Could not create production order.') } finally { setBusy(false) }
+    } catch (e2) { setError(errMsg(e2) || t('bakery.couldNotCreateProductionOrder')) } finally { setBusy(false) }
   }
 
   const recordStage = async (e) => {
@@ -139,14 +139,14 @@ export default function BakeryProductionTab({ recipes = [], onChanged }) {
           <div className="overflow-x-auto">
             <table className="w-full text-sm">
               <thead>
-                <tr className="bg-slate-50 text-left text-xs uppercase tracking-wide text-slate-500">
+                <tr className="bg-slate-50 text-start text-xs uppercase tracking-wide text-slate-500">
                   <th className="px-4 py-3">{t('bakery.orderNumber')}</th>
                   <th className="px-4 py-3">{t('bakery.finishedProduct')}</th>
-                  <th className="px-4 py-3 text-right">{t('bakery.planned')}</th>
-                  <th className="px-4 py-3 text-right">{t('bakery.produced')}</th>
-                  <th className="px-4 py-3 text-right">{t('bakery.costPerUnit')}</th>
+                  <th className="px-4 py-3 text-end">{t('bakery.planned')}</th>
+                  <th className="px-4 py-3 text-end">{t('bakery.produced')}</th>
+                  <th className="px-4 py-3 text-end">{t('bakery.costPerUnit')}</th>
                   <th className="px-4 py-3">{t('bakery.status')}</th>
-                  <th className="px-4 py-3 text-right">{t('bakery.actions')}</th>
+                  <th className="px-4 py-3 text-end">{t('bakery.actions')}</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
@@ -252,19 +252,19 @@ export default function BakeryProductionTab({ recipes = [], onChanged }) {
               <section className="mb-5">
                 <h3 className="text-sm font-semibold text-slate-700 mb-2">{t('bakery.availability')}</h3>
                 <table className="w-full text-xs">
-                  <thead><tr className="bg-slate-50 text-left text-slate-500">
+                  <thead><tr className="bg-slate-50 text-start text-slate-500">
                     <th className="px-3 py-2">{t('bakery.ingredients')}</th>
-                    <th className="px-3 py-2 text-right">{t('bakery.required')}</th>
-                    <th className="px-3 py-2 text-right">{t('bakery.onHand')}</th>
-                    <th className="px-3 py-2 text-right">{t('bakery.shortage')}</th>
+                    <th className="px-3 py-2 text-end">{t('bakery.required')}</th>
+                    <th className="px-3 py-2 text-end">{t('bakery.onHand')}</th>
+                    <th className="px-3 py-2 text-end">{t('bakery.shortage')}</th>
                   </tr></thead>
                   <tbody className="divide-y divide-slate-100">
                     {detail.availability.map((a) => (
                       <tr key={a.ingredient_product_id}>
                         <td className="px-3 py-2">{a.name}</td>
-                        <td className="px-3 py-2 text-right">{a.required_qty}</td>
-                        <td className="px-3 py-2 text-right">{a.on_hand}</td>
-                        <td className={`px-3 py-2 text-right ${a.shortage > 0 ? 'text-crimson-600 font-semibold' : 'text-emerald-600'}`}>{a.shortage}</td>
+                        <td className="px-3 py-2 text-end">{a.required_qty}</td>
+                        <td className="px-3 py-2 text-end">{a.on_hand}</td>
+                        <td className={`px-3 py-2 text-end ${a.shortage > 0 ? 'text-crimson-600 font-semibold' : 'text-emerald-600'}`}>{a.shortage}</td>
                       </tr>
                     ))}
                   </tbody>
@@ -293,10 +293,10 @@ export default function BakeryProductionTab({ recipes = [], onChanged }) {
                   <h4 className="text-sm font-semibold mb-2">{t('bakery.stage')}</h4>
                   <div className="grid grid-cols-3 gap-2">
                     <select value={stageForm.stage} onChange={(e) => setStageForm((f) => ({ ...f, stage: e.target.value }))} className={inputCls}>
-                      {['mixing', 'baking', 'cooling', 'finishing'].map((s) => <option key={s} value={s}>{s}</option>)}
+                      {['mixing', 'baking', 'cooling', 'finishing'].map((s) => <option key={s} value={s}>{t(`bakery.stage${s[0].toUpperCase()}${s.slice(1)}`)}</option>)}
                     </select>
-                    <input type="number" placeholder="Temp °C" value={stageForm.temperature_c} onChange={(e) => setStageForm((f) => ({ ...f, temperature_c: e.target.value }))} className={inputCls} />
-                    <input type="number" placeholder="Minutes" value={stageForm.duration_minutes} onChange={(e) => setStageForm((f) => ({ ...f, duration_minutes: e.target.value }))} className={inputCls} />
+                    <input type="number" placeholder={t('bakery.tempPlaceholder')} value={stageForm.temperature_c} onChange={(e) => setStageForm((f) => ({ ...f, temperature_c: e.target.value }))} className={inputCls} />
+                    <input type="number" placeholder={t('bakery.minutesPlaceholder')} value={stageForm.duration_minutes} onChange={(e) => setStageForm((f) => ({ ...f, duration_minutes: e.target.value }))} className={inputCls} />
                   </div>
                   <div className="flex justify-end mt-2">
                     <PrimaryBtn type="submit" disabled={busy}>{t('bakery.save')}</PrimaryBtn>
@@ -306,7 +306,7 @@ export default function BakeryProductionTab({ recipes = [], onChanged }) {
                 {detail.consumptions?.length === 0 && (
                   <div className="rounded-xl bg-slate-50 p-4">
                     <h4 className="text-sm font-semibold mb-2">{t('bakery.consume')}</h4>
-                    <p className="text-xs text-slate-500 mb-2">Records actual consumption (defaults to required) and deducts stock.</p>
+                    <p className="text-xs text-slate-500 mb-2">{t('bakery.consumeDescription')}</p>
                     <PrimaryBtn type="button" onClick={() => act(detail.id, 'consume')} disabled={busy}>{t('bakery.consume')}</PrimaryBtn>
                   </div>
                 )}

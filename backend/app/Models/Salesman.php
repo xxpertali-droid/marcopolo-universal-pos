@@ -10,12 +10,21 @@ class Salesman extends Model
 {
     use HasFactory;
 
-    protected $fillable = ['name', 'phone', 'commission_percent', 'business_type', 'is_active'];
+    protected $fillable = [
+        'name', 'phone', 'email', 'territory_id', 'commission_percent', 'monthly_target',
+        'business_type', 'is_active',
+    ];
 
     protected $casts = [
         'commission_percent' => 'decimal:2',
+        'monthly_target' => 'decimal:2',
         'is_active' => 'boolean',
     ];
+
+    public function territory(): \Illuminate\Database\Eloquent\Relations\BelongsTo
+    {
+        return $this->belongsTo(Territory::class);
+    }
 
     public function customers(): HasMany
     {

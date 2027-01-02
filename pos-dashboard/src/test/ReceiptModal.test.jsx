@@ -114,11 +114,12 @@ describe('ReceiptModal thermal layouts', () => {
     expect(scroll.className).toMatch(/min-h-0/)
   })
 
-  it('renders Urdu labels and RTL direction when the locale is ur', () => {
+  it('renders Urdu labels and RTL direction when the locale is ur', async () => {
     localStorage.setItem('marcopolo:locale', 'ur')
     wrap(<ReceiptModal {...baseProps} />)
+    // The Urdu dictionary is lazy-loaded on demand, so the labels arrive async.
     // Receipt labels translate to Urdu and the document flips to RTL.
-    expect(screen.getByText('انوائس')).toBeInTheDocument()
+    expect(await screen.findByText('انوائس')).toBeInTheDocument()
     expect(screen.getByText('کل')).toBeInTheDocument()
     expect(screen.getByText('رسید پرنٹ کریں')).toBeInTheDocument()
     expect(document.documentElement.getAttribute('dir')).toBe('rtl')

@@ -85,7 +85,9 @@ export default function RestaurantPosBar({ onContextChange, lastOrderId, autoSen
 
   useEffect(() => {
     refresh()
-    const id = setInterval(refresh, 8000)
+    // Skip polls while the tab is hidden (same policy as the notification
+    // poll): a backgrounded POS tab no longer hammers the layout endpoint.
+    const id = setInterval(() => { if (!document.hidden) refresh() }, 8000)
     return () => clearInterval(id)
   }, [refresh])
 
@@ -140,7 +142,7 @@ export default function RestaurantPosBar({ onContextChange, lastOrderId, autoSen
             {t.label}
           </button>
         ))}
-        <div className="ml-auto flex items-center gap-2">
+        <div className="ms-auto flex items-center gap-2">
           {lastOrderId && !autoSendKot && (
             <PrimaryBtn onClick={sendKot} disabled={sendingKot} className="!py-1.5 !px-3 !text-xs">
               {sendingKot ? t('restBar.sending') : kotStatus === 'sent' ? t('restBar.sent') : t('restBar.sendToKitchen')}
@@ -169,7 +171,7 @@ export default function RestaurantPosBar({ onContextChange, lastOrderId, autoSen
             <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-6 gap-2">
               {tables.filter((t) => t.floor === floor || (!t.floor && floor === 'Unassigned')).map((t) => (
                 <button key={t.id} onClick={() => pick(t)}
-                  className={`rounded-lg border p-2 text-left text-xs transition ${selected?.id === t.id ? 'ring-2 ring-navy border-navy' : 'border-slate-200 hover:border-navy'} ${STATUS_COLOR[t.status] || 'border-slate-200'}`}>
+                  className={`rounded-lg border p-2 text-start text-xs transition ${selected?.id === t.id ? 'ring-2 ring-navy border-navy' : 'border-slate-200 hover:border-navy'} ${STATUS_COLOR[t.status] || 'border-slate-200'}`}>
                   <div className="flex items-center justify-between">
                     <span className="font-semibold">{t.name}</span>
                     {readyForTable(t.id) && <span className="text-[10px] font-bold text-rose-600">{t('restBar.ready')}</span>}
@@ -182,7 +184,7 @@ export default function RestaurantPosBar({ onContextChange, lastOrderId, autoSen
           {selected && (
             <div className="flex items-center justify-between rounded-lg bg-slate-50 border border-slate-200 px-3 py-2">
               <p className="text-sm text-slate-700 font-medium">
-                {t('restBar.table')} {selected.name} {selected.floor ? `- ${t('restBar.floor')} ${selected.floor}` : ''} · {selected.capacity} {t('restBar.seats')}{readyForTable(selected.id) ? <span className="ml-2 text-xs font-bold text-rose-600">{t('restBar.orderReady')}</span> : null}
+                {t('restBar.table')} {selected.name} {selected.floor ? `- ${t('restBar.floor')} ${selected.floor}` : ''} · {selected.capacity} {t('restBar.seats')}{readyForTable(selected.id) ? <span className="ms-2 text-xs font-bold text-rose-600">{t('restBar.orderReady')}</span> : null}
               </p>
               <div className="flex items-center gap-2">
                 {selected.open_orders?.[0] && (

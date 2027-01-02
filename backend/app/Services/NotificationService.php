@@ -52,7 +52,11 @@ class NotificationService
      */
     public static function prefs(int $userId): array
     {
-        $user = User::find($userId);
+        return self::prefsFor(User::find($userId));
+    }
+
+    private static function prefsFor(?User $user): array
+    {
         $raw = $user ? ($user->notification_prefs ?? []) : [];
 
         return array_merge(self::DEFAULT_PREFS, is_array($raw) ? $raw : []);
@@ -69,6 +73,10 @@ class NotificationService
 
     /**
      * Create a notification for a single user (respects preferences).
+     *
+     * Pass the already-loaded `$user` when the caller has it (e.g. notifyRole)
+     * so preferences are read from the model instead of re-querying the users
+     * table once per recipient.
      */
     public static function notify(
         int $userId,
@@ -78,9 +86,11 @@ class NotificationService
         array $data = [],
         string $priority = 'normal',
         ?int $branchId = null,
-        ?string $dedupeKey = null
+        ?string $dedupeKey = null,
+        ?User $user = null
     ): ?UserNotification {
-        if (!self::wants($userId, $type)) {
+        $prefs = $user !== null ? self::prefsFor($user) : self::prefs($userId);
+        if (! (bool) ($prefs[self::prefKey($type)] ?? true)) {
             return null;
         }
 
@@ -128,7 +138,7 @@ class NotificationService
 
         $count = 0;
         foreach ($query->get() as $user) {
-            if (self::notify($user->id, $type, $title, $message, $data, $priority, $branchId, $dedupeKey)) {
+            if (self::notify($user->id, $type, $title, $message, $data, $priority, $branchId, $dedupeKey, $user)) {
                 $count++;
             }
         }

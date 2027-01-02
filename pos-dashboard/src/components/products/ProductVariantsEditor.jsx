@@ -114,7 +114,7 @@ export default function ProductVariantsEditor({ productId }) {
           </div>
           <div className="flex items-center gap-1">
             <button type="button" onClick={() => remove(i)} className="text-xs text-red-500 hover:text-red-700 hover:underline">{t('variants.remove')}</button>
-            <label className="ml-1 flex items-center gap-1 text-[11px] text-slate-500">
+            <label className="ms-1 flex items-center gap-1 text-[11px] text-slate-500">
               <input type="checkbox" checked={!!row.is_active} onChange={(e) => upd(i, 'is_active', e.target.checked)} className="h-3.5 w-3.5 rounded" /> {t('common.active')}
             </label>
           </div>

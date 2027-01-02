@@ -91,6 +91,8 @@ class WastageController extends Controller
 
     public function destroy(Wastage $wastage)
     {
+        $this->assertInActiveBusiness($wastage);
+
         $wastage->delete();
 
         return response()->json([

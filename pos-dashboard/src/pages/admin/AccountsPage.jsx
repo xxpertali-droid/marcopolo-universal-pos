@@ -143,18 +143,18 @@ export default function AccountsPage() {
             <thead>
               <tr className="border-b border-slate-100 bg-slate-50/60">
                 <th className={thCls}>{t('common.code')}</th><th className={thCls}>{t('common.name')}</th><th className={thCls}>{t('accounts.type')}</th>
-                <th className={`${thCls} text-right`}>{t('accounts.opening')}</th><th className={`${thCls} text-right`}>{t('accounts.transactions')}</th><th className={`${thCls} text-right`}>{t('customers.balance')}</th>
+                <th className={`${thCls} text-end`}>{t('accounts.opening')}</th><th className={`${thCls} text-end`}>{t('accounts.transactions')}</th><th className={`${thCls} text-end`}>{t('customers.balance')}</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
               {accounts.map((a) => (
                 <tr key={a.id} className="hover:bg-slate-50">
                   <td className={`${tdCls} font-mono text-xs text-slate-500`}>{a.code}</td>
-                  <td className={`${tdCls} font-medium text-slate-900`}>{a.name}{a.is_system ? <span className="ml-2 text-[10px] text-slate-400">{t('accounts.system')}</span> : ''}</td>
+                  <td className={`${tdCls} font-medium text-slate-900`}>{a.name}{a.is_system ? <span className="ms-2 text-[10px] text-slate-400">{t('accounts.system')}</span> : ''}</td>
                   <td className={tdCls}><span className={`rounded-full px-2 py-0.5 text-[10px] font-semibold uppercase ${typeBadge(a.type)}`}>{a.type}</span></td>
-                  <td className={`${tdCls} text-right text-slate-500`}>{fmt(a.opening_balance)}</td>
-                  <td className={`${tdCls} text-right text-slate-500`}>{a.transactions_count}</td>
-                  <td className={`${tdCls} text-right font-bold ${Number(a.balance) < 0 ? 'text-crimson-600' : 'text-slate-900'}`}>{fmt(a.balance)}</td>
+                  <td className={`${tdCls} text-end text-slate-500`}>{fmt(a.opening_balance)}</td>
+                  <td className={`${tdCls} text-end text-slate-500`}>{a.transactions_count}</td>
+                  <td className={`${tdCls} text-end font-bold ${Number(a.balance) < 0 ? 'text-crimson-600' : 'text-slate-900'}`}>{fmt(a.balance)}</td>
                 </tr>
               ))}
             </tbody>
@@ -234,7 +234,7 @@ export default function AccountsPage() {
                 <thead>
                   <tr className="border-b border-slate-100 bg-slate-50/60">
                     <th className={thCls}>{t('common.date')}</th><th className={thCls}>{t('accounts.description')}</th><th className={thCls}>{t('accounts.reference')}</th>
-                    <th className={`${thCls} text-right`}>{t('accounts.debit')}</th><th className={`${thCls} text-right`}>{t('accounts.credit')}</th><th className={`${thCls} text-right`}>{t('customers.balance')}</th>
+                    <th className={`${thCls} text-end`}>{t('accounts.debit')}</th><th className={`${thCls} text-end`}>{t('accounts.credit')}</th><th className={`${thCls} text-end`}>{t('customers.balance')}</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
@@ -243,9 +243,9 @@ export default function AccountsPage() {
                       <td className={`${tdCls} text-slate-500`}>{dt(it.date)}</td>
                       <td className={`${tdCls} text-slate-700`}>{it.description || '—'}</td>
                       <td className={`${tdCls} text-slate-500`}>{it.reference || '—'}</td>
-                      <td className={`${tdCls} text-right`}>{it.type === 'debit' ? fmt(it.amount) : ''}</td>
-                      <td className={`${tdCls} text-right`}>{it.type === 'credit' ? fmt(it.amount) : ''}</td>
-                      <td className={`${tdCls} text-right font-semibold`}>{fmt(it.balance)}</td>
+                      <td className={`${tdCls} text-end`}>{it.type === 'debit' ? fmt(it.amount) : ''}</td>
+                      <td className={`${tdCls} text-end`}>{it.type === 'credit' ? fmt(it.amount) : ''}</td>
+                      <td className={`${tdCls} text-end font-semibold`}>{fmt(it.balance)}</td>
                     </tr>
                   ))}
                 </tbody>

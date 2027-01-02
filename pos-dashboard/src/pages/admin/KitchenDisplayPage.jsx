@@ -13,6 +13,24 @@ const toItems = (ticket) => (Array.isArray(ticket.items) ? ticket.items : [])
 const ticketNo = (ticket) =>
   ticket.ticket_number || ticket.order_number || ticket.number || `#${ticket.id}`
 
+const ticketList = (ticket) => (Array.isArray(ticket.kitchen_tickets) ? ticket.kitchen_tickets : [])
+
+const KOT_STATUS_LABEL = {
+  pending: 'kitchenDisplay.kotPending',
+  preparing: 'kitchenDisplay.kotPreparing',
+  ready: 'kitchenDisplay.kotReady',
+  served: 'kitchenDisplay.kotServed',
+  cancelled: 'kitchenDisplay.kotCancelled',
+}
+
+const KOT_STATUS_COLOR = {
+  pending: 'bg-amber-100 text-amber-700',
+  preparing: 'bg-sky-100 text-sky-700',
+  ready: 'bg-emerald-100 text-emerald-700',
+  served: 'bg-slate-100 text-slate-500',
+  cancelled: 'bg-rose-100 text-rose-700',
+}
+
 const tableLabel = (ticket) => {
   const tb = ticket.table
   if (typeof tb === 'string' && tb) return tb
@@ -25,7 +43,9 @@ export default function KitchenDisplayPage() {
   const [tickets, setTickets] = useState([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
+  const [msg, setMsg] = useState('')
   const [busyId, setBusyId] = useState(null)
+  const [kotBusy, setKotBusy] = useState(null)
   // Local t("kitchenDisplay.itemDone") flags — there is no per-item endpoint yet, so marking an
   // {t("kitchenDisplay.itemDone")} is a visual-only toggle on this screen.
   const [doneItems, setDoneItems] = useState({})
@@ -49,11 +69,28 @@ export default function KitchenDisplayPage() {
   }
 
   const complete = async (ticket) => {
-    setBusyId(ticket.id); setError('')
+    setBusyId(ticket.id); setError(''); setMsg('')
     try {
       await api.patch(`/kitchen/tickets/${ticket.id}/complete`)
       await load()
     } catch (e) { setError(e.response?.data?.message || t("kitchenDisplay.couldNotCompleteTicket")) } finally { setBusyId(null) }
+  }
+
+  const advanceKot = async (kotId, status) => {
+    setKotBusy(`s:${kotId}`); setError(''); setMsg('')
+    try {
+      await api.patch(`/kitchen/kots/${kotId}/status`, { status })
+      await load()
+    } catch (e) { setError(e.response?.data?.message || t('kitchenDisplay.kotUpdateFailed')) } finally { setKotBusy(null) }
+  }
+
+  const reprintKot = async (kotId) => {
+    setKotBusy(`r:${kotId}`); setError(''); setMsg('')
+    try {
+      await api.patch(`/kitchen/kots/${kotId}/reprint`)
+      setMsg(t('kitchenDisplay.kotReprinted'))
+      await load()
+    } catch (e) { setError(e.response?.data?.message || t('kitchenDisplay.kotUpdateFailed')) } finally { setKotBusy(null) }
   }
 
   const openTickets = tickets.filter((tk) => {
@@ -70,6 +107,7 @@ export default function KitchenDisplayPage() {
       </ModuleHeader>
 
       {error && <ErrorBanner message={error} />}
+      {msg && <div className="rounded-xl bg-emerald-50 px-4 py-3 text-sm font-medium text-emerald-700 ring-1 ring-emerald-200">{msg}</div>}
 
       {loading ? (
         <Card><LoadingState label={t("kitchenDisplay.loadingTickets")} /></Card>
@@ -130,6 +168,54 @@ export default function KitchenDisplayPage() {
                     )
                   })}
                 </ul>
+
+                {ticketList(ticket).length > 0 && (
+                  <div className="mt-3 space-y-1.5 rounded-lg bg-slate-50 p-2">
+                    {ticketList(ticket).map((kt) => {
+                      const st = String(kt.status || 'pending').toLowerCase()
+                      const busy = Boolean(kotBusy && kotBusy.endsWith(`:${kt.id}`))
+                      return (
+                        <div key={kt.id} className="flex flex-wrap items-center gap-2 text-xs">
+                          <span className="font-semibold text-slate-700">{t('kitchenDisplay.kot')} {kt.kot_number}</span>
+                          {kt.station?.name && <span className="text-slate-400">{kt.station.name}</span>}
+                          <span className={`rounded-full px-1.5 py-0.5 text-[10px] font-bold uppercase ${KOT_STATUS_COLOR[st] || 'bg-slate-100 text-slate-600'}`}>
+                            {t(KOT_STATUS_LABEL[st] || 'kitchenDisplay.kotPending')}
+                          </span>
+                          <span className="ms-auto inline-flex items-center gap-1">
+                            {st === 'pending' && (
+                              <button
+                                type="button"
+                                onClick={() => advanceKot(kt.id, 'preparing')}
+                                disabled={busy}
+                                className="rounded-lg bg-white px-2 py-1 text-[11px] font-semibold text-sky-700 ring-1 ring-sky-200 hover:bg-sky-50 disabled:opacity-50"
+                              >
+                                {t('kitchenDisplay.start')}
+                              </button>
+                            )}
+                            {st === 'preparing' && (
+                              <button
+                                type="button"
+                                onClick={() => advanceKot(kt.id, 'ready')}
+                                disabled={busy}
+                                className="rounded-lg bg-emerald-50 px-2 py-1 text-[11px] font-semibold text-emerald-700 ring-1 ring-emerald-200 hover:bg-emerald-100 disabled:opacity-50"
+                              >
+                                {t('kitchenDisplay.markReady')}
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              onClick={() => reprintKot(kt.id)}
+                              disabled={busy}
+                              className="rounded-lg bg-white px-2 py-1 text-[11px] font-semibold text-slate-600 ring-1 ring-slate-200 hover:bg-slate-50 disabled:opacity-50"
+                            >
+                              {t('kitchenDisplay.reprint')}
+                            </button>
+                          </span>
+                        </div>
+                      )
+                    })}
+                  </div>
+                )}
 
                 <div className="mt-4 pt-3 border-t border-slate-100">
                   {!canComplete && (

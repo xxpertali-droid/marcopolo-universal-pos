@@ -2,12 +2,15 @@
 
 namespace App\Models;
 
+use App\Models\Concerns\ScopesToUserBranch;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class StockCount extends Model
 {
+    use ScopesToUserBranch;
+
     protected $fillable = [
         'branch_id', 'user_id', 'status', 'notes', 'started_at', 'completed_at',
     ];

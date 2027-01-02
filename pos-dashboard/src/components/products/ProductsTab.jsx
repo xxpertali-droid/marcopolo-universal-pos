@@ -42,6 +42,9 @@ export default function ProductsTab() {
   const [categories, setCategories] = useState([])
   const [meta, setMeta] = useState({ current_page: 1, last_page: 1, total: 0 })
   const [q, setQ] = useState('')
+  // Debounced search term: the table requests the API only once the admin
+  // pauses typing (300 ms) instead of firing a request on every keystroke.
+  const [debouncedQ, setDebouncedQ] = useState('')
   const [categorySlug, setCategorySlug] = useState('')
   const [lowOnly, setLowOnly] = useState(false)
   const [showInactive, setShowInactive] = useState(false)
@@ -74,7 +77,7 @@ export default function ProductsTab() {
   const load = useCallback(async (p) => {
     try {
       const params = { page: p, per_page: 10 }
-      if (q) params.q = q
+      if (debouncedQ) params.q = debouncedQ
       if (categorySlug) params.category = categorySlug
       if (lowOnly) params.low = 1
       // The active catalog is the canonical set; the preserved (deactivated)
@@ -90,7 +93,12 @@ export default function ProductsTab() {
     } catch (e) {
       setError(e.response?.data?.message || t('products.loadError'))
     }
-  }, [q, categorySlug, lowOnly, showInactive, businessType, t])
+  }, [debouncedQ, categorySlug, lowOnly, showInactive, businessType, t])
+
+  useEffect(() => {
+    const id = setTimeout(() => setDebouncedQ(q), 300)
+    return () => clearTimeout(id)
+  }, [q])
 
   useEffect(() => {
     api.get('/categories', { params: businessType ? { business_type: businessType } : undefined })
@@ -299,7 +307,7 @@ export default function ProductsTab() {
 
       <div className="bg-white rounded-2xl shadow-sm ring-1 ring-slate-200/60 overflow-hidden">
         <div className="overflow-x-auto">
-          <table className="w-full text-left text-sm">
+          <table className="w-full text-start text-sm">
             <thead>
               <tr className="text-[11px] uppercase tracking-wider text-slate-400 border-b border-slate-100">
                 <th className="px-5 py-3 font-semibold w-10">
@@ -309,11 +317,11 @@ export default function ProductsTab() {
                 <th className="px-5 py-3 font-semibold">{t('common.category')}</th>
                 <th className="px-5 py-3 font-semibold hidden lg:table-cell">{t('products.sku')}</th>
                 <th className="px-5 py-3 font-semibold hidden xl:table-cell">{t('products.barcode')}</th>
-                <th className="px-5 py-3 font-semibold text-right">{t('products.cost')}</th>
-                <th className="px-5 py-3 font-semibold text-right">{t('common.price')}</th>
-                <th className="px-5 py-3 font-semibold text-right">{t('products.stock')}</th>
+                <th className="px-5 py-3 font-semibold text-end">{t('products.cost')}</th>
+                <th className="px-5 py-3 font-semibold text-end">{t('common.price')}</th>
+                <th className="px-5 py-3 font-semibold text-end">{t('products.stock')}</th>
                 <th className="px-5 py-3 font-semibold text-center">{t('common.status')}</th>
-                <th className="px-5 py-3 font-semibold text-right">{t('common.actions')}</th>
+                <th className="px-5 py-3 font-semibold text-end">{t('common.actions')}</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
@@ -337,7 +345,7 @@ export default function ProductsTab() {
                     <td className="px-5 py-3">
                       <div className="flex items-center gap-2.5">
                         {p.image_url ? (
-                          <img src={p.image_url} alt="" className="h-10 w-10 rounded-xl object-cover bg-slate-100 ring-1 ring-slate-200/60" />
+                          <img src={p.image_url} alt="" loading="lazy" decoding="async" className="h-10 w-10 rounded-xl object-cover bg-slate-100 ring-1 ring-slate-200/60" />
                         ) : (
                           <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-gradient-to-br from-slate-50 to-slate-100 text-lg ring-1 ring-slate-200/60">{p.emoji || '☕'}</span>
                         )}
@@ -354,19 +362,19 @@ export default function ProductsTab() {
                     <td className="px-5 py-3 text-slate-500">{p.category?.name}</td>
                     <td className="px-5 py-3 text-slate-500 hidden lg:table-cell font-mono text-xs">{p.sku}</td>
                     <td className="px-5 py-3 text-slate-400 hidden xl:table-cell font-mono text-xs">{p.barcode || '—'}</td>
-                    <td className="px-5 py-3 text-right text-slate-500 tabular-nums">{fmt(Number(p.purchase_price))}</td>
-                    <td className="px-5 py-3 text-right font-semibold text-slate-900 tabular-nums">{fmt(Number(p.selling_price))}</td>
-                    <td className="px-5 py-3 text-right">
+                    <td className="px-5 py-3 text-end text-slate-500 tabular-nums">{fmt(Number(p.purchase_price))}</td>
+                    <td className="px-5 py-3 text-end font-semibold text-slate-900 tabular-nums">{fmt(Number(p.selling_price))}</td>
+                    <td className="px-5 py-3 text-end">
                       {isService ? (
                         <span className="font-semibold text-emerald-600">{t('productGrid.alwaysAvailable')}</span>
                       ) : (
                         <>
                           <span className={`font-semibold tabular-nums ${low ? 'text-amber-600' : 'text-slate-700'}`}>{fmtStock(p.stock_quantity)}</span>
-                          {low && <span className="ml-1.5 text-[10px] font-semibold uppercase text-amber-600 bg-amber-100 rounded-full px-1.5 py-0.5">{t('products.low')}</span>}
+                          {low && <span className="ms-1.5.5 text-[10px] font-semibold uppercase text-amber-600 bg-amber-100 rounded-full px-1.5 py-0.5">{t('products.low')}</span>}
                         </>
                       )}
                       {expiryDays !== null && (
-                        <span className={`ml-1.5 text-[10px] font-semibold uppercase rounded-full px-1.5 py-0.5 ${expiryDays < 0 ? 'bg-red-100 text-red-700' : 'bg-amber-100 text-amber-700'}`}>
+                        <span className={`ms-1.5.5 text-[10px] font-semibold uppercase rounded-full px-1.5 py-0.5 ${expiryDays < 0 ? 'bg-red-100 text-red-700' : 'bg-amber-100 text-amber-700'}`}>
                           {expiryDays < 0 ? t('products.expired') : t('products.expDays').replace('{days}', expiryDays)}
                         </span>
                       )}
@@ -376,13 +384,13 @@ export default function ProductsTab() {
                         {p.is_active ? t('common.active') : t('common.inactive')}
                       </span>
                     </td>
-                    <td className="px-5 py-3 text-right whitespace-nowrap">
-                      <button onClick={() => setViewing(p)} className="text-xs text-slate-500 hover:text-navy mr-3">{t('common.view')}</button>
-                      <button onClick={() => { setEditing(p); setFormOpen(true) }} className="text-xs text-slate-500 hover:text-emerald-700 mr-3">{t('common.edit')}</button>
-                      <button onClick={() => setAdjustFor(p)} className="text-xs text-slate-500 hover:text-amber-600 mr-3">{t('products.stockAction')}</button>
+                    <td className="px-5 py-3 text-end whitespace-nowrap">
+                      <button onClick={() => setViewing(p)} className="text-xs text-slate-500 hover:text-navy me-3">{t('common.view')}</button>
+                      <button onClick={() => { setEditing(p); setFormOpen(true) }} className="text-xs text-slate-500 hover:text-emerald-700 me-3">{t('common.edit')}</button>
+                      <button onClick={() => setAdjustFor(p)} className="text-xs text-slate-500 hover:text-amber-600 me-3">{t('products.stockAction')}</button>
                       {confirmDelete === p.id ? (
                         <>
-                          <button onClick={() => destroy(p.id)} className="text-xs font-semibold text-red-600 mr-2">{t('common.confirm')}</button>
+                          <button onClick={() => destroy(p.id)} className="text-xs font-semibold text-red-600 me-2">{t('common.confirm')}</button>
                           <button onClick={() => setConfirmDelete(null)} className="text-xs text-slate-500">{t('common.cancel')}</button>
                         </>
                       ) : (

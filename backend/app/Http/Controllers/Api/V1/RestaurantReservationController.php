@@ -93,29 +93,34 @@ class RestaurantReservationController extends Controller
             ], 422);
         }
 
-        $reservation = RestaurantReservation::create([
-            'restaurant_table_id' => $table->id,
-            'guest_name' => $data['guest_name'],
-            'guest_phone' => $data['guest_phone'] ?? null,
-            'guests_count' => $data['guests_count'] ?? 1,
-            'reserved_at' => $data['reserved_at'],
-            'notes' => $data['notes'] ?? null,
-            'status' => $data['status'] ?? 'reserved',
-            'deposit_amount' => $data['deposit_amount'] ?? 0,
-            'deposit_paid' => $data['deposit_paid'] ?? false,
-            'deposit_method' => $data['deposit_method'] ?? null,
-            'deposit_ref' => $data['deposit_ref'] ?? null,
-            'created_by' => $request->user()->id,
-            ...(\Illuminate\Support\Facades\Schema::hasColumn('restaurant_reservations', 'business_type') ? ['business_type' => \App\Models\Setting::activeBusinessType()] : []),
-        ]);
+        // Reservation + table status change commit together.
+        $reservation = DB::transaction(function () use ($data, $table, $request) {
+            $reservation = RestaurantReservation::create([
+                'restaurant_table_id' => $table->id,
+                'guest_name' => $data['guest_name'],
+                'guest_phone' => $data['guest_phone'] ?? null,
+                'guests_count' => $data['guests_count'] ?? 1,
+                'reserved_at' => $data['reserved_at'],
+                'notes' => $data['notes'] ?? null,
+                'status' => $data['status'] ?? 'reserved',
+                'deposit_amount' => $data['deposit_amount'] ?? 0,
+                'deposit_paid' => $data['deposit_paid'] ?? false,
+                'deposit_method' => $data['deposit_method'] ?? null,
+                'deposit_ref' => $data['deposit_ref'] ?? null,
+                'created_by' => $request->user()->id,
+                ...(\Illuminate\Support\Facades\Schema::hasColumn('restaurant_reservations', 'business_type') ? ['business_type' => \App\Models\Setting::activeBusinessType()] : []),
+            ]);
 
-        // A reservation that is due right now (or explicitly 'seated') marks the
-        // table reserved so the floor grid reflects the booking immediately.
-        if ($reservation->status === 'seated') {
-            $table->update(['status' => 'occupied']);
-        } elseif ($table->status === 'available') {
-            $table->update(['status' => 'reserved']);
-        }
+            // A reservation that is due right now (or explicitly 'seated') marks the
+            // table reserved so the floor grid reflects the booking immediately.
+            if ($reservation->status === 'seated') {
+                $table->update(['status' => 'occupied']);
+            } elseif ($table->status === 'available') {
+                $table->update(['status' => 'reserved']);
+            }
+
+            return $reservation;
+        });
 
         return response()->json([
             'success' => true,

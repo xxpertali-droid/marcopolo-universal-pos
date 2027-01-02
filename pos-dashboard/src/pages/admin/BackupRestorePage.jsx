@@ -225,7 +225,7 @@ export default function BackupRestorePage() {
 
   return (
     <div className="space-y-6">
-      <PageHeader title={t("backup.backupRestore")} subtitle="Full database + files backups, safety restore and retention.">
+      <PageHeader title={t("backup.backupRestore")} subtitle={t("backup.subtitle")}>
         <div className="flex items-center gap-2">
           <select value={createScope} onChange={(e) => setCreateScope(e.target.value)} className={inputCls + ' !w-auto'}>
             {SCOPES.map((s) => <option key={s} value={s}>{s}</option>)}
@@ -234,7 +234,7 @@ export default function BackupRestorePage() {
           {canManageConfig && (
             <>
               <input ref={uploadRef} type="file" accept=".zip,application/zip" className="hidden" onChange={pickUpload} />
-              <GhostBtn onClick={() => uploadRef.current?.click()} disabled={busy}>Upload &amp; Restore</GhostBtn>
+              <GhostBtn onClick={() => uploadRef.current?.click()} disabled={busy}>{t('backup.uploadRestore')}</GhostBtn>
             </>
           )}
         </div>

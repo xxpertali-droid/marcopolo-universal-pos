@@ -12,6 +12,9 @@ use App\Models\RepairJobPart;
 use App\Models\Setting;
 use App\Models\TradeIn;
 use App\Models\Warranty;
+use App\Models\WarrantyClaim;
+use App\Services\Electronics\DeviceLifecycleService;
+use App\Services\Electronics\ImeiValidator;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
@@ -43,11 +46,14 @@ class ElectronicsController extends Controller
      */
     public function serials(Request $request)
     {
-        $query = ProductSerial::with('product:id,name,sku')
+        $query = ProductSerial::with('product:id,name,sku', 'deviceModel:id,name,model_number', 'customer:id,name,phone')
             ->whereHas('product', Setting::activeBusinessScope());
 
         if ($request->has('status') && $request->input('status') !== '') {
             $query->where('status', $request->input('status'));
+        }
+        if ($request->has('condition') && $request->input('condition') !== '') {
+            $query->where('condition', $request->input('condition'));
         }
         if ($request->has('product_id')) {
             $query->where('product_id', $request->input('product_id'));
@@ -56,6 +62,8 @@ class ElectronicsController extends Controller
             $term = $request->input('search');
             $query->where(function ($q) use ($term) {
                 $q->where('serial_number', 'like', "%{$term}%")
+                  ->orWhere('imei1', 'like', "%{$term}%")
+                  ->orWhere('imei2', 'like', "%{$term}%")
                   ->orWhereHas('product', fn ($p) => $p->where('name', 'like', "%{$term}%"));
             });
         }
@@ -86,6 +94,19 @@ class ElectronicsController extends Controller
         $data = $request->validate([
             'product_id' => 'required|integer|exists:products,id',
             'serial_number' => 'required|string|max:80',
+            'imei1' => 'nullable|string|max:20',
+            'imei2' => 'nullable|string|max:20',
+            'device_model_id' => 'nullable|integer|exists:device_models,id',
+            'supplier_id' => 'nullable|integer|exists:suppliers,id',
+            'purchase_id' => 'nullable|integer|exists:purchases,id',
+            'customer_id' => 'nullable|integer|exists:customers,id',
+            'condition' => ['nullable', Rule::in(ProductSerial::CONDITIONS)],
+            'grade' => 'nullable|string|max:10',
+            'acquisition_type' => 'nullable|string|max:20',
+            'cost_price' => 'nullable|numeric|min:0',
+            'supplier_warranty_months' => 'nullable|integer|min:0|max:120',
+            'supplier_warranty_end' => 'nullable|date',
+            'notes' => 'nullable|string|max:2000',
             'status' => ['nullable', Rule::in([ProductSerial::IN_STOCK, ProductSerial::SOLD, ProductSerial::RETURNED])],
         ]);
 
@@ -97,16 +118,64 @@ class ElectronicsController extends Controller
             ]);
         }
 
-        $serial = ProductSerial::create([
-            'product_id' => $data['product_id'],
-            'serial_number' => $data['serial_number'],
-            'status' => $data['status'] ?? ProductSerial::IN_STOCK,
-        ]);
+        $imei1 = ImeiValidator::normalize($data['imei1'] ?? null);
+        $imei2 = ImeiValidator::normalize($data['imei2'] ?? null);
+
+        foreach (['imei1' => $imei1, 'imei2' => $imei2] as $field => $imei) {
+            if ($imei === null) {
+                continue;
+            }
+            if (! ImeiValidator::isValid($imei)) {
+                throw ValidationException::withMessages([
+                    $field => 'Invalid IMEI — a 15-digit number with a valid check digit is required.',
+                ]);
+            }
+        }
+        if ($imei1 !== null && $imei2 !== null && $imei1 === $imei2) {
+            throw ValidationException::withMessages(['imei2' => 'IMEI 2 must differ from IMEI 1.']);
+        }
+        if ($imei1 !== null && ProductSerial::where('imei1', $imei1)->orWhere('imei2', $imei1)->exists()) {
+            throw ValidationException::withMessages(['imei1' => 'This IMEI is already registered.']);
+        }
+        if ($imei2 !== null && ProductSerial::where('imei1', $imei2)->orWhere('imei2', $imei2)->exists()) {
+            throw ValidationException::withMessages(['imei2' => 'This IMEI is already registered.']);
+        }
+
+        $serial = DB::transaction(function () use ($data, $imei1, $imei2, $request) {
+            $serial = ProductSerial::create([
+                'product_id' => $data['product_id'],
+                'serial_number' => $data['serial_number'],
+                'imei1' => $imei1,
+                'imei2' => $imei2,
+                'device_model_id' => $data['device_model_id'] ?? null,
+                'supplier_id' => $data['supplier_id'] ?? null,
+                'purchase_id' => $data['purchase_id'] ?? null,
+                'customer_id' => $data['customer_id'] ?? null,
+                'condition' => $data['condition'] ?? ProductSerial::CONDITION_NEW,
+                'grade' => $data['grade'] ?? null,
+                'acquisition_type' => $data['acquisition_type'] ?? 'purchase',
+                'cost_price' => $data['cost_price'] ?? null,
+                'supplier_warranty_months' => $data['supplier_warranty_months'] ?? null,
+                'supplier_warranty_end' => $data['supplier_warranty_end'] ?? null,
+                'notes' => $data['notes'] ?? null,
+                'status' => $data['status'] ?? ProductSerial::IN_STOCK,
+            ]);
+
+            app(DeviceLifecycleService::class)->record(
+                $serial,
+                'registered',
+                'Device registered'.($imei1 ? ' (IMEI '.$imei1.')' : ''),
+                ['condition' => $serial->condition, 'acquisition_type' => $serial->acquisition_type],
+                $request->user()?->id
+            );
+
+            return $serial;
+        });
 
         return response()->json([
             'success' => true,
             'message' => 'Serial registered',
-            'data' => $this->presentSerial($serial->load('product:id,name,sku')),
+            'data' => $this->presentSerial($serial->load('product:id,name,sku', 'deviceModel:id,name', 'customer:id,name')),
         ], 201);
     }
 
@@ -129,12 +198,18 @@ class ElectronicsController extends Controller
             ->orWhere('new_serial_id', $serial->id)
             ->select('id', 'trade_number', 'mode', 'trade_value', 'status', 'created_at')
             ->orderByDesc('created_at')->get();
+        $claims = WarrantyClaim::where('serial_id', $serial->id)
+            ->select('id', 'claim_number', 'status', 'issue', 'claim_date', 'created_at')
+            ->orderByDesc('created_at')->get();
+        $events = $serial->events()
+            ->select('id', 'event', 'description', 'metadata', 'user_id', 'created_at')
+            ->orderByDesc('created_at')->limit(100)->get();
 
         return response()->json([
             'success' => true,
             'message' => 'Serial history retrieved',
             'data' => [
-                'serial' => $this->presentSerial($serial->load('product:id,name,sku')),
+                'serial' => $this->presentSerial($serial->load('product:id,name,sku', 'deviceModel:id,name', 'customer:id,name')),
                 'sale' => $item && $item->order ? [
                     'invoice_number' => $item->order->invoice_number,
                     'status' => $item->order->status,
@@ -144,6 +219,8 @@ class ElectronicsController extends Controller
                 'repairs' => $repairs,
                 'warranties' => $warranties,
                 'trade_ins' => $tradeIns,
+                'claims' => $claims,
+                'events' => $events,
             ],
         ]);
     }
@@ -193,8 +270,13 @@ class ElectronicsController extends Controller
         }
 
         $start = \Carbon\Carbon::parse($data['start_date']);
+        $serial = ! empty($data['serial_id']) ? ProductSerial::find($data['serial_id']) : null;
+        if ($serial) {
+            $this->assertProductInActiveBusiness($serial->product);
+        }
+
         $warranty = Warranty::create([
-            'product_id' => $data['product_id'] ?? null,
+            'product_id' => $data['product_id'] ?? $serial?->product_id,
             'serial_id' => $data['serial_id'] ?? null,
             'customer_id' => $data['customer_id'] ?? null,
             'customer_name' => $data['customer_name'],
@@ -207,6 +289,16 @@ class ElectronicsController extends Controller
             'created_by' => $request->user()->id,
         ]);
 
+        if ($serial) {
+            app(DeviceLifecycleService::class)->record(
+                $serial,
+                'warranty_registered',
+                'Warranty registered for '.$data['warranty_period_months'].' month(s)',
+                ['warranty_id' => $warranty->id, 'end_date' => $warranty->end_date?->toDateString()],
+                $request->user()?->id
+            );
+        }
+
         return response()->json([
             'success' => true,
             'message' => 'Warranty registered',
@@ -216,6 +308,8 @@ class ElectronicsController extends Controller
 
     public function updateWarranty(Request $request, Warranty $warranty)
     {
+        $this->assertInActiveBusiness($warranty);
+
         $data = $request->validate([
             'customer_name' => 'required|string|max:150',
             'customer_phone' => 'nullable|string|max:30',
@@ -241,18 +335,56 @@ class ElectronicsController extends Controller
 
     public function claimWarranty(Request $request, Warranty $warranty)
     {
+        $this->assertInActiveBusiness($warranty);
+
         $data = $request->validate(['claim_reason' => 'required|string|max:500']);
-        $warranty->update(['status' => Warranty::CLAIMED, 'claim_reason' => $data['claim_reason']]);
+
+        $claim = DB::transaction(function () use ($data, $warranty, $request) {
+            $warranty->update(['status' => Warranty::CLAIMED, 'claim_reason' => $data['claim_reason']]);
+
+            $claim = WarrantyClaim::create([
+                'claim_number' => $this->nextNumber('WCL'),
+                'warranty_id' => $warranty->id,
+                'serial_id' => $warranty->serial_id,
+                'product_id' => $warranty->product_id,
+                'customer_id' => $warranty->customer_id,
+                'customer_name' => $warranty->customer_name,
+                'customer_phone' => $warranty->customer_phone,
+                'issue' => $data['claim_reason'],
+                'status' => WarrantyClaim::OPEN,
+                'claim_date' => now()->toDateString(),
+                'business_type' => $warranty->business_type ?? Setting::activeBusinessType(),
+                'created_by' => $request->user()?->id,
+            ]);
+
+            if ($warranty->serial_id) {
+                $serial = ProductSerial::find($warranty->serial_id);
+                if ($serial) {
+                    app(DeviceLifecycleService::class)->record(
+                        $serial,
+                        'warranty_claimed',
+                        $data['claim_reason'],
+                        ['warranty_id' => $warranty->id, 'claim_id' => $claim->id],
+                        $request->user()?->id
+                    );
+                }
+            }
+
+            return $claim;
+        });
 
         return response()->json([
             'success' => true,
             'message' => 'Warranty claim recorded',
-            'data' => $this->presentWarranty($warranty->fresh('product:id,name')),
+            'data' => array_merge($this->presentWarranty($warranty->fresh('product:id,name')), [
+                'claim' => ['id' => $claim->id, 'claim_number' => $claim->claim_number, 'status' => $claim->status],
+            ]),
         ]);
     }
 
     public function voidWarranty(Warranty $warranty)
     {
+        $this->assertInActiveBusiness($warranty);
         $warranty->update(['status' => Warranty::VOID]);
 
         return response()->json([
@@ -340,10 +472,16 @@ class ElectronicsController extends Controller
             'device_model' => 'nullable|string|max:120',
             'issue_description' => 'required|string|max:2000',
             'technician' => 'nullable|string|max:100',
+            'technician_id' => 'nullable|integer|exists:technicians,id',
+            'service_center_id' => 'nullable|integer|exists:service_centers,id',
+            'inspection_notes' => 'nullable|string|max:2000',
             'diagnosis_notes' => 'nullable|string|max:2000',
             'labour_charges' => 'nullable|numeric|min:0',
+            'other_charges' => 'nullable|numeric|min:0',
             'estimated_cost' => 'nullable|numeric|min:0',
             'advance_paid' => 'nullable|numeric|min:0',
+            'priority' => 'nullable|string|in:normal,high,urgent',
+            'repair_warranty_days' => 'nullable|integer|min:0|max:3650',
             'delivery_date' => 'nullable|date',
             'parts' => 'nullable|array',
             'parts.*.part_name' => 'required|string|max:150',
@@ -364,19 +502,40 @@ class ElectronicsController extends Controller
                 'customer_phone' => $data['customer_phone'] ?? null,
                 'product_id' => $data['product_id'] ?? null,
                 'serial_id' => $data['serial_id'] ?? null,
+                'service_center_id' => $data['service_center_id'] ?? null,
                 'device_brand' => $data['device_brand'] ?? null,
                 'device_model' => $data['device_model'] ?? null,
                 'issue_description' => $data['issue_description'],
                 'status' => RepairJob::RECEIVED,
+                'approval_status' => RepairJob::APPROVAL_PENDING,
+                'received_at' => now(),
                 'technician' => $data['technician'] ?? null,
+                'technician_id' => $data['technician_id'] ?? null,
+                'inspection_notes' => $data['inspection_notes'] ?? null,
                 'diagnosis_notes' => $data['diagnosis_notes'] ?? null,
                 'labour_charges' => $data['labour_charges'] ?? 0,
+                'other_charges' => $data['other_charges'] ?? 0,
                 'estimated_cost' => $data['estimated_cost'] ?? null,
                 'advance_paid' => $data['advance_paid'] ?? 0,
+                'priority' => $data['priority'] ?? 'normal',
+                'repair_warranty_days' => $data['repair_warranty_days'] ?? null,
                 'delivery_date' => $data['delivery_date'] ?? null,
                 'business_type' => Setting::activeBusinessType(),
                 'created_by' => $request->user()->id,
             ]);
+
+            if (! empty($data['serial_id'])) {
+                $serial = ProductSerial::find($data['serial_id']);
+                if ($serial) {
+                    app(DeviceLifecycleService::class)->record(
+                        $serial,
+                        'repair_created',
+                        'Repair job '.$job->job_number.' opened',
+                        ['repair_job_id' => $job->id],
+                        $request->user()?->id
+                    );
+                }
+            }
 
             foreach ($data['parts'] ?? [] as $part) {
                 $qty = (float) ($part['quantity'] ?? 1);
@@ -403,6 +562,8 @@ class ElectronicsController extends Controller
 
     public function repairDetail(RepairJob $repairJob)
     {
+        $this->assertInActiveBusiness($repairJob);
+
         return response()->json([
             'success' => true,
             'message' => 'Repair job retrieved',
@@ -412,6 +573,8 @@ class ElectronicsController extends Controller
 
     public function updateRepair(Request $request, RepairJob $repairJob)
     {
+        $this->assertInActiveBusiness($repairJob);
+
         $data = $request->validate([
             'customer_name' => 'required|string|max:150',
             'customer_phone' => 'nullable|string|max:30',
@@ -419,9 +582,15 @@ class ElectronicsController extends Controller
             'device_model' => 'nullable|string|max:120',
             'issue_description' => 'required|string|max:2000',
             'technician' => 'nullable|string|max:100',
+            'technician_id' => 'nullable|integer|exists:technicians,id',
+            'service_center_id' => 'nullable|integer|exists:service_centers,id',
+            'inspection_notes' => 'nullable|string|max:2000',
             'diagnosis_notes' => 'nullable|string|max:2000',
             'labour_charges' => 'nullable|numeric|min:0',
+            'other_charges' => 'nullable|numeric|min:0',
             'estimated_cost' => 'nullable|numeric|min:0',
+            'priority' => 'nullable|string|in:normal,high,urgent',
+            'repair_warranty_days' => 'nullable|integer|min:0|max:3650',
             'delivery_date' => 'nullable|date',
         ]);
 
@@ -437,8 +606,32 @@ class ElectronicsController extends Controller
 
     public function repairStatus(Request $request, RepairJob $repairJob)
     {
+        $this->assertInActiveBusiness($repairJob);
+
         $data = $request->validate(['status' => ['required', Rule::in(RepairJob::STATUSES)]]);
-        $repairJob->update(['status' => $data['status']]);
+
+        $updates = ['status' => $data['status']];
+        if ($data['status'] === RepairJob::DELIVERED) {
+            $updates['delivered_at'] = now();
+            if ($repairJob->repair_warranty_days) {
+                $updates['warranty_end_date'] = now()->addDays((int) $repairJob->repair_warranty_days)->toDateString();
+            }
+        }
+
+        $repairJob->update($updates);
+
+        if ($repairJob->serial_id) {
+            $serial = ProductSerial::find($repairJob->serial_id);
+            if ($serial) {
+                app(DeviceLifecycleService::class)->record(
+                    $serial,
+                    $data['status'] === RepairJob::DELIVERED ? 'repair_delivered' : 'repair_status',
+                    'Repair '.$repairJob->job_number.' → '.$data['status'],
+                    ['repair_job_id' => $repairJob->id, 'status' => $data['status']],
+                    $request->user()?->id
+                );
+            }
+        }
 
         return response()->json([
             'success' => true,
@@ -449,12 +642,18 @@ class ElectronicsController extends Controller
 
     public function storeRepairPart(Request $request, RepairJob $repairJob)
     {
+        $this->assertInActiveBusiness($repairJob);
+
         $data = $request->validate([
             'part_name' => 'required|string|max:150',
             'quantity' => 'nullable|numeric|min:0',
             'unit_price' => 'nullable|numeric|min:0',
             'product_id' => 'nullable|integer|exists:products,id',
         ]);
+
+        if (! empty($data['product_id'])) {
+            $this->assertProductIdInActiveBusiness((int) $data['product_id']);
+        }
 
         $qty = (float) ($data['quantity'] ?? 1);
         $price = (float) ($data['unit_price'] ?? 0);
@@ -480,6 +679,13 @@ class ElectronicsController extends Controller
 
     public function destroyRepairPart(RepairJob $repairJob, RepairJobPart $part)
     {
+        $this->assertInActiveBusiness($repairJob);
+
+        // The nested part must belong to the route's repair job.
+        if ((int) $part->repair_job_id !== (int) $repairJob->id) {
+            abort(404, 'Repair part not found on this repair job.');
+        }
+
         DB::transaction(function () use ($part, $repairJob) {
             $part->delete();
             $repairJob->recomputeBalance();
@@ -494,6 +700,8 @@ class ElectronicsController extends Controller
 
     public function repairAdvance(Request $request, RepairJob $repairJob)
     {
+        $this->assertInActiveBusiness($repairJob);
+
         $data = $request->validate(['amount' => 'required|numeric|gt:0']);
         $repairJob->advance_paid = round((float) $repairJob->advance_paid + (float) $data['amount'], 2);
         $repairJob->recomputeBalance();
@@ -546,6 +754,9 @@ class ElectronicsController extends Controller
             'down_payment' => 'nullable|numeric|min:0',
             'months' => 'required|integer|min:1|max:60',
             'interest_percent' => 'nullable|numeric|min:0|max:100',
+            'processing_fee' => 'nullable|numeric|min:0',
+            'finance_provider' => 'nullable|string|max:100',
+            'finance_reference' => 'nullable|string|max:100',
             'start_date' => 'required|date',
         ]);
 
@@ -575,6 +786,9 @@ class ElectronicsController extends Controller
                 'months' => $months,
                 'interest_percent' => $interest,
                 'monthly_installment' => $monthly,
+                'processing_fee' => $data['processing_fee'] ?? 0,
+                'finance_provider' => $data['finance_provider'] ?? null,
+                'finance_reference' => $data['finance_reference'] ?? null,
                 'start_date' => $start->toDateString(),
                 'next_due_date' => $start->copy()->addMonth()->toDateString(),
                 'status' => InstallmentPlan::ACTIVE,
@@ -603,6 +817,8 @@ class ElectronicsController extends Controller
 
     public function installmentDetail(InstallmentPlan $installmentPlan)
     {
+        $this->assertInActiveBusiness($installmentPlan);
+
         return response()->json([
             'success' => true,
             'message' => 'Installment plan retrieved',
@@ -612,6 +828,8 @@ class ElectronicsController extends Controller
 
     public function installmentStatus(Request $request, InstallmentPlan $installmentPlan)
     {
+        $this->assertInActiveBusiness($installmentPlan);
+
         $data = $request->validate(['status' => ['required', Rule::in(InstallmentPlan::STATUSES)]]);
         $installmentPlan->update(['status' => $data['status']]);
 
@@ -627,6 +845,8 @@ class ElectronicsController extends Controller
      */
     public function storeInstallmentPayment(Request $request, InstallmentPlan $installmentPlan)
     {
+        $this->assertInActiveBusiness($installmentPlan);
+
         $data = $request->validate([
             'installment_no' => 'nullable|integer|min:1',
             'amount' => 'required|numeric|gt:0',
@@ -708,6 +928,11 @@ class ElectronicsController extends Controller
             'old_product_name' => 'required|string|max:150',
             'old_serial_id' => 'nullable|integer|exists:product_serials,id',
             'old_serial_number' => 'nullable|string|max:80',
+            'device_condition' => ['nullable', Rule::in(TradeIn::CONDITIONS)],
+            'valuation_notes' => 'nullable|string|max:2000',
+            'cost_value' => 'nullable|numeric|min:0',
+            'inspected_by' => 'nullable|string|max:100',
+            'exchange_adjustment' => 'nullable|numeric',
             'trade_value' => 'required|numeric|min:0',
             'new_product_id' => 'nullable|integer|exists:products,id',
             'new_serial_id' => 'nullable|integer|exists:product_serials,id',
@@ -729,6 +954,75 @@ class ElectronicsController extends Controller
                 $priceDiff = round((float) $newProduct->selling_price - (float) $data['trade_value'], 2);
             }
 
+            $lifecycle = app(DeviceLifecycleService::class);
+            $userId = $request->user()?->id;
+            $oldSerialNumber = isset($data['old_serial_number']) ? trim((string) $data['old_serial_number']) : null;
+            if ($oldSerialNumber === '') {
+                $oldSerialNumber = null;
+            }
+            $usedSerial = null;
+
+            // Acquired unit enters used inventory: reuse an existing serial record
+            // (customer's unit) or create a new used-in-stock unit when the old
+            // product is known.
+            if (! empty($data['old_serial_id'])) {
+                $usedSerial = ProductSerial::find($data['old_serial_id']);
+            } elseif ($oldSerialNumber) {
+                $usedSerial = ProductSerial::where('serial_number', $oldSerialNumber)->first();
+            }
+            if ($usedSerial) {
+                $previousStatus = $usedSerial->status;
+                $usedSerial->update([
+                    'status' => ProductSerial::IN_STOCK,
+                    'condition' => ProductSerial::CONDITION_USED,
+                    'cost_price' => $data['cost_value'] ?? $data['trade_value'],
+                    'acquisition_type' => $data['mode'] ?? TradeIn::TRADE_IN,
+                    'customer_id' => null,
+                    'pos_order_item_id' => null,
+                    'activated_at' => null,
+                    'final_status' => null,
+                ]);
+                $lifecycle->record(
+                    $usedSerial,
+                    $data['mode'] ?? TradeIn::TRADE_IN,
+                    'Device acquired via trade-in / buyback',
+                    ['trade_value' => $data['trade_value'], 'previous_status' => $previousStatus],
+                    $userId
+                );
+            } elseif ($oldSerialNumber && ! empty($data['old_product_id'])) {
+                $this->assertProductIdInActiveBusiness((int) $data['old_product_id']);
+                $usedSerial = ProductSerial::create([
+                    'product_id' => $data['old_product_id'],
+                    'serial_number' => $oldSerialNumber,
+                    'status' => ProductSerial::IN_STOCK,
+                    'condition' => ProductSerial::CONDITION_USED,
+                    'grade' => $data['device_condition'] ?? null,
+                    'acquisition_type' => $data['mode'] ?? TradeIn::TRADE_IN,
+                    'cost_price' => $data['cost_value'] ?? $data['trade_value'],
+                    'notes' => $data['valuation_notes'] ?? null,
+                ]);
+                $lifecycle->record(
+                    $usedSerial,
+                    $data['mode'] ?? TradeIn::TRADE_IN,
+                    'Used device acquired into inventory',
+                    ['trade_value' => $data['trade_value']],
+                    $userId
+                );
+            }
+
+            if (! empty($data['new_serial_id'])) {
+                $newSerial = ProductSerial::find($data['new_serial_id']);
+                if ($newSerial) {
+                    $lifecycle->record(
+                        $newSerial,
+                        $data['mode'] ?? TradeIn::TRADE_IN,
+                        'Linked to '.$data['mode'].' '.$data['old_product_name'],
+                        ['trade_value' => $data['trade_value'], 'price_difference' => $priceDiff ?? 0],
+                        $userId
+                    );
+                }
+            }
+
             return TradeIn::create([
                 'trade_number' => $this->nextNumber('TIN'),
                 'customer_id' => $data['customer_id'] ?? null,
@@ -737,7 +1031,13 @@ class ElectronicsController extends Controller
                 'old_product_id' => $data['old_product_id'] ?? null,
                 'old_product_name' => $data['old_product_name'],
                 'old_serial_id' => $data['old_serial_id'] ?? null,
-                'old_serial_number' => $data['old_serial_number'] ?? null,
+                'old_serial_number' => $oldSerialNumber,
+                'device_condition' => $data['device_condition'] ?? null,
+                'valuation_notes' => $data['valuation_notes'] ?? null,
+                'cost_value' => $data['cost_value'] ?? $data['trade_value'],
+                'inspected_by' => $data['inspected_by'] ?? null,
+                'used_serial_id' => $usedSerial?->id,
+                'exchange_adjustment' => $data['exchange_adjustment'] ?? ($priceDiff ?? 0),
                 'trade_value' => $data['trade_value'],
                 'new_product_id' => $data['new_product_id'] ?? null,
                 'new_serial_id' => $data['new_serial_id'] ?? null,
@@ -747,20 +1047,36 @@ class ElectronicsController extends Controller
                 'pos_order_id' => $data['pos_order_id'] ?? null,
                 'status' => TradeIn::COMPLETED,
                 'business_type' => Setting::activeBusinessType(),
-                'created_by' => $request->user()->id,
+                'created_by' => $userId,
             ]);
         });
 
         return response()->json([
             'success' => true,
             'message' => 'Trade-in recorded',
-            'data' => $this->presentTradeIn($trade->load('customer:id,name', 'oldProduct:id,name', 'newProduct:id,name')),
+            'data' => $this->presentTradeIn($trade->load('customer:id,name', 'oldProduct:id,name', 'newProduct:id,name', 'usedSerial:id,serial_number,status,condition')),
         ], 201);
     }
 
     public function voidTradeIn(TradeIn $tradeIn)
     {
-        $tradeIn->update(['status' => TradeIn::VOID]);
+        $this->assertInActiveBusiness($tradeIn);
+
+        DB::transaction(function () use ($tradeIn) {
+            $tradeIn->update(['status' => TradeIn::VOID]);
+
+            if ($tradeIn->used_serial_id) {
+                $used = ProductSerial::find($tradeIn->used_serial_id);
+                if ($used && $used->status === ProductSerial::IN_STOCK) {
+                    $used->update(['status' => ProductSerial::RETURNED, 'final_status' => 'returned']);
+                    app(DeviceLifecycleService::class)->record(
+                        $used,
+                        'trade_in_void',
+                        'Trade-in '.$tradeIn->trade_number.' voided — device returned to customer'
+                    );
+                }
+            }
+        });
 
         return response()->json([
             'success' => true,
@@ -967,6 +1283,7 @@ class ElectronicsController extends Controller
             'RJB' => RepairJob::where('job_number', $number)->exists(),
             'INS' => InstallmentPlan::where('plan_number', $number)->exists(),
             'TIN' => TradeIn::where('trade_number', $number)->exists(),
+            'WCL' => WarrantyClaim::where('claim_number', $number)->exists(),
             default => false,
         };
     }
@@ -977,8 +1294,21 @@ class ElectronicsController extends Controller
             'id' => $s->id,
             'product_id' => $s->product_id,
             'product' => $s->relationLoaded('product') && $s->product ? ['id' => $s->product->id, 'name' => $s->product->name, 'sku' => $s->product->sku] : null,
+            'device_model' => $s->relationLoaded('deviceModel') && $s->deviceModel ? ['id' => $s->deviceModel->id, 'name' => $s->deviceModel->name] : null,
+            'customer' => $s->relationLoaded('customer') && $s->customer ? ['id' => $s->customer->id, 'name' => $s->customer->name, 'phone' => $s->customer->phone] : null,
             'serial_number' => $s->serial_number,
+            'imei1' => $s->imei1,
+            'imei2' => $s->imei2,
             'status' => $s->status,
+            'condition' => $s->condition,
+            'grade' => $s->grade,
+            'acquisition_type' => $s->acquisition_type,
+            'cost_price' => $s->cost_price !== null ? (float) $s->cost_price : null,
+            'supplier_warranty_months' => $s->supplier_warranty_months,
+            'supplier_warranty_end' => $s->supplier_warranty_end?->toDateString(),
+            'activated_at' => $s->activated_at?->toDateTimeString(),
+            'final_status' => $s->final_status,
+            'notes' => $s->notes,
             'created_at' => $s->created_at,
         ];
     }
@@ -1015,14 +1345,26 @@ class ElectronicsController extends Controller
             'device_model' => $r->device_model,
             'issue_description' => $r->issue_description,
             'status' => $r->status,
+            'approval_status' => $r->approval_status,
+            'approved_at' => $r->approved_at?->toDateTimeString(),
+            'received_at' => $r->received_at?->toDateTimeString(),
+            'delivered_at' => $r->delivered_at?->toDateTimeString(),
             'technician' => $r->technician,
+            'technician_id' => $r->technician_id,
+            'service_center' => $r->relationLoaded('serviceCenter') && $r->serviceCenter ? ['id' => $r->serviceCenter->id, 'name' => $r->serviceCenter->name] : null,
+            'inspection_notes' => $r->inspection_notes,
             'diagnosis_notes' => $r->diagnosis_notes,
+            'priority' => $r->priority,
+            'repair_warranty_days' => $r->repair_warranty_days,
+            'warranty_end_date' => $r->warranty_end_date?->toDateString(),
             'parts' => $r->relationLoaded('parts') ? $r->parts->map(fn ($p) => [
                 'id' => $p->id, 'part_name' => $p->part_name, 'quantity' => $p->quantity,
                 'unit_price' => $p->unit_price, 'total' => $p->total,
             ])->values() : [],
             'parts_cost' => (float) $r->parts_cost,
             'labour_charges' => (float) $r->labour_charges,
+            'other_charges' => (float) $r->other_charges,
+            'total_charges' => $r->totalCharges(),
             'estimated_cost' => $r->estimated_cost !== null ? (float) $r->estimated_cost : null,
             'advance_paid' => (float) $r->advance_paid,
             'balance_due' => (float) $r->balance_due,
@@ -1046,6 +1388,10 @@ class ElectronicsController extends Controller
             'months' => $p->months,
             'interest_percent' => (float) $p->interest_percent,
             'monthly_installment' => (float) $p->monthly_installment,
+            'processing_fee' => (float) $p->processing_fee,
+            'finance_provider' => $p->finance_provider,
+            'finance_reference' => $p->finance_reference,
+            'approved_at' => $p->approved_at?->toDateTimeString(),
             'start_date' => $p->start_date?->toDateString(),
             'next_due_date' => $p->next_due_date?->toDateString(),
             'status' => $p->status,
@@ -1070,6 +1416,12 @@ class ElectronicsController extends Controller
             'old_product' => $t->relationLoaded('oldProduct') && $t->oldProduct ? ['id' => $t->oldProduct->id, 'name' => $t->oldProduct->name] : null,
             'old_product_name' => $t->old_product_name,
             'old_serial_number' => $t->old_serial_number,
+            'device_condition' => $t->device_condition,
+            'valuation_notes' => $t->valuation_notes,
+            'cost_value' => $t->cost_value !== null ? (float) $t->cost_value : null,
+            'inspected_by' => $t->inspected_by,
+            'used_serial' => $t->relationLoaded('usedSerial') && $t->usedSerial ? ['id' => $t->usedSerial->id, 'serial_number' => $t->usedSerial->serial_number, 'status' => $t->usedSerial->status, 'condition' => $t->usedSerial->condition] : null,
+            'exchange_adjustment' => $t->exchange_adjustment !== null ? (float) $t->exchange_adjustment : null,
             'trade_value' => (float) $t->trade_value,
             'new_product' => $t->relationLoaded('newProduct') && $t->newProduct ? ['id' => $t->newProduct->id, 'name' => $t->newProduct->name] : null,
             'new_product_name' => $t->new_product_name,

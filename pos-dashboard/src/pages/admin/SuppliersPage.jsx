@@ -12,7 +12,7 @@ import { BulkEditModal } from '../../components/BulkEditModal.jsx'
 import { BulkResultModal } from '../../components/BulkResultModal.jsx'
 import { bulk, bulkEdit } from '../../utils/bulkApi.js'
 
-const emptyForm = { name: '', phone: '', email: '', address: '' }
+const emptyForm = { name: '', phone: '', email: '', address: '', payment_terms_days: '' }
 
 function Modal({ title, supplier, mode, onClose, onDone }) {
   const { t } = useLocale()
@@ -112,6 +112,7 @@ export default function SuppliersPage() {
 
   const editFields = [
     { key: 'group_id', label: t('bulk.fieldGroup'), type: 'select', options: groups.map((g) => ({ value: g.id, label: g.name })) },
+    { key: 'payment_terms_days', label: t('suppliers.paymentTermsDays'), type: 'number' },
     { key: 'is_active', label: t('common.status'), type: 'boolean' },
   ]
 
@@ -132,8 +133,8 @@ export default function SuppliersPage() {
     <div className="space-y-6">
       <PageHeader title={t('nav.suppliers')} subtitle={`${rows.length} ${t('suppliers.count')}`}>
         <div className="relative w-56">
-          <Icon name="search" className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
-          <input value={q} onChange={(e) => setQ(e.target.value)} placeholder={t('common.search')} className={inputCls + ' pl-9'} />
+          <Icon name="search" className="absolute start-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+          <input value={q} onChange={(e) => setQ(e.target.value)} placeholder={t('common.search')} className={inputCls + ' ps-9'} />
         </div>
         <PrimaryBtn onClick={() => setShowForm((s) => !s)}>{showForm ? t('common.cancel') : `+ ${t('suppliers.add')}`}</PrimaryBtn>
       </PageHeader>
@@ -156,6 +157,10 @@ export default function SuppliersPage() {
           <div><label className={labelCls}>{t('common.phone')}</label><input {...field('phone')} className={inputCls} placeholder="+1 555 000 0000" /></div>
           <div><label className={labelCls}>{t('common.email')}</label><input type="email" {...field('email')} className={inputCls} placeholder="supplier@example.com" /></div>
           <div><label className={labelCls}>{t('common.address')}</label><input {...field('address')} className={inputCls} placeholder={t('common.address')} /></div>
+          <div>
+            <label className={labelCls}>{t('suppliers.paymentTermsDays')}</label>
+            <input type="number" min="0" max="3650" step="1" {...field('payment_terms_days')} className={inputCls} placeholder={t('suppliers.paymentTermsDaysHint')} />
+          </div>
           <div className="sm:col-span-2"><PrimaryBtn type="submit" disabled={busy}>{busy ? t('suppliers.creating') : t('suppliers.create')}</PrimaryBtn></div>
         </form>
       )}
@@ -167,8 +172,8 @@ export default function SuppliersPage() {
             <th className={thCls}>{t('common.name')}</th>
             <th className={thCls}>{t('common.phone')}</th>
             <th className={thCls}>{t('common.email')}</th>
-            <th className={`${thCls} text-right`}>{t('suppliers.payable')}</th>
-            <th className={`${thCls} text-right`}>{t('common.actions')}</th>
+            <th className={`${thCls} text-end`}>{t('suppliers.payable')}</th>
+            <th className={`${thCls} text-end`}>{t('common.actions')}</th>
           </tr>
         </thead>
         <tbody className="divide-y divide-slate-100">
@@ -178,13 +183,13 @@ export default function SuppliersPage() {
               <td className={`${tdCls} font-semibold text-slate-900`}>{s.name}</td>
               <td className={`${tdCls} text-slate-500`}>{s.phone || '—'}</td>
               <td className={`${tdCls} text-slate-500`}>{s.email || '—'}</td>
-              <td className={`${tdCls} text-right ${Number(s.payable) > 0 ? 'font-bold text-crimson-600' : 'text-slate-500'}`}>{fmt(s.payable)}</td>
-              <td className={`${tdCls} text-right whitespace-nowrap`}>
-                <button onClick={() => setModal({ supplier: s, mode: 'purchase' })} className="text-xs font-semibold text-navy hover:underline mr-3">{t('suppliers.purchase')}</button>
-                {Number(s.payable) > 0 && <button onClick={() => setModal({ supplier: s, mode: 'payment' })} className="text-xs font-semibold text-navy hover:underline mr-3">{t('suppliers.pay')}</button>}
+              <td className={`${tdCls} text-end ${Number(s.payable) > 0 ? 'font-bold text-crimson-600' : 'text-slate-500'}`}>{fmt(s.payable)}</td>
+              <td className={`${tdCls} text-end whitespace-nowrap`}>
+                <button onClick={() => setModal({ supplier: s, mode: 'purchase' })} className="text-xs font-semibold text-navy hover:underline me-3">{t('suppliers.purchase')}</button>
+                {Number(s.payable) > 0 && <button onClick={() => setModal({ supplier: s, mode: 'payment' })} className="text-xs font-semibold text-navy hover:underline me-3">{t('suppliers.pay')}</button>}
                 {confirmDelete === s.id ? (
                   <>
-                    <button onClick={() => destroy(s.id)} className="text-xs font-semibold text-crimson-600 mr-2">{t('common.confirm')}</button>
+                    <button onClick={() => destroy(s.id)} className="text-xs font-semibold text-crimson-600 me-2">{t('common.confirm')}</button>
                     <button onClick={() => setConfirmDelete(null)} className="text-xs text-slate-500">{t('common.cancel')}</button>
                   </>
                 ) : (

@@ -192,15 +192,15 @@ export default function StaffPage() {
             ) : (
               <table className="w-full text-sm">
                 <thead>
-                  <tr className="bg-slate-50 text-left text-xs uppercase tracking-wide text-slate-500">
+                  <tr className="bg-slate-50 text-start text-xs uppercase tracking-wide text-slate-500">
                     <th className="px-5 py-3">{t('staff.employee')}</th>
                     <th className="px-5 py-3">{t('staff.code')}</th>
                     <th className="px-5 py-3">{t('staff.designation')}</th>
                     <th className="px-5 py-3">{t('staff.branch')}</th>
-                    <th className="px-5 py-3 text-right">{t('staff.baseSalary')}</th>
-                    <th className="px-5 py-3 text-right">{t('staff.commissionRate')}</th>
-                    <th className="px-5 py-3 text-right">{t('staff.sales')}</th>
-                    <th className="px-5 py-3 text-right">{t('staff.actions')}</th>
+                    <th className="px-5 py-3 text-end">{t('staff.baseSalary')}</th>
+                    <th className="px-5 py-3 text-end">{t('staff.commissionRate')}</th>
+                    <th className="px-5 py-3 text-end">{t('staff.sales')}</th>
+                    <th className="px-5 py-3 text-end">{t('staff.actions')}</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
@@ -213,10 +213,10 @@ export default function StaffPage() {
                       <td className="px-5 py-3">{u.employee_code || '—'}</td>
                       <td className="px-5 py-3">{u.designation || '—'}</td>
                       <td className="px-5 py-3">{u.branch || '—'}</td>
-                      <td className="px-5 py-3 text-right">{u.base_salary ? fmt(Number(u.base_salary)) : '—'}</td>
-                      <td className="px-5 py-3 text-right">{u.commission_rate ? `${u.commission_rate}%` : '—'}</td>
-                      <td className="px-5 py-3 text-right">{u.sales_count ?? 0}</td>
-                      <td className="px-5 py-3 text-right">
+                      <td className="px-5 py-3 text-end">{u.base_salary ? fmt(Number(u.base_salary)) : '—'}</td>
+                      <td className="px-5 py-3 text-end">{u.commission_rate ? `${u.commission_rate}%` : '—'}</td>
+                      <td className="px-5 py-3 text-end">{u.sales_count ?? 0}</td>
+                      <td className="px-5 py-3 text-end">
                         <button onClick={() => openEditEmp(u)} className="rounded-lg bg-white p-1.5 text-slate-500 ring-1 ring-slate-200 hover:text-navy" aria-label={t('common.edit')}>
                           <Icon name="edit" className="h-4 w-4" />
                         </button>
@@ -248,7 +248,7 @@ export default function StaffPage() {
               ) : (
                 <table className="w-full text-sm">
                   <thead>
-                    <tr className="bg-slate-50 text-left text-xs uppercase tracking-wide text-slate-500">
+                    <tr className="bg-slate-50 text-start text-xs uppercase tracking-wide text-slate-500">
                       <th className="px-5 py-3 w-10"><SelectionCheckbox {...shiftSel.headerProps} label={t('bulk.selectAll')} /></th>
                       <th className="px-5 py-3">{t('staff.date')}</th>
                       <th className="px-5 py-3">{t('staff.employee')}</th>
@@ -256,7 +256,7 @@ export default function StaffPage() {
                       <th className="px-5 py-3">{t('staff.break')}</th>
                       <th className="px-5 py-3">{t('staff.register')}</th>
                       <th className="px-5 py-3">{t('common.status')}</th>
-                      <th className="px-5 py-3 text-right">{t('staff.actions')}</th>
+                      <th className="px-5 py-3 text-end">{t('staff.actions')}</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
@@ -310,7 +310,7 @@ export default function StaffPage() {
             ) : (
               <table className="w-full text-sm">
                 <thead>
-                  <tr className="bg-slate-50 text-left text-xs uppercase tracking-wide text-slate-500">
+                  <tr className="bg-slate-50 text-start text-xs uppercase tracking-wide text-slate-500">
                     <th className="px-5 py-3">{t('staff.date')}</th>
                     <th className="px-5 py-3">{t('staff.employee')}</th>
                     <th className="px-5 py-3">{t('staff.checkIn')}</th>
@@ -355,12 +355,12 @@ export default function StaffPage() {
             ) : (
               <table className="w-full text-sm">
                 <thead>
-                  <tr className="bg-slate-50 text-left text-xs uppercase tracking-wide text-slate-500">
+                  <tr className="bg-slate-50 text-start text-xs uppercase tracking-wide text-slate-500">
                     <th className="px-5 py-3">{t('staff.employee')}</th>
                     <th className="px-5 py-3">{t('staff.designation')}</th>
-                    <th className="px-5 py-3 text-right">{t('staff.sales')}</th>
-                    <th className="px-5 py-3 text-right">{t('staff.commissionRate')}</th>
-                    <th className="px-5 py-3 text-right">{t('staff.commission')}</th>
+                    <th className="px-5 py-3 text-end">{t('staff.sales')}</th>
+                    <th className="px-5 py-3 text-end">{t('staff.commissionRate')}</th>
+                    <th className="px-5 py-3 text-end">{t('staff.commission')}</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
@@ -368,9 +368,9 @@ export default function StaffPage() {
                     <tr key={c.id}>
                       <td className="px-5 py-3 font-medium">{c.name}</td>
                       <td className="px-5 py-3">{c.designation || '—'}</td>
-                      <td className="px-5 py-3 text-right">{c.sales_count}</td>
-                      <td className="px-5 py-3 text-right">{c.commission_rate}%</td>
-                      <td className="px-5 py-3 text-right font-semibold text-emerald-700">{fmt(Number(c.commission))}</td>
+                      <td className="px-5 py-3 text-end">{c.sales_count}</td>
+                      <td className="px-5 py-3 text-end">{c.commission_rate}%</td>
+                      <td className="px-5 py-3 text-end font-semibold text-emerald-700">{fmt(Number(c.commission))}</td>
                     </tr>
                   ))}
                 </tbody>

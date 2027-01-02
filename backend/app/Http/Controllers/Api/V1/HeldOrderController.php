@@ -85,6 +85,9 @@ class HeldOrderController extends Controller
             'notes' => 'nullable|string|max:500',
         ]);
 
+        $this->assertItemsProductsInActiveBusiness($data['items'] ?? []);
+        $this->assertCustomerIdInActiveBusiness(isset($data['customer_id']) ? (int) $data['customer_id'] : null);
+
         try {
             [$subtotal, $discount, $tax, $total, $items] = $this->compute($data['items'], $data['discount'] ?? 0);
 
@@ -134,6 +137,9 @@ class HeldOrderController extends Controller
             'discount' => 'nullable|numeric|min:0',
             'notes' => 'nullable|string|max:500',
         ]);
+
+        $this->assertItemsProductsInActiveBusiness($data['items'] ?? []);
+        $this->assertCustomerIdInActiveBusiness(isset($data['customer_id']) ? (int) $data['customer_id'] : null);
 
         try {
             [$subtotal, $discount, $tax, $total, $items] = $this->compute($data['items'], $data['discount'] ?? 0);

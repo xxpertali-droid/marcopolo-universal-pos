@@ -170,6 +170,33 @@ class BranchTest extends TestCase
         $this->assertSame(50, (int) $product->fresh()->stock_quantity);
     }
 
+    public function test_purchase_receive_credits_the_receiving_branch_stock(): void
+    {
+        // Regression: purchases updated products.stock_quantity but not the
+        // branch stock, so a branch that had a managed allocation could not sell
+        // the purchased units (availableAt reads branch_stock).
+        $branch = Branch::create(['name' => 'Main', 'code' => 'MAIN']);
+        Sanctum::actingAs($this->user('admin', $branch->id));
+        $product = $this->product();
+        \App\Models\BranchStock::create(['branch_id' => $branch->id, 'product_id' => $product->id, 'quantity' => 50]);
+        $supplier = \App\Models\Supplier::create(['name' => 'Supplier', 'business_type' => null]);
+
+        $this->postJson('/api/v1/purchases', [
+            'supplier_id' => $supplier->id,
+            'items' => [['product_id' => $product->id, 'quantity' => 5, 'unit_cost' => 3]],
+        ])->assertStatus(201);
+
+        $this->assertSame(55, (int) \App\Models\BranchStock::where('branch_id', $branch->id)->where('product_id', $product->id)->value('quantity'));
+        $this->assertSame(55, (int) $product->fresh()->stock_quantity);
+
+        // Selling the purchased units now succeeds and decrements branch stock.
+        $this->postJson('/api/v1/orders', [
+            'items' => [['product_id' => $product->id, 'quantity' => 6]],
+            'payment_method' => 'cash',
+        ])->assertStatus(201);
+        $this->assertSame(49, (int) \App\Models\BranchStock::where('branch_id', $branch->id)->where('product_id', $product->id)->value('quantity'));
+    }
+
     public function test_branch_stock_endpoint_lists_allocations(): void
     {
         $branch = Branch::create(['name' => 'Gulshan', 'code' => 'GSH']);

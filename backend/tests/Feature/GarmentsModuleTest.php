@@ -351,10 +351,11 @@ class GarmentsModuleTest extends TestCase
         $this->assertEquals(2500, (float) $summer['stock_value']);
     }
 
-    // ---- 7. Module availability: garments routes are universal --------------
-    // The platform is UNIVERSAL (see BusinessType::modules()): every module is
-    // enabled for every business type, so garments routes stay reachable even
-    // when the active business type is not garments.
+    // ---- 7. Module availability: garments routes are isolated to garments ---
+    // Garments routes are gated by garments-only module flags (garments_store,
+    // exchange_policy, tailoring, gift_vouchers, ...), which are enabled only for
+    // the garments vertical (see BusinessType::modules()). A non-garments vertical
+    // (retail) is rejected with 403; retail keeps its own /retail variant endpoints.
 
     public function test_garments_routes_available_across_business_types(): void
     {
@@ -374,6 +375,58 @@ class GarmentsModuleTest extends TestCase
             ->assertStatus(403);
         $this->actingAs($admin, 'sanctum')
             ->getJson('/api/v1/garments/tailoring')
+            ->assertStatus(403);
+    }
+
+    public function test_variant_matrix_garments_endpoints_are_isolated_to_garments_vertical(): void
+    {
+        $admin = $this->admin();
+        $product = $this->product(['stock_quantity' => 0]);
+        $matrixPayload = [
+            'sizes' => ['M'],
+            'colors' => ['Red'],
+            'cells' => [
+                ['size' => 'M', 'color' => 'Red', 'stock' => 4, 'price' => 600, 'purchase_price' => 300],
+            ],
+        ];
+
+        // Garments vertical: all five garments variant-matrix endpoints work.
+        $this->actingAs($admin, 'sanctum')
+            ->postJson("/api/v1/garments/products/{$product->id}/variant-matrix", $matrixPayload)
+            ->assertStatus(201);
+
+        $variant = ProductVariant::where('product_id', $product->id)->firstOrFail();
+
+        $this->actingAs($admin, 'sanctum')
+            ->getJson('/api/v1/garments/variant-stock')
+            ->assertOk();
+        $this->actingAs($admin, 'sanctum')
+            ->postJson("/api/v1/garments/variants/{$variant->id}/stock", ['change' => 1, 'reason' => 'Restock'])
+            ->assertOk();
+        $this->actingAs($admin, 'sanctum')
+            ->postJson("/api/v1/garments/variants/{$variant->id}/barcode")
+            ->assertOk();
+        $this->actingAs($admin, 'sanctum')
+            ->getJson('/api/v1/garments/reports/size-color-sales')
+            ->assertOk();
+
+        // Retail vertical shares variant_matrix but must NOT reach garments-only
+        // endpoints (they are gated by garments_store, not variant_matrix).
+        Setting::set('business_type', 'retail');
+        $this->actingAs($admin, 'sanctum')
+            ->postJson("/api/v1/garments/products/{$product->id}/variant-matrix", $matrixPayload)
+            ->assertStatus(403);
+        $this->actingAs($admin, 'sanctum')
+            ->getJson('/api/v1/garments/variant-stock')
+            ->assertStatus(403);
+        $this->actingAs($admin, 'sanctum')
+            ->postJson("/api/v1/garments/variants/{$variant->id}/stock", ['change' => 1])
+            ->assertStatus(403);
+        $this->actingAs($admin, 'sanctum')
+            ->postJson("/api/v1/garments/variants/{$variant->id}/barcode")
+            ->assertStatus(403);
+        $this->actingAs($admin, 'sanctum')
+            ->getJson('/api/v1/garments/reports/size-color-sales')
             ->assertStatus(403);
     }
 }

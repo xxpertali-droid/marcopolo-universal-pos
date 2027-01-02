@@ -143,9 +143,9 @@ export default function CashRegisterPage() {
           <thead>
             <tr className="border-b border-slate-100 bg-slate-50/60">
               <th className={thCls}>{t('cashRegister.opened')}</th><th className={thCls}>{t('cashRegister.cashier')}</th>
-              <th className={`${thCls} text-right`}>{t('cashRegister.opening')}</th><th className={`${thCls} text-right`}>{t('cashRegister.sales')}</th>
-              <th className={`${thCls} text-right`}>{t('cashRegister.expected')}</th><th className={`${thCls} text-right`}>{t('cashRegister.actual')}</th>
-              <th className={`${thCls} text-right`}>{t('cashRegister.difference')}</th><th className={thCls}>{t('common.status')}</th><th className={`${thCls} text-right`}></th>
+              <th className={`${thCls} text-end`}>{t('cashRegister.opening')}</th><th className={`${thCls} text-end`}>{t('cashRegister.sales')}</th>
+              <th className={`${thCls} text-end`}>{t('cashRegister.expected')}</th><th className={`${thCls} text-end`}>{t('cashRegister.actual')}</th>
+              <th className={`${thCls} text-end`}>{t('cashRegister.difference')}</th><th className={thCls}>{t('common.status')}</th><th className={`${thCls} text-end`}></th>
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-100">
@@ -153,15 +153,15 @@ export default function CashRegisterPage() {
               <tr key={r.id} className="hover:bg-slate-50">
                 <td className={`${tdCls} text-slate-500`}>{dt(r.opened_at)}</td>
                 <td className={`${tdCls} font-medium text-slate-900`}>{r.cashier}</td>
-                <td className={`${tdCls} text-right`}>{fmt(r.opening_balance)}</td>
-                <td className={`${tdCls} text-right`}>{fmt(Number(r.cash_sales) + Number(r.card_sales) + Number(r.mobile_sales))}</td>
-                <td className={`${tdCls} text-right`}>{r.expected_balance != null ? fmt(r.expected_balance) : '—'}</td>
-                <td className={`${tdCls} text-right`}>{r.actual_balance != null ? fmt(r.actual_balance) : '—'}</td>
-                <td className={`${tdCls} text-right font-bold ${Number(r.difference) < 0 ? 'text-crimson-600' : Number(r.difference) > 0 ? 'text-emerald-600' : 'text-slate-500'}`}>
+                <td className={`${tdCls} text-end`}>{fmt(r.opening_balance)}</td>
+                <td className={`${tdCls} text-end`}>{fmt(Number(r.cash_sales) + Number(r.card_sales) + Number(r.mobile_sales))}</td>
+                <td className={`${tdCls} text-end`}>{r.expected_balance != null ? fmt(r.expected_balance) : '—'}</td>
+                <td className={`${tdCls} text-end`}>{r.actual_balance != null ? fmt(r.actual_balance) : '—'}</td>
+                <td className={`${tdCls} text-end font-bold ${Number(r.difference) < 0 ? 'text-crimson-600' : Number(r.difference) > 0 ? 'text-emerald-600' : 'text-slate-500'}`}>
                   {r.difference != null ? fmt(r.difference) : '—'}
                 </td>
                 <td className={tdCls}><StatusBadge value={r.status} /></td>
-                <td className={`${tdCls} text-right`}><button onClick={() => viewDetail(r.id)} className="text-xs font-semibold text-navy hover:underline">{t('common.view')}</button></td>
+                <td className={`${tdCls} text-end`}><button onClick={() => viewDetail(r.id)} className="text-xs font-semibold text-navy hover:underline">{t('common.view')}</button></td>
               </tr>
             ))}
           </tbody>

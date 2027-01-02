@@ -176,7 +176,7 @@ export default function UsersPage() {
 
       <div className="bg-white rounded-2xl shadow-sm ring-1 ring-slate-200/60 overflow-hidden">
         <div className="overflow-x-auto">
-          <table className="w-full text-left text-sm">
+          <table className="w-full text-start text-sm">
             <thead>
               <tr className="text-xs uppercase tracking-wide text-slate-400 border-b border-slate-100">
                 <th className="px-5 py-3 font-medium w-10"><SelectionCheckbox {...sel.headerProps} label={t('bulk.selectAll')} /></th>
@@ -185,7 +185,7 @@ export default function UsersPage() {
                 <th className="px-5 py-3 font-medium hidden md:table-cell">{t('common.phone')}</th>
                 <th className="px-5 py-3 font-medium">{t('users.role')}</th>
                 <th className="px-5 py-3 font-medium">{t('common.status')}</th>
-                <th className="px-5 py-3 font-medium text-right">{t('common.actions')}</th>
+                <th className="px-5 py-3 font-medium text-end">{t('common.actions')}</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
@@ -234,7 +234,7 @@ export default function UsersPage() {
                       </select>
                     )}
                   </td>
-                  <td className="px-5 py-3 text-right">
+                  <td className="px-5 py-3 text-end">
                     {confirmDelete === u.id ? (
                       <span className="inline-flex gap-1">
                         <button onClick={() => destroy(u.id)} className="rounded-lg bg-red-600 px-2 py-1 text-xs font-semibold text-white hover:bg-red-700">{t('common.confirm')}</button>

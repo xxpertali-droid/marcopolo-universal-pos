@@ -42,7 +42,10 @@ class OrderController extends Controller
     public function index()
     {
         $orders = PosOrder::inActiveBusiness()->withCount('items')
-            ->with('user:id,name')
+            // Eager-load the customer too: the map below reads $order->customer
+            // for every row, which otherwise fires one lazy-load query per order
+            // (20 orders → 20 extra queries).
+            ->with(['user:id,name', 'customer:id,name'])
             ->latest()
             ->limit(20)
             ->get()
@@ -82,7 +85,7 @@ class OrderController extends Controller
         return response()->json([
             'success' => true,
             'message' => 'Order retrieved',
-            'data' => $order->load('items', 'customer:id,name,phone', 'user:id,name'),
+            'data' => $order->load('items.modifiers', 'customer:id,name,phone', 'user:id,name'),
         ]);
     }
 
@@ -134,9 +137,24 @@ class OrderController extends Controller
                     // back to the store, so its serial is re-sellable again.
                     // Without this a refunded electronics unit stays marked
                     // `sold` forever (serial-stock drift).
-                    ProductSerial::where('pos_order_item_id', $item->id)
+                    $returnedSerials = ProductSerial::where('pos_order_item_id', $item->id)
                         ->where('status', ProductSerial::SOLD)
-                        ->update(['status' => ProductSerial::IN_STOCK, 'pos_order_item_id' => null]);
+                        ->get();
+                    foreach ($returnedSerials as $returnedSerial) {
+                        $returnedSerial->update([
+                            'status' => ProductSerial::IN_STOCK,
+                            'pos_order_item_id' => null,
+                            'customer_id' => null,
+                            'final_status' => null,
+                        ]);
+                        app(\App\Services\Electronics\DeviceLifecycleService::class)->record(
+                            $returnedSerial,
+                            'returned',
+                            'Returned on refund of order '.$order->order_number,
+                            ['order_id' => $order->id, 'order_number' => $order->order_number],
+                            $request->user()?->id
+                        );
+                    }
                 }
 
                 // Restaurant: a sale deducted the RECIPE ingredients (not just the
@@ -272,7 +290,10 @@ class OrderController extends Controller
         return response()->json([
             'success' => true,
             'message' => "Order {$order->order_number} completed successfully",
-            'data' => $order->load('items'),
+            // Eager-load modifiers with the items: the serialized line exposes
+            // `modifiers_total` / `effective_total`, which otherwise lazy-load
+            // modifiers once PER item (N+1 on every checkout response).
+            'data' => $order->load('items.modifiers'),
         ], 201);
     }
 
@@ -343,47 +364,49 @@ class OrderController extends Controller
                     }
                 }
                 $products = Product::whereIn('id', $lines->pluck('product_id'))
-                    ->with('productUnits')
+                    // Eager loads used per line below: the base unit (linePricing),
+                    // branch allocations (availableAt), and menu modifiers
+                    // (resolveLineModifiers). Without them each product fired its
+                    // own unit/branch_stock/modifier_groups query (N+1 per line).
+                    ->with(['productUnits', 'unit', 'branchStock', 'modifierGroups.options'])
                     ->lockForUpdate()
                     ->get()
                     ->keyBy('id');
 
                 // Any variants referenced by the lines (locked so a concurrent
-                // sale cannot oversell a variant).
-                $variants = ProductVariant::whereIn('id', $lines->pluck('variant_id')->filter())
-                    ->lockForUpdate()
-                    ->get()
-                    ->keyBy('id');
+                // sale cannot oversell a variant). Skip the query entirely when
+                // no line carries a variant.
+                $variantIds = $lines->pluck('variant_id')->filter()->unique();
+                $variants = $variantIds->isEmpty()
+                    ? collect()
+                    : ProductVariant::whereIn('id', $variantIds)
+                        ->lockForUpdate()
+                        ->get()
+                        ->keyBy('id');
 
-                // In-stock batches per product (FEFO: oldest expiry first), so a
-                // sale of a batch-tracked product decrements the right lots.
-                // EXPIRED batches are excluded: an expired batch can never be
-                // sold, and a batch-tracked line that cannot be fulfilled from
-                // non-expired stock is refused (see the deduction loop below).
-                // RECALLED and QUARANTINED lots are also excluded — a held lot
-                // may never be dispensed (it is not part of the sellable pool).
-                $batches = ProductBatch::whereIn('product_id', $lines->pluck('product_id'))
+                // One query for all in-stock batches of the ordered products.
+                // From it we derive:
+                //   - $batches (FEFO pool): non-expired, non-recalled,
+                //     non-quarantined lots per product, oldest expiry first;
+                //   - $batchTrackedProductIds: every product that has ANY batch
+                //     row, regardless of expiry/recall. A product with any batch
+                //     rows is managed strictly by lot (never by aggregate stock),
+                //     so an all-expired pool must refuse the sale rather than
+                //     silently falling back to aggregate stock (see the deduction
+                //     loop — an expired batch is never sold).
+                // Previously this was two queries over the same table.
+                $allBatches = ProductBatch::whereIn('product_id', $lines->pluck('product_id'))
                     ->where('quantity', '>', 0)
-                    ->whereNull('recalled_at')
-                    ->whereNull('quarantined_at')
-                    ->where(fn ($q) => $q
-                        ->whereNull('expiry_date')
-                        ->orWhere('expiry_date', '>=', now()->startOfDay()))
                     ->orderByRaw('expiry_date is null, expiry_date asc')
                     ->orderBy('id')
-                    ->get()
+                    ->get();
+                $batchTrackedProductIds = $allBatches->pluck('product_id')->unique();
+                $expiryFloor = now()->startOfDay();
+                $batches = $allBatches
+                    ->filter(fn ($b) => $b->recalled_at === null
+                        && $b->quarantined_at === null
+                        && ($b->expiry_date === null || $b->expiry_date >= $expiryFloor))
                     ->groupBy('product_id');
-
-                // ALL in-stock batches regardless of expiry, used only to decide
-                // whether a product is batch-tracked at all. A product that has
-                // any batch rows is managed strictly by lot (never by aggregate
-                // stock), so an all-expired pool must refuse the sale rather than
-                // silently falling back to aggregate stock (see the deduction
-                // loop — an expired batch is never sold).
-                $batchTrackedProductIds = ProductBatch::whereIn('product_id', $lines->pluck('product_id'))
-                    ->where('quantity', '>', 0)
-                    ->distinct()
-                    ->pluck('product_id');
 
                 // Pharmacy (medical vertical only): the single dispensing-safety
                 // gate. Prescription-only / controlled medicines need a valid,
@@ -589,10 +612,16 @@ class OrderController extends Controller
                 // own business type fire, so other verticals are never affected.
                 $promotionDiscount = 0.0;
                 $promotionId = null;
+                // Fetch the in-force promotions covering the cart's products and
+                // categories ONCE, then match per line in memory — instead of one
+                // promotions query per line (N lines → N queries).
+                $promoPromotions = RetailController::promotionsFor(
+                    $lines->map(fn ($l) => $products->get($l['product_id']))->filter()->unique('id')->values()
+                );
                 foreach ($lines as $line) {
                     $product = $products->get($line['product_id']);
                     $pricing = $this->linePricing($line, $product, $variants, $customer, $applyBakeryDiscount);
-                    [$pDisc, $pId] = RetailController::linePromotion($product, $pricing['line_total'], (float) $pricing['quantity']);
+                    [$pDisc, $pId] = RetailController::linePromotion($product, $pricing['line_total'], (float) $pricing['quantity'], $promoPromotions);
                     if ($pDisc > 0) {
                         $promotionDiscount += $pDisc;
                         $promotionId ??= $pId;
@@ -731,7 +760,7 @@ class OrderController extends Controller
                     'customer_id' => $customerId,
                     'cash_register_id' => $register?->id,
                     'branch_id' => $request->user()->branch_id,
-                    ...(\Illuminate\Support\Facades\Schema::hasColumn('pos_orders', 'business_type') ? ['business_type' => \App\Models\Setting::activeBusinessType()] : []),
+                    ...(\App\Models\Setting::tableHasColumn('pos_orders', 'business_type') ? ['business_type' => \App\Models\Setting::activeBusinessType()] : []),
                     'subtotal' => $subtotal,
                     'tax' => $tax,
                     'discount_amount' => $discount,
@@ -876,7 +905,19 @@ class OrderController extends Controller
                                 ->where('status', ProductSerial::IN_STOCK)
                                 ->first();
                             if ($serial) {
-                                $serial->update(['status' => ProductSerial::SOLD, 'pos_order_item_id' => $item->id]);
+                                $serial->update([
+                                    'status' => ProductSerial::SOLD,
+                                    'pos_order_item_id' => $item->id,
+                                    'customer_id' => $order->customer_id,
+                                    'final_status' => 'sold',
+                                ]);
+                                app(\App\Services\Electronics\DeviceLifecycleService::class)->record(
+                                    $serial,
+                                    'sold',
+                                    'Sold on order '.$order->order_number,
+                                    ['order_id' => $order->id, 'order_number' => $order->order_number, 'customer_id' => $order->customer_id],
+                                    $request->user()?->id
+                                );
                             }
                         }
                     }
@@ -1054,9 +1095,23 @@ class OrderController extends Controller
 
                     // Credit-limit gate: block a credit sale that would push the
                     // customer over their limit unless an admin explicitly
-                    // overrides (audited as a permissioned action).
+                    // overrides (audited as a permissioned action). A customer
+                    // on credit hold is blocked regardless of remaining limit.
                     $limit = $customer->effectiveCreditLimit();
                     $isOverride = (bool) $request->boolean('ignore_credit_limit');
+                    $holdOverride = (bool) $request->boolean('ignore_credit_hold');
+                    if ($customer->credit_hold && ! $isOverride && ! $holdOverride) {
+                        throw ValidationException::withMessages([
+                            'customer_id' => 'This customer is on credit hold. An admin override is required to continue.',
+                        ]);
+                    }
+                    if ($customer->credit_hold && ($isOverride || $holdOverride)) {
+                        app(AuditService::class)->log('wholesale.credit_hold.overridden', $request->user()->id, [
+                            'customer_id' => $customer->id,
+                            'order_number' => $order->order_number,
+                            'credit_amount' => $creditAmount,
+                        ], 'Credit hold override used on sale', Customer::class, $customer->id);
+                    }
                     $wouldExceed = $limit !== null && ((float) $customer->balance + $creditAmount) > $limit;
                     if ($wouldExceed && ! $isOverride) {
                         throw ValidationException::withMessages([
@@ -1073,6 +1128,20 @@ class OrderController extends Controller
                     }
 
                     $customer->charge($creditAmount, $order->order_number, 'Credit sale '.$order->order_number, $request->user()->id);
+                }
+
+                // Wholesale distributor commission: record a commission ledger
+                // row for the customer's salesman (idempotent per order).
+                if ($customerId && \App\Models\Setting::activeBusinessType() === \App\Support\BusinessType::WHOLESALE) {
+                    app(\App\Services\Wholesale\WholesaleCommissionService::class)
+                        ->recordForOrder($order, $customer, $request->user()->id);
+                }
+
+                // Garments sales commission: record staff commission per sale
+                // line from the active commission rules (idempotent per order).
+                if (\App\Models\Setting::activeBusinessType() === \App\Support\BusinessType::GARMENTS) {
+                    app(\App\Services\GarmentCommissionService::class)
+                        ->recordForOrder($order, $request->user()->id);
                 }
 
                 if ($split) {
@@ -1188,8 +1257,11 @@ class OrderController extends Controller
     private function linePricing(array $line, Product $product, $variants = null, ?Customer $customer = null, bool $applyBakeryDiscount = false): array
     {
         // The base price is the customer's price level (Retail/Wholesale/Dealer)
-        // when one is billed, otherwise the product's selling price.
-        $basePrice = $customer ? $customer->priceFor($product) : (float) $product->selling_price;
+        // when one is billed, otherwise the product's selling price. In the
+        // wholesale vertical the pricing engine also resolves quantity tiers,
+        // customer price lists and bulk discounts from the line quantity.
+        $pricingQty = (float) ($line['weight'] ?? $line['weight_value'] ?? $line['quantity'] ?? 1);
+        $basePrice = $customer ? $customer->priceFor($product, max(0.0, $pricingQty)) : (float) $product->selling_price;
 
         // Product-level discount (Retail): a product configured with a
         // discount_percent is billed at its discounted price. Gated by the
@@ -1300,6 +1372,18 @@ class OrderController extends Controller
             $variant = $variants->get($line['variant_id']);
             if ($variant && $variant->price !== null) {
                 $unitPrice = (float) $variant->price;
+            }
+            // Garments markdowns: a variant's own discount (or, when the variant
+            // has no override, the product's discount) reduces the billed unit
+            // price. Gated by the discounts_enabled flag so other verticals are
+            // unaffected.
+            if ($variant && \App\Support\BusinessType::activeFlagEnabled('discounts_enabled')) {
+                $variantDiscount = (float) ($variant->discount_percent ?? 0);
+                if ($variantDiscount > 0) {
+                    $unitPrice = round($unitPrice * (1 - min($variantDiscount, 100) / 100), 2);
+                } elseif ((float) $product->discount_percent > 0) {
+                    $unitPrice = round($unitPrice * (1 - min((float) $product->discount_percent, 100) / 100), 2);
+                }
             }
         }
         $qty = (float) ($line['quantity'] ?? 1);

@@ -17,7 +17,7 @@ function SortHeader({ label, k, sort, onSort, align = 'left' }) {
   const active = sort.key === k
   const dir = active ? sort.dir : DEFAULT_DIR[k]
   return (
-    <th className={`${thCls} ${align === 'right' ? 'text-right' : ''}`} aria-sort={active ? (dir === 'asc' ? 'ascending' : 'descending') : 'none'}>
+    <th className={`${thCls} ${align === 'right' ? 'text-end' : ''}`} aria-sort={active ? (dir === 'asc' ? 'ascending' : 'descending') : 'none'}>
       <button
         type="button"
         onClick={() => onSort(k)}
@@ -57,8 +57,8 @@ export default function SupplierReportsPage() {
 
   // Enrich rows with a human-readable business-type label for sorting/export.
   const enriched = useMemo(
-    () => suppliers.map((s) => ({ ...s, btLabel: s.business_type ? businessTypeLabel(s.business_type) : '' })),
-    [suppliers],
+    () => suppliers.map((s) => ({ ...s, btLabel: s.business_type ? businessTypeLabel(s.business_type, t) : '' })),
+    [suppliers, t],
   )
 
   // Distinct business types present in the data (super-owner view spans verticals).
@@ -143,8 +143,8 @@ export default function SupplierReportsPage() {
       {/* Filter toolbar */}
       <Card className="p-4 flex flex-wrap items-center gap-3">
         <div className="relative w-64">
-          <Icon name="search" className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
-          <input value={q} onChange={(e) => setQ(e.target.value)} placeholder={t('common.search')} className={inputCls + ' pl-9'} />
+          <Icon name="search" className="absolute start-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+          <input value={q} onChange={(e) => setQ(e.target.value)} placeholder={t('common.search')} className={inputCls + ' ps-9'} />
         </div>
 
         <div className="flex flex-wrap gap-1 bg-slate-100 rounded-xl p-1">
@@ -208,8 +208,8 @@ export default function SupplierReportsPage() {
                 <td className={`${tdCls} text-slate-500`}>{s.phone || '—'}</td>
                 <td className={`${tdCls} text-slate-500`}>{s.email || '—'}</td>
                 <td className={`${tdCls} text-slate-500`}>{s.btLabel || '—'}</td>
-                <td className={`${tdCls} text-right font-bold ${owed ? 'text-crimson-600' : 'text-slate-500'}`}>{fmt(s.payable)}</td>
-                <td className={`${tdCls} text-right`}>
+                <td className={`${tdCls} text-end font-bold ${owed ? 'text-crimson-600' : 'text-slate-500'}`}>{fmt(s.payable)}</td>
+                <td className={`${tdCls} text-end`}>
                   {owed
                     ? <span className="rounded-full bg-crimson-100 px-2 py-0.5 text-[10px] font-bold text-crimson-700">{t('supplierReports.owed')}</span>
                     : <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-bold text-emerald-700">{t('supplierReports.clear')}</span>}

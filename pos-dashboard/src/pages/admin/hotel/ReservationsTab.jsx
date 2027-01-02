@@ -5,6 +5,7 @@ import { Icon } from '../../../icons.jsx'
 import { toList, toMeta, RES_STATUSES, RES_COLORS, backendError, todayLocal } from './helpers.js'
 import FolioModal from './FolioModal.jsx'
 import GuestProfileModal from './GuestProfileModal.jsx'
+import CancelReservationModal from './CancelReservationModal.jsx'
 import { useLocale } from '../../../i18n/LocaleContext.jsx'
 import { useCurrency } from '../../../utils/currency.js'
 import { useSelectableTable } from '../../../hooks/useSelectableTable.js'
@@ -15,7 +16,8 @@ import { BulkResultModal } from '../../../components/BulkResultModal.jsx'
 import { bulk } from '../../../utils/bulkApi.js'
 
 
-const emptyRes = { room_id: '', guest_name: '', guest_phone: '', cnic_number: '', guests_count: 1, extra_beds: 0, check_in: '', check_out: '', rate: '', advance_paid: '', status: 'reserved' }
+const emptyRes = { room_id: '', guest_name: '', guest_phone: '', cnic_number: '', corporate_account_id: '', package_id: '', booking_channel: 'direct', guests_count: 1, extra_beds: 0, check_in: '', check_out: '', rate: '', advance_paid: '', status: 'reserved' }
+const CHANNELS = ['direct', 'phone', 'walk_in', 'booking_com', 'expedia', 'agoda', 'other']
 
 export default function ReservationsTab() {
   useCurrency()
@@ -24,6 +26,8 @@ export default function ReservationsTab() {
   const [meta, setMeta] = useState({ total: 0, last_page: 1, current_page: 1 })
   const [page, setPage] = useState(1)
   const [rooms, setRooms] = useState([])
+  const [corpAccounts, setCorpAccounts] = useState([])
+  const [packages, setPackages] = useState([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
@@ -32,7 +36,9 @@ export default function ReservationsTab() {
   const [confirmDelete, setConfirmDelete] = useState(null)
   const [folioFor, setFolioFor] = useState(null)
   const [guestFor, setGuestFor] = useState(null)
+  const [cancelFor, setCancelFor] = useState(null)
   const [statusFilter, setStatusFilter] = useState('')
+  const [channelFilter, setChannelFilter] = useState('')
   const [confirmBulk, setConfirmBulk] = useState(null) // 'delete' | 'cancel'
   const [bulkBusy, setBulkBusy] = useState(false)
   const [bulkResult, setBulkResult] = useState(null)
@@ -44,15 +50,24 @@ export default function ReservationsTab() {
     try {
       const params = { per_page: 10, page }
       if (statusFilter) params.status = statusFilter
+      if (channelFilter) params.booking_channel = channelFilter
       const r = await api.get('/hotel-reservations', { params })
       setRows(toList(r.data?.data)); setMeta(toMeta(r.data?.data)); setError('')
     } catch (e) { setError(e.response?.data?.message || t("resv.couldNotLoadReservations")) } finally { setLoading(false) }
-  }, [page, statusFilter])
+  }, [page, statusFilter, channelFilter])
   const loadRooms = useCallback(async () => {
     try { setRooms(toList((await api.get('/hotel-rooms?per_page=100')).data?.data)) } catch { /* non-critical */ }
   }, [])
+  const loadCorpAccounts = useCallback(async () => {
+    try { setCorpAccounts(toList((await api.get('/hotel-corporate-accounts?per_page=100')).data?.data)) } catch { /* non-critical */ }
+  }, [])
+  const loadPackages = useCallback(async () => {
+    try { setPackages(toList((await api.get('/hotel-packages?active_only=1&per_page=100')).data?.data)) } catch { /* non-critical */ }
+  }, [])
   useEffect(() => { load() }, [load])
   useEffect(() => { loadRooms() }, [loadRooms])
+  useEffect(() => { loadCorpAccounts() }, [loadCorpAccounts])
+  useEffect(() => { loadPackages() }, [loadPackages])
 
   const setF = (k, v) => setForm((f) => ({ ...f, [k]: v }))
   const openNew = () => { setEditing('new'); setForm({ ...emptyRes, check_in: todayLocal() }); setError('') }
@@ -61,6 +76,9 @@ export default function ReservationsTab() {
     setForm({
       room_id: row.room_id || '', guest_name: row.guest_name || '', guest_phone: row.guest_phone || '',
       cnic_number: row.cnic_number || '', guests_count: row.guests_count || 1, extra_beds: row.extra_beds || 0,
+      corporate_account_id: row.corporate_account_id || '',
+      package_id: row.package_id || '',
+      booking_channel: row.booking_channel || 'direct',
       check_in: row.check_in || '', check_out: row.check_out || '', rate: row.rate ?? '', advance_paid: row.advance_paid ?? '', status: row.status || 'reserved',
     })
     setError('')
@@ -72,6 +90,9 @@ export default function ReservationsTab() {
     const payload = {
       room_id: Number(form.room_id), guest_name: form.guest_name.trim(), guest_phone: form.guest_phone.trim() || null,
       cnic_number: form.cnic_number.trim() || null, guests_count: Number(form.guests_count) || 1, extra_beds: Number(form.extra_beds) || 0,
+      corporate_account_id: form.corporate_account_id === '' ? null : Number(form.corporate_account_id),
+      package_id: form.package_id === '' ? null : Number(form.package_id),
+      booking_channel: form.booking_channel || 'direct',
       check_in: form.check_in, check_out: form.check_out || null, rate: form.rate === '' ? null : Number(form.rate),
       advance_paid: form.advance_paid === '' ? null : Number(form.advance_paid), status: form.status,
     }
@@ -127,14 +148,18 @@ export default function ReservationsTab() {
           <p className="text-sm text-slate-500">{meta.total} {t("resv.reservationUnit")}</p>
           <select value={statusFilter} onChange={(e) => { setStatusFilter(e.target.value); setPage(1) }} className={`${inputCls} !w-44`}>
             <option value="">{t("resv.allStatuses")}</option>
-            {RES_STATUSES.map((s) => <option key={s} value={s}>{t(`resv.status${s}`)}</option>)}
+            {RES_STATUSES.map((s) => <option key={s} value={s}>{t(`resv.status${s[0].toUpperCase()}${s.slice(1)}`)}</option>)}
+          </select>
+          <select value={channelFilter} onChange={(e) => { setChannelFilter(e.target.value); setPage(1) }} className={`${inputCls} !w-44`}>
+            <option value="">{t("resv.allChannels")}</option>
+            {CHANNELS.map((c) => <option key={c} value={c}>{t(`resv.channel${c.charAt(0).toUpperCase()}${c.slice(1)}`)}</option>)}
           </select>
         </div>
         <PrimaryBtn onClick={openNew}>+ {t("resv.newReservation")}</PrimaryBtn>
       </div>
       <div className="flex flex-wrap gap-2">
         {RES_STATUSES.map((s) => (
-          <span key={s} className={`rounded-full px-2.5 py-1 text-[10px] font-bold uppercase tracking-wide ${RES_COLORS[s]}`}>{t(`resv.status${s}`)} · {countBy(s)}</span>
+          <span key={s} className={`rounded-full px-2.5 py-1 text-[10px] font-bold uppercase tracking-wide ${RES_COLORS[s]}`}>{t(`resv.status${s[0].toUpperCase()}${s.slice(1)}`)} · {countBy(s)}</span>
         ))}
       </div>
       {error && <ErrorBanner message={error} />}
@@ -196,6 +221,9 @@ export default function ReservationsTab() {
                         {row.status === 'reserved' && (
                           <button onClick={() => noShow(row)} disabled={busy} className="rounded-lg bg-slate-100 px-2.5 py-1.5 text-xs font-semibold text-slate-600 hover:bg-slate-200" title={t("resv.markNoShow")}>{t("resv.noShow")}</button>
                         )}
+                        {(row.status === 'reserved' || row.status === 'checked_in') && (
+                          <button onClick={() => setCancelFor(row)} disabled={busy} className="rounded-lg bg-white px-2.5 py-1.5 text-xs font-semibold text-crimson-600 ring-1 ring-crimson-200 hover:bg-crimson-50" title={t("resv.cancelReservation")}>{t("resv.cancel")}</button>
+                        )}
                         <button onClick={() => setGuestFor(row)} className="rounded-lg bg-white p-1.5 text-slate-500 ring-1 ring-slate-200 hover:text-navy" title={t("resv.guestProfile")}><Icon name="users" className="h-4 w-4" /></button>
                         <button onClick={() => openEdit(row)} className="rounded-lg bg-white p-1.5 text-slate-500 ring-1 ring-slate-200 hover:text-navy" aria-label={t("resv.editReservation")}><Icon name="edit" className="h-4 w-4" /></button>
                         {confirmDelete === row.id ? (
@@ -242,6 +270,28 @@ export default function ReservationsTab() {
                 </select>
               </div>
               <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className={labelCls}>{t("resv.corporateAccount")}</label>
+                  <select value={form.corporate_account_id} onChange={(e) => setF('corporate_account_id', e.target.value)} className={inputCls}>
+                    <option value="">{t("resv.noCorporateAccount")}</option>
+                    {corpAccounts.filter((a) => a.is_active !== false).map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
+                  </select>
+                </div>
+                <div>
+                  <label className={labelCls}>{t("resv.bookingChannel")}</label>
+                  <select value={form.booking_channel} onChange={(e) => setF('booking_channel', e.target.value)} className={inputCls}>
+                    {CHANNELS.map((c) => <option key={c} value={c}>{t(`resv.channel${c.charAt(0).toUpperCase()}${c.slice(1)}`)}</option>)}
+                  </select>
+                </div>
+              </div>
+              <div>
+                <label className={labelCls}>{t("resv.package")}</label>
+                <select value={form.package_id} onChange={(e) => setF('package_id', e.target.value)} className={inputCls}>
+                  <option value="">{t("resv.noPackage")}</option>
+                  {packages.map((p) => <option key={p.id} value={p.id}>{p.name} · {t(`packages.rateType_${p.rate_type}`)} · {fmt(p.price)}</option>)}
+                </select>
+              </div>
+              <div className="grid grid-cols-2 gap-3">
                 <div><label className={labelCls}>{t("resv.guestName")}</label><input value={form.guest_name} onChange={(e) => setF('guest_name', e.target.value)} className={inputCls} autoFocus /></div>
                 <div><label className={labelCls}>{t("resv.guestPhone")}</label><input value={form.guest_phone} onChange={(e) => setF('guest_phone', e.target.value)} className={inputCls} /></div>
               </div>
@@ -261,7 +311,7 @@ export default function ReservationsTab() {
               <div>
                 <label className={labelCls}>{t("resv.statusLabel")}</label>
                 <select value={form.status} onChange={(e) => setF('status', e.target.value)} className={inputCls}>
-                  {RES_STATUSES.map((s) => <option key={s} value={s}>{t(`resv.status${s}`)}</option>)}
+                  {RES_STATUSES.map((s) => <option key={s} value={s}>{t(`resv.status${s[0].toUpperCase()}${s.slice(1)}`)}</option>)}
                 </select>
               </div>
             </div>
@@ -273,6 +323,7 @@ export default function ReservationsTab() {
 
       {folioFor && <FolioModal reservation={folioFor} onClose={() => setFolioFor(null)} onSettled={load} />}
       {guestFor && <GuestProfileModal reservation={guestFor} onClose={() => setGuestFor(null)} onSaved={load} />}
+      {cancelFor && <CancelReservationModal reservation={cancelFor} onClose={() => setCancelFor(null)} onCancelled={load} />}
 
       <BulkConfirmModal
         open={!!confirmBulk}

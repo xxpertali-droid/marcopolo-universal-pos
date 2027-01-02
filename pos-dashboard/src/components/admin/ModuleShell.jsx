@@ -118,7 +118,7 @@ export function ModuleTable({ headers, children, empty, maxHeight }) {
                 return (
                   <th
                     key={i}
-                    className={`px-4 py-3 text-xs font-semibold uppercase tracking-wider text-slate-500 ${right ? 'text-right' : 'text-left'}`}
+                    className={`px-4 py-3 text-xs font-semibold uppercase tracking-wider text-slate-500 ${right ? 'text-end' : 'text-start'}`}
                   >
                     {label}
                   </th>
@@ -135,6 +135,6 @@ export function ModuleTable({ headers, children, empty, maxHeight }) {
 }
 
 export const moduleTd = 'px-4 py-3 text-sm text-slate-700'
-export const moduleTdRight = 'px-4 py-3 text-sm text-right'
+export const moduleTdRight = 'px-4 py-3 text-sm text-end'
 export const moduleTdMuted = 'px-4 py-3 text-sm text-slate-500'
 

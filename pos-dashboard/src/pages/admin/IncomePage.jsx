@@ -38,7 +38,7 @@ export default function IncomePage() {
         <thead>
           <tr className="border-b border-slate-100 bg-slate-50/60">
             <th className={thCls}>{t('common.date')}</th><th className={thCls}>{t('income.type')}</th><th className={thCls}>{t('income.party')}</th>
-            <th className={thCls}>{t('income.reference')}</th><th className={`${thCls} text-right`}>{t('common.amount')}</th>
+            <th className={thCls}>{t('income.reference')}</th><th className={`${thCls} text-end`}>{t('common.amount')}</th>
           </tr>
         </thead>
         <tbody className="divide-y divide-slate-100">
@@ -50,7 +50,7 @@ export default function IncomePage() {
               </td>
               <td className={`${tdCls} font-medium text-slate-900`}>{p.party}</td>
               <td className={`${tdCls} text-slate-500`}>{p.reference || '—'}</td>
-              <td className={`${tdCls} text-right font-semibold text-emerald-600`}>{fmt(p.amount)}</td>
+              <td className={`${tdCls} text-end font-semibold text-emerald-600`}>{fmt(p.amount)}</td>
             </tr>
           ))}
         </tbody>

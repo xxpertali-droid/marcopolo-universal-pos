@@ -16,11 +16,11 @@ class DemoDataController extends Controller
     public function seed()
     {
         app(DemoDataSeeder::class)->run();
-        app(AuditService::class)->log('demo.seeded', auth()->id(), [], 'Demo data seeded');
+        app(AuditService::class)->log('demo.seeded', auth()->id(), [], 'Sample data seeded');
 
         return response()->json([
             'success' => true,
-            'message' => 'Demo data seeded successfully',
+            'message' => 'Sample data seeded successfully',
             'data' => ['seeded' => true],
         ]);
     }
@@ -31,11 +31,11 @@ class DemoDataController extends Controller
     public function reset(DemoDataService $service)
     {
         $counts = $service->reset();
-        app(AuditService::class)->log('demo.reset', auth()->id(), $counts, 'Demo data reset');
+        app(AuditService::class)->log('demo.reset', auth()->id(), $counts, 'Sample data reset');
 
         return response()->json([
             'success' => true,
-            'message' => 'Demo data removed',
+            'message' => 'Sample data removed',
             'data' => ['removed' => $counts],
         ]);
     }

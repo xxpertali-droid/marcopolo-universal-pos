@@ -13,7 +13,19 @@
 
 import { getToken } from './client.js'
 
-const WS_URL = import.meta.env.VITE_REALTIME_WS_URL || 'ws://127.0.0.1:6001'
+/**
+ * Resolve the WebSocket endpoint at call time.
+ *
+ * An unset/empty VITE_REALTIME_WS_URL means "disabled" — it must NOT fall back
+ * to ws://127.0.0.1:6001, because a production build served from a shared host
+ * has no local fan-out server and every visitor's browser would retry a
+ * localhost socket forever. Development sets VITE_REALTIME_WS_URL in
+ * .env.development; production leaves it empty (config changes then arrive on
+ * the next GET /settings, exactly as they do after a socket drop).
+ */
+function resolveWsUrl() {
+  return String(import.meta.env.VITE_REALTIME_WS_URL || '').trim()
+}
 
 /**
  * @param {object} opts
@@ -28,10 +40,13 @@ export function createRealtimeClient({ onConfig, onStatus }) {
   let heartbeat = null
   let status = 'connecting'
 
-  // No WebSocket available (older browsers, some test/jsdom environments):
-  // report offline once and never spin a reconnect loop. The app still works
-  // via the initial GET /settings; config changes arrive on the next reload.
-  if (typeof WebSocket === 'undefined') {
+  const WS_URL = resolveWsUrl()
+
+  // No endpoint configured (production shared hosting) or no WebSocket
+  // available (older browsers, some test/jsdom environments): report offline
+  // once and never spin a reconnect loop. The app still works via the initial
+  // GET /settings; config changes arrive on the next reload.
+  if (!WS_URL || typeof WebSocket === 'undefined') {
     onStatus?.('offline')
     return { stop() {} }
   }

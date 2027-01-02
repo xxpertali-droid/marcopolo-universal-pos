@@ -11,6 +11,12 @@ const TABS = [
   { to: '/admin/catering/dashboard', label: 'catering.tabDashboard' },
   { to: '/admin/catering/enquiries', label: 'catering.tabEnquiries' },
   { to: '/admin/catering/events', label: 'catering.tabEvents' },
+  { to: '/admin/catering/calendar', label: 'catering.tabCalendar' },
+  { to: '/admin/catering/setup', label: 'catering.tabSetup' },
+  { to: '/admin/catering/costing', label: 'catering.tabCosting' },
+  { to: '/admin/catering/production', label: 'catering.tabProduction' },
+  { to: '/admin/catering/billing', label: 'catering.tabBilling' },
+  { to: '/admin/catering/reports', label: 'catering.tabReports' },
 ]
 const MENU_TEMPLATES_TAB = { to: '/admin/catering/menu-templates', label: 'catering.tabMenuTemplates', module: 'bulk_menus' }
 

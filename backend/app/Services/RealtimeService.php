@@ -35,6 +35,13 @@ class RealtimeService
             return;
         }
 
+        // Never sign publishes with the well-known default/blank secret in
+        // production — anyone knowing it could forge /publish on the fan-out.
+        if (app()->environment('production') && in_array(trim((string) config('realtime.ws_secret')), ['', 'change-me-in-prod'], true)) {
+            report(new \RuntimeException('Realtime publish skipped: REALTIME_WS_SECRET is not configured for production.'));
+            return;
+        }
+
         try {
             $response = Http::asJson()
                 ->timeout(2)

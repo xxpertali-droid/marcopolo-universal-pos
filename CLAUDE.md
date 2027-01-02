@@ -86,8 +86,12 @@ PowerShell is the primary shell here.
 
 ## Known constraints (documented, not defects)
 
-- No browser automation is available in this environment — i18n/RTL, printing and offline
-  behaviour are build/test-verified only.
+- Browser automation **is** available: Playwright 1.66.1 (from the npx cache) driving the
+  installed Microsoft Edge headless (`channel: 'msedge'`) against the Vite dev server. It
+  produced the 14-route and 44-page-load (11-type) passes in `VERIFICATION_REPORT.md`.
+  Still **not** browser-verified: physical thermal/A4 printing, offline (IndexedDB) mode
+  and realtime fan-out end-to-end — those remain build/test-verified only.
+  (Earlier revisions of this file wrongly said "No browser automation is available".)
 - Frontend bundle ~904 KB exceeds the 500 KB Vite advisory (route-level code splitting is a
   tracked perf item; not blocking).
 - `server/realtime-server.mjs` (Node, port 6001) must be running for realtime config pushes.

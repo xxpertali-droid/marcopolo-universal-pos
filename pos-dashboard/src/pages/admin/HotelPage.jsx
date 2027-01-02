@@ -6,6 +6,9 @@ import ReservationsTab from './hotel/ReservationsTab.jsx'
 import HousekeepingTab from './hotel/HousekeepingTab.jsx'
 import GuestsTab from './hotel/GuestsTab.jsx'
 import ReportsTab from './hotel/ReportsTab.jsx'
+import NightAuditTab from './hotel/NightAuditTab.jsx'
+import CorporateAccountsTab from './hotel/CorporateAccountsTab.jsx'
+import CateringPage from './CateringPage.jsx'
 import { useLocale } from '../../i18n/LocaleContext.jsx'
 
 // Hotel vertical: rooms, the reservation calendar, check-in / check-out, guest
@@ -18,6 +21,9 @@ const TABS = [
   { key: 'housekeeping', label: 'housekeeping', icon: 'clipboard' },
   { key: 'guests', label: 'guests', icon: 'users' },
   { key: 'reports', label: 'reports', icon: 'reports' },
+  { key: 'nightaudit', label: 'nightAudit', icon: 'clock' },
+  { key: 'corporate', label: 'corporateAccounts', icon: 'finance' },
+  { key: 'banquets', label: 'banquets', icon: 'recipe' },
 ]
 
 export default function HotelPage() {
@@ -33,6 +39,9 @@ export default function HotelPage() {
       {tab === 'housekeeping' && <HousekeepingTab />}
       {tab === 'guests' && <GuestsTab />}
       {tab === 'reports' && <ReportsTab />}
+      {tab === 'nightaudit' && <NightAuditTab />}
+      {tab === 'corporate' && <CorporateAccountsTab />}
+      {tab === 'banquets' && <CateringPage />}
     </div>
   )
 }

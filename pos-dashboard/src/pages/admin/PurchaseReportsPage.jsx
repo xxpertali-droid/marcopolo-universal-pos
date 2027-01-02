@@ -48,7 +48,7 @@ export default function PurchaseReportsPage() {
           <thead>
             <tr className="border-b border-slate-100 bg-slate-50/60">
               <th className={thCls}>{t('common.date')}</th><th className={thCls}>{t('purchase.supplier')}</th><th className={thCls}>{t('purchase.reference')}</th>
-              <th className={thCls}>{t('products.description')}</th><th className={`${thCls} text-right`}>{t('common.amount')}</th><th className={`${thCls} text-right`}>{t('purchaseReports.payableAfter')}</th>
+              <th className={thCls}>{t('products.description')}</th><th className={`${thCls} text-end`}>{t('common.amount')}</th><th className={`${thCls} text-end`}>{t('purchaseReports.payableAfter')}</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-100">
@@ -58,8 +58,8 @@ export default function PurchaseReportsPage() {
                 <td className={`${tdCls} font-medium text-slate-900`}>{r.supplier}</td>
                 <td className={`${tdCls} text-slate-500`}>{r.reference || '—'}</td>
                 <td className={`${tdCls} text-slate-600`}>{r.description || '—'}</td>
-                <td className={`${tdCls} text-right font-bold`}>{fmt(r.amount)}</td>
-                <td className={`${tdCls} text-right text-slate-500`}>{fmt(r.balance_after)}</td>
+                <td className={`${tdCls} text-end font-bold`}>{fmt(r.amount)}</td>
+                <td className={`${tdCls} text-end text-slate-500`}>{fmt(r.balance_after)}</td>
               </tr>
             ))}
           </tbody>

@@ -91,13 +91,20 @@ export default function CartPanel({
             <p>{t('pos.cartEmpty')}</p>            <p className="text-xs mt-1">{t('pos.tapToAdd')}</p>
           </div>
         ) : (
-          items.map(({ product, qty, variant, weight }) => {
+          items.map(({ product, qty, variant, weight, unit }) => {
             const lineMods = mods[product.id] || []
             // A variant line prices at the variant price and shows the variant
-            // label; a plain line uses the product price/name.
-            const unitPrice = Number(variant?.price ?? product.selling_price)
+            // label; a plain line uses the product price/name. A multi-unit line
+            // prices at the unit's own price (else base × conversion factor) and
+            // shows the selling unit symbol next to the quantity.
+            const unitPrice = unit
+              ? (unit.price != null && unit.price !== ''
+                ? Number(unit.price)
+                : Number(variant?.price ?? product.selling_price) * Number(unit.conversion_factor || 1))
+              : Number(variant?.price ?? product.selling_price)
             const lineQty = weight ? weight.baseQty : qty
             const lineTotal = weight?.fixed_price ? weight.fixed_price : unitPrice * lineQty
+            const unitLabel = unit ? (unit.unit?.symbol || unit.unit?.name || '') : ''
             return (
               <div key={product.id} className="flex items-center gap-3 rounded-xl p-1.5 -m-1.5 transition-colors hover:bg-slate-50/80">
                 <span className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-xl ${tintFor(product.category?.name)}`}>
@@ -128,14 +135,14 @@ export default function CartPanel({
                       −
                     </button>
                   )}
-                  <span className={`${touch ? 'w-8' : 'w-6'} text-center text-sm font-bold tabular-nums`}>{weight ? weight.weight : qty}</span>
+                  <span className={`${touch ? 'w-8' : 'w-6'} text-center text-sm font-bold tabular-nums`}>{weight ? weight.weight : qty}{unitLabel ? ` ${unitLabel}` : ''}</span>
                   {!readOnly && (
                     <button onClick={() => onInc(product.id)} className={`${btn} rounded-full bg-crimson text-white font-bold hover:bg-crimson-600 transition`}>
                       +
                     </button>
                   )}
                 </div>
-                <span className="w-14 text-right text-sm font-semibold tabular-nums">{fmt(lineTotal)}</span>
+                <span className="w-14 text-end text-sm font-semibold tabular-nums">{fmt(lineTotal)}</span>
                 {!readOnly && (
                   <button onClick={() => onRemove(product.id)} className="text-slate-300 hover:text-red-500 text-sm transition-colors">
                     ✕
@@ -160,7 +167,7 @@ export default function CartPanel({
                 value={discount}
                 onChange={(e) => onDiscountChange?.(e.target.value)}
                 placeholder="0.00"
-                className="w-24 rounded-lg border border-slate-200 px-2 py-1.5 text-right text-sm outline-none focus:border-crimson focus:ring-2 focus:ring-crimson/15"
+                className="w-24 rounded-lg border border-slate-200 px-2 py-1.5 text-end text-sm outline-none focus:border-crimson focus:ring-2 focus:ring-crimson/15"
               />
               {Number(discount) > 0 && (
                 <button onClick={onClear} className="text-slate-300 hover:text-crimson-600" title={t('pos.clearDiscount')}>
@@ -182,7 +189,7 @@ export default function CartPanel({
                 value={redeemPoints}
                 onChange={(e) => onRedeemChange?.(e.target.value)}
                 placeholder="0"
-                className="w-20 rounded-lg border border-slate-200 px-2 py-1.5 text-right text-sm outline-none focus:border-crimson focus:ring-2 focus:ring-crimson/15"
+                className="w-20 rounded-lg border border-slate-200 px-2 py-1.5 text-end text-sm outline-none focus:border-crimson focus:ring-2 focus:ring-crimson/15"
               />
               <span className="text-[11px] text-emerald-600 whitespace-nowrap">{t('pos.pointsBalance', { n: loyaltyBalance })}</span>
             </div>

@@ -24,6 +24,7 @@ class CustomerController extends Controller
         $per = min(max((int) $request->input('per_page', 10), 1), 100);
 
         $query = Customer::withSum('orders', 'total')
+            ->with('group')
             ->inActiveBusiness()
             ->when($request->filled('q'), function ($q) use ($request) {
                 $s = $request->string('q');
@@ -47,9 +48,13 @@ class CustomerController extends Controller
             'group_discount_percent' => (float) ($c->group?->discount_percent ?? 0),
             'card_number' => $c->card_number,
             'price_level' => $c->price_level,
+            'is_distributor' => (bool) $c->is_distributor,
+            'distributor_commission_percent' => (float) $c->distributor_commission_percent,
             'salesman_id' => $c->salesman_id,
             'route_id' => $c->route_id,
+            'territory_id' => $c->territory_id,
             'credit_due_days' => $c->credit_due_days,
+            'credit_hold' => (bool) $c->credit_hold,
             'is_active' => (bool) $c->is_active,
             'credit_limit' => $c->effectiveCreditLimit(),
             'is_over_credit_limit' => $c->isOverCreditLimit(),
@@ -75,9 +80,13 @@ class CustomerController extends Controller
             'group_id' => 'nullable|integer|exists:customer_groups,id',
             'card_number' => 'nullable|string|max:40|unique:customers,card_number',
             'price_level' => 'nullable|in:retail,wholesale,dealer',
+            'is_distributor' => 'sometimes|boolean',
+            'distributor_commission_percent' => 'nullable|numeric|min:0|max:100',
             'salesman_id' => 'nullable|integer|exists:salesmen,id',
             'route_id' => 'nullable|integer|exists:routes,id',
+            'territory_id' => 'nullable|integer|exists:territories,id',
             'credit_due_days' => 'nullable|integer|min:0|max:365',
+            'credit_hold' => 'sometimes|boolean',
             'credit_limit' => 'nullable|numeric|min:0',
         ]);
 
@@ -120,9 +129,13 @@ class CustomerController extends Controller
             'group_id' => 'nullable|integer|exists:customer_groups,id',
             'card_number' => 'nullable|string|max:40|unique:customers,card_number,'.$customer->id,
             'price_level' => 'nullable|in:retail,wholesale,dealer',
+            'is_distributor' => 'sometimes|boolean',
+            'distributor_commission_percent' => 'nullable|numeric|min:0|max:100',
             'salesman_id' => 'nullable|integer|exists:salesmen,id',
             'route_id' => 'nullable|integer|exists:routes,id',
+            'territory_id' => 'nullable|integer|exists:territories,id',
             'credit_due_days' => 'nullable|integer|min:0|max:365',
+            'credit_hold' => 'sometimes|boolean',
             'credit_limit' => 'nullable|numeric|min:0',
             'loyalty_points' => 'nullable|integer|min:0',
         ]);
@@ -232,6 +245,8 @@ class CustomerController extends Controller
      */
     public function history(Customer $customer)
     {
+        $this->assertCustomerInActiveBusiness($customer);
+
         $orders = $customer->orders()->withCount('items')->latest()->limit(25)->get();
 
         $ledger = $customer->ledgerEntries()->with('user:id,name')->latest()->limit(50)->get();
@@ -254,6 +269,8 @@ class CustomerController extends Controller
      */
     public function loyalty(Customer $customer)
     {
+        $this->assertCustomerInActiveBusiness($customer);
+
         $entries = $customer->loyaltyEntries()->with('user:id,name')->latest()->limit(100)->get();
 
         $earned = (int) $entries->where('type', 'earned')->sum('points');
@@ -278,6 +295,8 @@ class CustomerController extends Controller
      */
     public function statement(Request $request, Customer $customer)
     {
+        $this->assertCustomerInActiveBusiness($customer);
+
         $from = $request->filled('from') ? $request->date('from')->startOfDay() : null;
         $to = $request->filled('to') ? $request->date('to')->endOfDay() : null;
 
@@ -311,6 +330,8 @@ class CustomerController extends Controller
      */
     public function recordPayment(Request $request, Customer $customer)
     {
+        $this->assertCustomerInActiveBusiness($customer);
+
         $data = $request->validate([
             'amount' => 'required|numeric|min:0.01',
             'description' => 'nullable|string|max:255',

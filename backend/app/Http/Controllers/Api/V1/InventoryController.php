@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Api\V1;
 
 use App\Http\Controllers\Controller;
+use App\Http\Controllers\Concerns\GuardsBusinessType;
 use App\Http\Controllers\Concerns\HandlesBulkActions;
 use App\Models\Inventory;
 use App\Models\Setting;
@@ -12,6 +13,7 @@ use Illuminate\Support\Facades\DB;
 
 class InventoryController extends Controller
 {
+    use GuardsBusinessType;
     use HandlesBulkActions;
     /**
      * Store-wise inventory, filterable by store, product, and low-stock state.
@@ -141,6 +143,12 @@ class InventoryController extends Controller
      */
     public function update(Request $request, Inventory $inventory)
     {
+        // Inventory rows carry no business_type — ownership is derived from the
+        // product they stock (same rule the index/bulk scoping uses).
+        if ($inventory->product) {
+            $this->assertProductInActiveBusiness($inventory->product);
+        }
+
         $data = $request->validate([
             'quantity' => 'sometimes|numeric|min:0',
             'reserved_quantity' => 'sometimes|numeric|min:0',
@@ -176,6 +184,10 @@ class InventoryController extends Controller
      */
     public function adjust(Request $request, Inventory $inventory)
     {
+        if ($inventory->product) {
+            $this->assertProductInActiveBusiness($inventory->product);
+        }
+
         $data = $request->validate([
             'delta' => 'required|numeric|not_in:0',
             'reason' => 'nullable|string|max:255',

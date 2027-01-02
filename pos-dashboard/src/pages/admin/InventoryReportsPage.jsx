@@ -75,8 +75,8 @@ export default function InventoryReportsPage() {
             <thead>
               <tr className="border-b border-slate-100 bg-slate-50/60">
                 <th className={thCls}>{t('common.product')}</th><th className={thCls}>{t('common.category')}</th>
-                <th className={`${thCls} text-right`}>{t('common.stock')}</th><th className={`${thCls} text-right`}>{t('products.cost')}</th>
-                <th className={`${thCls} text-right`}>{t('common.price')}</th><th className={`${thCls} text-right`}>{t('inventoryReports.stockValue')}</th><th className={thCls}>{t('common.status')}</th>
+                <th className={`${thCls} text-end`}>{t('common.stock')}</th><th className={`${thCls} text-end`}>{t('products.cost')}</th>
+                <th className={`${thCls} text-end`}>{t('common.price')}</th><th className={`${thCls} text-end`}>{t('inventoryReports.stockValue')}</th><th className={thCls}>{t('common.status')}</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
@@ -87,10 +87,10 @@ export default function InventoryReportsPage() {
                   <tr key={p.id} className="hover:bg-slate-50">
                     <td className={`${tdCls} font-semibold text-slate-900`}>{p.name}</td>
                     <td className={`${tdCls} text-slate-500`}>{p.category?.name}</td>
-                    <td className={`${tdCls} text-right font-bold ${isLow || isOut ? 'text-crimson-600' : ''}`}>{p.stock_quantity}</td>
-                    <td className={`${tdCls} text-right`}>{fmt(p.purchase_price)}</td>
-                    <td className={`${tdCls} text-right`}>{fmt(p.selling_price)}</td>
-                    <td className={`${tdCls} text-right`}>{fmt(Number(p.stock_quantity) * Number(p.purchase_price))}</td>
+                    <td className={`${tdCls} text-end font-bold ${isLow || isOut ? 'text-crimson-600' : ''}`}>{p.stock_quantity}</td>
+                    <td className={`${tdCls} text-end`}>{fmt(p.purchase_price)}</td>
+                    <td className={`${tdCls} text-end`}>{fmt(p.selling_price)}</td>
+                    <td className={`${tdCls} text-end`}>{fmt(Number(p.stock_quantity) * Number(p.purchase_price))}</td>
                     <td className={tdCls}>
                       {isOut ? <span className="rounded-full bg-crimson-100 px-2 py-0.5 text-[10px] font-bold text-crimson-700">{t('inventoryReports.out')}</span>
                         : isLow ? <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-bold text-amber-700">{t('inventoryReports.low')}</span>
@@ -196,9 +196,9 @@ function ValuationTab({ businessType, t }) {
             <th className={thCls}>{t('common.product')}</th>
             <th className={thCls}>{t('products.sku')}</th>
             <th className={thCls}>{t('inventoryReports.movementsBranch')}</th>
-            <th className={`${thCls} text-right`}>{t('common.stock')}</th>
-            <th className={`${thCls} text-right`}>{t('inventoryReports.unitCost')}</th>
-            <th className={`${thCls} text-right`}>{t('inventoryReports.value')}</th>
+            <th className={`${thCls} text-end`}>{t('common.stock')}</th>
+            <th className={`${thCls} text-end`}>{t('inventoryReports.unitCost')}</th>
+            <th className={`${thCls} text-end`}>{t('inventoryReports.value')}</th>
           </tr>
         </thead>
         <tbody className="divide-y divide-slate-100">
@@ -207,9 +207,9 @@ function ValuationTab({ businessType, t }) {
               <td className={`${tdCls} font-semibold text-slate-900`}>{it.product}</td>
               <td className={`${tdCls} text-slate-500`}>{it.sku || '—'}</td>
               <td className={`${tdCls} text-slate-500`}>{it.branch || '—'}</td>
-              <td className={`${tdCls} text-right font-bold`}>{it.quantity}</td>
-              <td className={`${tdCls} text-right`}>{fmt(it.unit_cost)}</td>
-              <td className={`${tdCls} text-right font-semibold`}>{fmt(it.value)}</td>
+              <td className={`${tdCls} text-end font-bold`}>{it.quantity}</td>
+              <td className={`${tdCls} text-end`}>{fmt(it.unit_cost)}</td>
+              <td className={`${tdCls} text-end font-semibold`}>{fmt(it.value)}</td>
             </tr>
           ))}
         </tbody>
@@ -284,7 +284,7 @@ function MovementsTab({ products, businessType, t }) {
             <th className={thCls}>{t('inventoryReports.movementsType')}</th>
             <th className={thCls}>{t('common.product')}</th>
             <th className={thCls}>{t('inventoryReports.movementsBranch')}</th>
-            <th className={`${thCls} text-right`}>{t('inventoryReports.movementsQty')}</th>
+            <th className={`${thCls} text-end`}>{t('inventoryReports.movementsQty')}</th>
             <th className={thCls}>{t('inventoryReports.movementsRef')}</th>
             <th className={thCls}>{t('inventoryReports.movementsBy')}</th>
           </tr>
@@ -294,9 +294,9 @@ function MovementsTab({ products, businessType, t }) {
             <tr key={`${m.type}-${m.source_id}-${m.branch_id}-${i}`} className="hover:bg-slate-50">
               <td className={`${tdCls} whitespace-nowrap text-slate-500`}>{formatDate(m.date)} {formatTime(m.date, { hour: '2-digit', minute: '2-digit' })}</td>
               <td className={tdCls}><MovementBadge type={m.type} t={t} /></td>
-              <td className={`${tdCls} font-semibold text-slate-900`}>{m.product}<span className="ml-1 text-xs font-normal text-slate-400">{m.sku}</span></td>
+              <td className={`${tdCls} font-semibold text-slate-900`}>{m.product}<span className="ms-1 text-xs font-normal text-slate-400">{m.sku}</span></td>
               <td className={`${tdCls} text-slate-500`}>{m.branch || '—'}</td>
-              <td className={`${tdCls} text-right font-bold ${m.quantity_change >= 0 ? 'text-emerald-600' : 'text-crimson-600'}`}>
+              <td className={`${tdCls} text-end font-bold ${m.quantity_change >= 0 ? 'text-emerald-600' : 'text-crimson-600'}`}>
                 {m.quantity_change >= 0 ? '+' : ''}{m.quantity_change}
               </td>
               <td className={`${tdCls} text-slate-500`}>{m.reference || '—'}</td>

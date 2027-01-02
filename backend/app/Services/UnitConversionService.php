@@ -19,7 +19,7 @@ class UnitConversionService
     private const DIMENSION_BASES = [
         'mass' => ['base' => 'kg', 'units' => ['kg' => '1', 'g' => '0.001', 'mg' => '0.000001']],
         'volume' => ['base' => 'l', 'units' => ['l' => '1', 'ml' => '0.001']],
-        'count' => ['base' => 'pc', 'units' => ['pc' => '1', 'piece' => '1', 'unit' => '1', 'dozen' => '12', 'box' => '1', 'carton' => '1']],
+        'count' => ['base' => 'pc', 'units' => ['pc' => '1', 'dozen' => '12', 'box' => '1', 'carton' => '1']],
     ];
 
     public static function precision(): int
@@ -208,23 +208,30 @@ class UnitConversionService
         $created = 0;
         foreach (self::DIMENSION_BASES as $dimension => $definition) {
             foreach ($definition['units'] as $key => $factor) {
-                $exists = Unit::whereRaw('LOWER(REPLACE(REPLACE(symbol, " ", ""), "-", "")) = ?', [$key])->exists();
+                $name = match ($key) {
+                    'kg' => 'Kilogram',
+                    'g' => 'Gram',
+                    'mg' => 'Milligram',
+                    'l' => 'Litre',
+                    'ml' => 'Millilitre',
+                    'pc' => 'Piece',
+                    'dozen' => 'Dozen',
+                    'box' => 'Box',
+                    'carton' => 'Carton',
+                    default => $key,
+                };
+                // Check BOTH the symbol and the (unique) name so a pre-existing
+                // unit such as "Piece" (symbol pc) is never inserted a second
+                // time under an alias (e.g. a "piece" symbol) — that used to
+                // hit the units_name_unique index and 500.
+                $exists = Unit::whereRaw('LOWER(REPLACE(REPLACE(symbol, " ", ""), "-", "")) = ?', [$key])
+                    ->orWhereRaw('LOWER(name) = ?', [strtolower($name)])
+                    ->exists();
                 if ($exists) {
                     continue;
                 }
                 Unit::create([
-                    'name' => match ($key) {
-                        'kg' => 'Kilogram',
-                        'g' => 'Gram',
-                        'mg' => 'Milligram',
-                        'l' => 'Litre',
-                        'ml' => 'Millilitre',
-                        'pc' => 'Piece',
-                        'dozen' => 'Dozen',
-                        'box' => 'Box',
-                        'carton' => 'Carton',
-                        default => $key,
-                    },
+                    'name' => $name,
                     'symbol' => $key,
                     'dimension' => $dimension,
                     'base_factor' => $factor,

@@ -105,7 +105,7 @@ export default function KitchenStationsPage() {
   return (
     <div className="p-6 max-w-7xl mx-auto space-y-6">
       <ModuleHeader accent="restaurant" icon="grid" title={t("kitchenStations.kitchenStations")} subtitle={t("kitchenStations.assignPreparationStationsSoKitchenTicketsRoutedR")}>
-        <PrimaryBtn onClick={openNew} className="!bg-white !text-crimson-700 hover:!bg-white/90">+ New Station</PrimaryBtn>
+        <PrimaryBtn onClick={openNew} className="!bg-white !text-crimson-700 hover:!bg-white/90">{t("kitchenStations.newStation")}</PrimaryBtn>
       </ModuleHeader>
 
       {error && <ErrorBanner message={error} />}
@@ -132,12 +132,12 @@ export default function KitchenStationsPage() {
           <div className="overflow-x-auto">
             <table className="w-full text-sm">
               <thead>
-                <tr className="bg-slate-50 text-left text-xs uppercase tracking-wide text-slate-500">
+                <tr className="bg-slate-50 text-start text-xs uppercase tracking-wide text-slate-500">
                   <th className="px-5 py-3 w-10"><SelectionCheckbox {...sel.headerProps} label={t('bulk.selectAll')} /></th>
                   <th className="px-5 py-3">{t('kitchenStations.stationColumn')}</th>
                   <th className="px-5 py-3">{t("kitchenStations.sortOrder")}</th>
                   <th className="px-5 py-3">{t('common.status')}</th>
-                  <th className="px-5 py-3 text-right">{t('common.actions')}</th>
+                  <th className="px-5 py-3 text-end">{t('common.actions')}</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">

@@ -216,7 +216,11 @@ class CashRegisterController extends Controller
      */
     private function authorizeRegister(Request $request, CashRegister $register): void
     {
-        abort_unless($request->user()->isAdmin() || $register->user_id === $request->user()->id, 403);
+        $user = $request->user();
+        $allowed = $register->user_id === $user->id
+            || ($user->isAdmin() && $user->canAccessBranch($register->branch_id));
+
+        abort_unless($allowed, 403);
     }
 
     /**
@@ -293,7 +297,10 @@ class CashRegisterController extends Controller
     private function expensesFor(CashRegister $register): float
     {
         $end = $register->closed_at ?? now();
-        $total = Expense::whereBetween('created_at', [$register->opened_at, $end])->sum('amount');
+        // Only the active business's expenses count against this shift.
+        $total = Expense::whereBetween('created_at', [$register->opened_at, $end])
+            ->where(\App\Models\Setting::activeBusinessScope())
+            ->sum('amount');
 
         return round((float) $total, 2);
     }

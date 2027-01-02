@@ -1,6 +1,27 @@
 # MarcoPolo POS — Development Status
 
-Last updated: 2026-12-28
+> **Note (2027-01-01, session 24):** older entries below that say "no browser
+> automation available" describe the environment at the time of that session.
+> Playwright + Microsoft Edge headless **is** available and has been used (see
+> `VERIFICATION_REPORT.md` §14 and the root `CLAUDE.md`); physical printing,
+> offline mode and realtime fan-out end-to-end remain build/test-verified only.
+> Current status is kept in the root `DEVELOPMENT_STATUS.md`.
+
+Last updated: 2027-01-01
+
+## LATEST WORK (2027-01-01) — Phase 2 backend audit
+
+- Cross-business single-record guards added across ~34 controllers; 5 new helpers in
+  `GuardsBusinessType` (items/variant/customer/supplier/category ownership).
+- Reference validation added to order/quote/service/recurring/wholesale/catering/
+  electronics/garments create/update paths; list scoping fixed for hotel guest list,
+  restaurant layout reservations, kitchen stations, wholesale price lists.
+- Transactions added: modifiers, garment markdowns, product serials, kitchen KOT
+  status, restaurant reservations.
+- Tests: `tests/Feature/CrossBusinessSingleRecordGuardTest.php` (15 tests, 98
+  assertions). Full suite on isolated `karachi_food_test_audit2`: **1257 passed
+  (21199 assertions)**. No commit/push/deploy/System Reset; live DB untouched.
+- Open: `WholesalePortalController::storeOrder` product ownership (peer session).
 
 ## LATEST WORK (2026-12-28) — Bakery production engine + vertical audit
 

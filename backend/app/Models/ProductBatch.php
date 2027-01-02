@@ -106,6 +106,11 @@ class ProductBatch extends Model
         return $this->belongsTo(Supplier::class);
     }
 
+    public function branch(): BelongsTo
+    {
+        return $this->belongsTo(Branch::class);
+    }
+
     public function recallNotice(): BelongsTo
     {
         return $this->belongsTo(StockRecall::class, 'recall_notice_id');

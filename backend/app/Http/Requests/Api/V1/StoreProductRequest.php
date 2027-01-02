@@ -118,6 +118,9 @@ class StoreProductRequest extends FormRequest
             'weight_value' => 'nullable|numeric|min:0',
             'is_loose' => 'nullable|boolean',
             'tracks_stock' => 'nullable|boolean',
+            // General vertical service billing (columns added 2026-12-31).
+            'billing_type' => 'nullable|in:fixed,hourly,recurring',
+            'service_duration_minutes' => 'nullable|integer|min:0|max:100000',
             'product_units' => 'nullable|array',
             'product_units.*.unit_id' => 'required|integer|exists:units,id',
             'product_units.*.conversion_factor' => 'required|numeric|gt:0',

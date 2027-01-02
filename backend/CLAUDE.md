@@ -57,7 +57,9 @@ npm run build                        # production build
 
 ## Known constraints
 
-- No browser automation is available in this environment — i18n/RTL, printing and offline
-  behaviour are build/test-verified only (a documented limitation, not a defect).
+- Browser automation **is** available: Playwright + Microsoft Edge headless (see
+  `VERIFICATION_REPORT.md` §14). Physical printing, offline mode and realtime fan-out
+  end-to-end remain build/test-verified only. (Earlier revisions wrongly said "No browser
+  automation is available".)
 - Frontend bundle ~904 KB exceeds the 500 KB Vite advisory (route-level code splitting is a
   tracked perf item; not blocking).

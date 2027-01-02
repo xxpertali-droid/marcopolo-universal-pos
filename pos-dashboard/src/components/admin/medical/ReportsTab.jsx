@@ -21,6 +21,9 @@ const REPORTS = [
   { id: 'profitability', key: 'pharmacy.profitability', url: '/pharmacy/reports/profitability' },
   { id: 'valuation', key: 'pharmacy.valuation', url: '/pharmacy/reports/valuation' },
   { id: 'controlledRegister', key: 'pharmacy.controlledRegister', url: '/pharmacy/reports/controlled-register' },
+  { id: 'saltWise', key: 'pharmacy.saltWise', url: '/pharmacy/reports/salt-wise' },
+  { id: 'tieredExpiry', key: 'pharmacy.tieredExpiry', url: '/pharmacy/reports/tiered-expiry' },
+  { id: 'drap', key: 'pharmacy.drapReport', url: '/pharmacy/reports/drap-report' },
 ]
 
 export default function ReportsTab() {
@@ -53,7 +56,8 @@ export default function ReportsTab() {
   const rows = toList(data)
 
   const renderTable = () => {
-    if (!rows.length) return <Card><EmptyState label={t('pharmacy.noData')} /></Card>
+    // tieredExpiry / drap carry their own structure (not a flat row list).
+    if (!rows.length && report !== 'tieredExpiry' && report !== 'drap') return <Card><EmptyState label={t('pharmacy.noData')} /></Card>
 
     switch (report) {
       case 'medicineSales':
@@ -135,6 +139,44 @@ export default function ReportsTab() {
             render={(r) => [r.medicine, r.patient_name, r.doctor_name || '—', r.batch_number || '—', r.quantity]}
           />
         )
+      case 'saltWise':
+        return (
+          <Table
+            headers={[t('pharmacy.salt'), t('pharmacy.products'), t('pharmacy.quantity'), t('pharmacy.stockValue'), t('pharmacy.unitsSold'), t('pharmacy.salesRevenue')]}
+            rows={rows}
+            render={(r) => [r.salt, r.products, r.quantity, fmt(r.stock_value), r.units_sold, fmt(r.sales_revenue)]}
+          />
+        )
+      case 'tieredExpiry':
+        return (
+          <div className="space-y-4">
+            <SubTable title={t('pharmacy.expired')} rows={data?.tiers?.expired?.batches || []} tone="rose" />
+            <SubTable title={t('pharmacy.critical')} rows={data?.tiers?.critical?.batches || []} tone="rose" />
+            <SubTable title={t('pharmacy.warning')} rows={data?.tiers?.warning?.batches || []} tone="amber" />
+            <SubTable title={t('pharmacy.upcoming')} rows={data?.tiers?.upcoming?.batches || []} tone="sky" />
+          </div>
+        )
+      case 'drap':
+        return (
+          <div className="space-y-4">
+            <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
+              <Card className="p-4"><p className="text-xs text-slate-500">{t('pharmacy.products')}</p><p className="text-xl font-bold text-slate-900">{data?.inventory?.product_count ?? 0}</p></Card>
+              <Card className="p-4"><p className="text-xs text-slate-500">{t('pharmacy.stockValue')}</p><p className="text-xl font-bold text-slate-900">{fmt(data?.inventory?.stock_value ?? 0)}</p></Card>
+              <Card className="p-4"><p className="text-xs text-slate-500">{t('pharmacy.expired')}</p><p className="text-xl font-bold text-rose-600">{data?.inventory?.expired_units ?? 0}</p></Card>
+              <Card className="p-4"><p className="text-xs text-slate-500">{t('pharmacy.controlled')}</p><p className="text-xl font-bold text-slate-900">{data?.inventory?.controlled_products ?? 0}</p></Card>
+            </div>
+            <div className="grid grid-cols-2 gap-3 md:grid-cols-3">
+              <Card className="p-4"><p className="text-xs text-slate-500">{t('pharmacy.nearExpiry')}</p><p className="text-lg font-bold text-amber-600">{data?.inventory?.near_expiry_units ?? 0}</p></Card>
+              <Card className="p-4"><p className="text-xs text-slate-500">{t('pharmacy.purchaseValue')}</p><p className="text-lg font-bold text-slate-900">{fmt(data?.purchases?.value ?? 0)}</p></Card>
+              <Card className="p-4"><p className="text-xs text-slate-500">{t('pharmacy.suppliers')}</p><p className="text-lg font-bold text-slate-900">{data?.suppliers_registered ?? 0}</p></Card>
+            </div>
+            <Table
+              headers={[t('pharmacy.category'), t('pharmacy.products'), t('pharmacy.controlled')]}
+              rows={data?.by_category || []}
+              render={(r) => [r.category, r.products, r.controlled]}
+            />
+          </div>
+        )
       default:
         return <Card><EmptyState label={t('pharmacy.noData')} /></Card>
     }
@@ -190,7 +232,10 @@ function Table({ headers, rows, render }) {
 
 function SubTable({ title, rows, tone }) {
   const { t } = useLocale()
-  const color = tone === 'rose' ? 'text-rose-600' : 'text-amber-600'
+  const color = tone === 'rose' ? 'text-rose-600'
+    : tone === 'sky' ? 'text-sky-600'
+      : tone === 'emerald' ? 'text-emerald-600'
+        : 'text-amber-600'
   if (!rows.length) return null
   return (
     <div>

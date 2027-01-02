@@ -84,11 +84,11 @@ export default function TaxReportsPage() {
           <div className="overflow-x-auto">
             <table className="w-full text-sm">
               <thead>
-                <tr className="bg-slate-50 text-left text-xs uppercase tracking-wide text-slate-500">
+                <tr className="bg-slate-50 text-start text-xs uppercase tracking-wide text-slate-500">
                   <th className="px-5 py-3">{t('taxReports.month')}</th>
                   <th className="px-5 py-3">{t('taxReports.orders')}</th>
-                  <th className="px-5 py-3 text-right">{t('taxReports.sales')}</th>
-                  <th className="px-5 py-3 text-right">{t('taxReports.outputTax')}</th>
+                  <th className="px-5 py-3 text-end">{t('taxReports.sales')}</th>
+                  <th className="px-5 py-3 text-end">{t('taxReports.outputTax')}</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
@@ -96,8 +96,8 @@ export default function TaxReportsPage() {
                   <tr key={i}>
                     <td className="px-5 py-3 font-medium">{r.month}</td>
                     <td className="px-5 py-3">{r.orders_count}</td>
-                    <td className="px-5 py-3 text-right">{fmt(r.sales)}</td>
-                    <td className="px-5 py-3 text-right">{fmt(r.output_tax)}</td>
+                    <td className="px-5 py-3 text-end">{fmt(r.sales)}</td>
+                    <td className="px-5 py-3 text-end">{fmt(r.output_tax)}</td>
                   </tr>
                 ))}
               </tbody>

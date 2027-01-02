@@ -295,6 +295,22 @@ class GroceryModuleTest extends TestCase
         $this->getJson('/api/v1/grocery/khata/outstanding')->assertStatus(200);
     }
 
+    public function test_grocery_units_endpoint_is_idempotent_with_a_preexisting_piece_unit(): void
+    {
+        // Regression: GET /grocery/units calls ensureSystemUnits(), which used to
+        // insert a second "Piece" unit (symbol `piece`) when a "Piece" unit
+        // (symbol `pc`) already existed → units_name_unique → 500.
+        $this->unit('Piece', 'pc');
+
+        Sanctum::actingAs($this->admin());
+        $this->getJson('/api/v1/grocery/units')->assertOk()->assertJsonPath('success', true);
+        $this->assertSame(1, Unit::whereRaw('LOWER(name) = ?', ['piece'])->count());
+
+        // Calling again is also safe (no duplicate insert).
+        $this->getJson('/api/v1/grocery/units')->assertOk();
+        $this->assertSame(1, Unit::whereRaw('LOWER(name) = ?', ['piece'])->count());
+    }
+
     private function stockProduct(): Product
     {
         $cat = $this->category();

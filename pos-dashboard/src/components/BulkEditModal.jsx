@@ -82,13 +82,14 @@ export function BulkEditModal({
   const renderPreviewRows = () => {
     if (preview && Array.isArray(preview) && preview.length) {
       return (
-        <table className="w-full text-left text-xs mt-3">
+        <div className="overflow-x-auto">
+        <table className="w-full text-start text-xs mt-3">
           <thead>
             <tr className="text-slate-400 border-b border-slate-100">
               <th className="py-1.5 font-medium">{t('bulk.field')}</th>
               <th className="py-1.5 font-medium">{t('common.product')}</th>
-              <th className="py-1.5 font-medium text-right">{t('bulk.current')}</th>
-              <th className="py-1.5 font-medium text-right">{t('bulk.new')}</th>
+              <th className="py-1.5 font-medium text-end">{t('bulk.current')}</th>
+              <th className="py-1.5 font-medium text-end">{t('bulk.new')}</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-50">
@@ -99,14 +100,15 @@ export function BulkEditModal({
                   <tr key={`${r.id}-${k}`}>
                     <td className="py-1 text-slate-500">{f?.label || k}</td>
                     <td className="py-1 text-slate-700">{r.name}</td>
-                    <td className="py-1 text-right text-slate-400">{formatCurrent(r, k)}</td>
-                    <td className="py-1 text-right font-semibold text-slate-900">{formatValue(v)}</td>
+                    <td className="py-1 text-end text-slate-400">{formatCurrent(r, k)}</td>
+                    <td className="py-1 text-end font-semibold text-slate-900">{formatValue(v)}</td>
                   </tr>
                 )
               })
             )}
           </tbody>
         </table>
+        </div>
       )
     }
     if (rows.length) {

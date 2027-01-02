@@ -180,12 +180,17 @@ class SettingsTest extends TestCase
             $this->assertTrue(BusinessType::isValid($type));
         }
 
-        // ISOLATED: every vertical activates ONLY its own modules; `general` is
-        // the base POS with no optional modules (its map is intentionally empty).
+        // ISOLATED: every vertical activates ONLY its own modules; `general`
+        // exposes the general-purpose modules (service orders, recurring
+        // invoices, custom fields) on top of the shared base POS.
         $this->assertNotEmpty(BusinessType::modulesFor('retail'));
         $this->assertNotEmpty(BusinessType::modulesFor('restaurant'));
         $this->assertNotEmpty(BusinessType::modulesFor('hotel'));
-        $this->assertSame([], BusinessType::modulesFor('general'));
+        $this->assertNotEmpty(BusinessType::modulesFor('general'));
+        $this->assertSame(
+            ['service_orders' => true, 'recurring_invoices' => true, 'custom_fields' => true],
+            BusinessType::modulesFor('general')
+        );
 
         // Cross-vertical exclusion: a restaurant never sees hotel rooms or
         // medical prescriptions; a hotel never sees restaurant tables.

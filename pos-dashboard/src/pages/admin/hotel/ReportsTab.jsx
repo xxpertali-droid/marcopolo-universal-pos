@@ -14,6 +14,12 @@ export default function ReportsTab() {
     { key: 'occupancy', label: t("hotelReports.occupancy") },
     { key: 'revenue', label: t("hotelReports.revenueRoom") },
     { key: 'arrivals', label: t("hotelReports.arrivalsDepartures") },
+    { key: 'adr', label: t("hotelReports.adrRevpar") },
+    { key: 'booking', label: t("hotelReports.bookingPerformance") },
+    { key: 'outstanding', label: t("hotelReports.outstandingFolios") },
+    { key: 'housekeeping', label: t("hotelReports.housekeepingPerformance") },
+    { key: 'cancellations', label: t("hotelReports.cancellations") },
+    { key: 'channelmix', label: t("hotelReports.channelMix") },
   ]
   const [sub, setSub] = useState('occupancy')
   const [from, setFrom] = useState(addDays(todayLocal(), -7))
@@ -22,6 +28,12 @@ export default function ReportsTab() {
   const [occupancy, setOccupancy] = useState(null)
   const [revenue, setRevenue] = useState(null)
   const [arrivals, setArrivals] = useState(null)
+  const [adr, setAdr] = useState(null)
+  const [booking, setBooking] = useState(null)
+  const [outstanding, setOutstanding] = useState(null)
+  const [hkPerf, setHkPerf] = useState(null)
+  const [cancellations, setCancellations] = useState(null)
+  const [channelMix, setChannelMix] = useState(null)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
 
@@ -40,12 +52,48 @@ export default function ReportsTab() {
     try { setArrivals((await api.get('/hotel/reports/arrivals-departures', { params: { date } })).data?.data) }
     catch (e) { setError(backendError(e) || t("hotelReports.couldNotLoadArrivalsDepartures")) } finally { setLoading(false) }
   }, [date])
+  const loadAdr = useCallback(async () => {
+    setLoading(true); setError('')
+    try { setAdr((await api.get('/hotel/reports/adr-revpar', { params: { from, to } })).data?.data) }
+    catch (e) { setError(backendError(e) || t("hotelReports.couldNotLoadAdr")) } finally { setLoading(false) }
+  }, [from, to])
+  const loadBooking = useCallback(async () => {
+    setLoading(true); setError('')
+    try { setBooking((await api.get('/hotel/reports/booking-performance', { params: { from, to } })).data?.data) }
+    catch (e) { setError(backendError(e) || t("hotelReports.couldNotLoadBooking")) } finally { setLoading(false) }
+  }, [from, to])
+  const loadOutstanding = useCallback(async () => {
+    setLoading(true); setError('')
+    try { setOutstanding((await api.get('/hotel/reports/outstanding-folios')).data?.data) }
+    catch (e) { setError(backendError(e) || t("hotelReports.couldNotLoadOutstanding")) } finally { setLoading(false) }
+  }, [])
+  const loadHkPerf = useCallback(async () => {
+    setLoading(true); setError('')
+    try { setHkPerf((await api.get('/hotel/reports/housekeeping-performance', { params: { from, to } })).data?.data) }
+    catch (e) { setError(backendError(e) || t("hotelReports.couldNotLoadHkPerf")) } finally { setLoading(false) }
+  }, [from, to])
+  const loadCancellations = useCallback(async () => {
+    setLoading(true); setError('')
+    try { setCancellations((await api.get('/hotel/reports/cancellations', { params: { from, to } })).data?.data) }
+    catch (e) { setError(backendError(e) || t("hotelReports.couldNotLoadCancellations")) } finally { setLoading(false) }
+  }, [from, to])
+  const loadChannelMix = useCallback(async () => {
+    setLoading(true); setError('')
+    try { setChannelMix((await api.get('/hotel/reports/channel-mix', { params: { from, to } })).data?.data) }
+    catch (e) { setError(backendError(e) || t("hotelReports.couldNotLoadChannelMix")) } finally { setLoading(false) }
+  }, [from, to])
 
   useEffect(() => {
     if (sub === 'occupancy') loadOccupancy()
     else if (sub === 'revenue') loadRevenue()
-    else loadArrivals()
-  }, [sub, loadOccupancy, loadRevenue, loadArrivals])
+    else if (sub === 'arrivals') loadArrivals()
+    else if (sub === 'adr') loadAdr()
+    else if (sub === 'booking') loadBooking()
+    else if (sub === 'outstanding') loadOutstanding()
+    else if (sub === 'housekeeping') loadHkPerf()
+    else if (sub === 'cancellations') loadCancellations()
+    else if (sub === 'channelmix') loadChannelMix()
+  }, [sub, loadOccupancy, loadRevenue, loadArrivals, loadAdr, loadBooking, loadOutstanding, loadHkPerf, loadCancellations, loadChannelMix])
 
   const maxOcc = occupancy?.days?.length ? Math.max(...occupancy.days.map((d) => Number(d.occupancy_rate)), 1) : 1
 
@@ -59,7 +107,11 @@ export default function ReportsTab() {
         ))}
       </div>
 
-      {sub !== 'arrivals' ? (
+      {sub === 'arrivals' ? (
+        <div className="flex items-end gap-3 flex-wrap">
+          <div><label className={labelCls}>{t("hotelReports.date")}</label><input type="date" value={date} onChange={(e) => setDate(e.target.value)} className={inputCls} /></div>
+        </div>
+      ) : sub !== 'outstanding' ? (
         <div className="flex items-end gap-3 flex-wrap">
           <div><label className={labelCls}>{t("hotelReports.from")}</label><input type="date" value={from} onChange={(e) => setFrom(e.target.value)} className={inputCls} /></div>
           <div><label className={labelCls}>{t("hotelReports.to")}</label><input type="date" value={to} onChange={(e) => setTo(e.target.value)} className={inputCls} /></div>
@@ -67,11 +119,7 @@ export default function ReportsTab() {
           <GhostBtn type="button" onClick={() => { setFrom(todayLocal()); setTo(todayLocal()) }}>{t("hotelReports.today")}</GhostBtn>
           <GhostBtn type="button" onClick={() => { setFrom(addDays(todayLocal(), -29)); setTo(todayLocal()) }}>{t("hotelReports.last30Days")}</GhostBtn>
         </div>
-      ) : (
-        <div className="flex items-end gap-3 flex-wrap">
-          <div><label className={labelCls}>{t("hotelReports.date")}</label><input type="date" value={date} onChange={(e) => setDate(e.target.value)} className={inputCls} /></div>
-        </div>
-      )}
+      ) : null}
 
       {error && <ErrorBanner message={error} />}
       {loading ? (
@@ -174,6 +222,193 @@ export default function ReportsTab() {
             )}
           </Card>
         </div>
+      ) : sub === 'adr' ? (
+        adr ? (
+          <div className="space-y-4">
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+              <StatTile label={t("hotelReports.adr")} value={fmt(adr.adr)} />
+              <StatTile label={t("hotelReports.revpar")} value={fmt(adr.revpar)} />
+              <StatTile label={t("hotelReports.occupiedNights")} value={adr.occupied_nights} />
+              <StatTile label={t("hotelReports.occupancyRate")} value={`${adr.occupancy_rate}%`} />
+            </div>
+            {adr.days?.length === 0 ? <Card><EmptyState label={t("hotelReports.noDataThisRange")} /></Card> : (
+              <Card className="overflow-hidden">
+                <div className="overflow-x-auto">
+                  <table className="min-w-full divide-y divide-slate-100">
+                    <thead>
+                      <tr className="bg-slate-50 text-xs font-semibold uppercase tracking-wide text-slate-500">
+                        <th className="px-5 py-3 text-start">{t("hotelReports.date")}</th>
+                        <th className="px-5 py-3 text-end">{t("hotelReports.occupiedNights")}</th>
+                        <th className="px-5 py-3 text-end">{t("hotelReports.roomCharge")}</th>
+                        <th className="px-5 py-3 text-end">{t("hotelReports.adr")}</th>
+                        <th className="px-5 py-3 text-end">{t("hotelReports.revpar")}</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {adr.days.map((d) => (
+                        <tr key={d.date} className="hover:bg-slate-50/60">
+                          <td className="px-5 py-3 text-sm font-semibold text-slate-800">{fmtShort(d.date)}</td>
+                          <td className="px-5 py-3 text-sm text-slate-600 text-end">{d.occupied_nights}</td>
+                          <td className="px-5 py-3 text-sm text-slate-600 text-end">{fmt(d.room_revenue)}</td>
+                          <td className="px-5 py-3 text-sm text-slate-600 text-end">{fmt(d.adr)}</td>
+                          <td className="px-5 py-3 text-sm text-slate-600 text-end">{fmt(d.revpar)}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </Card>
+            )}
+          </div>
+        ) : null
+      ) : sub === 'booking' ? (
+        booking ? (
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+            <StatTile label={t("hotelReports.totalBookings")} value={booking.total_bookings} />
+            <StatTile label={t("hotelReports.arrivals")} value={booking.arrivals} />
+            <StatTile label={t("hotelReports.cancellationRate")} value={`${booking.cancellation_rate}%`} />
+            <StatTile label={t("hotelReports.revenue")} value={fmt(booking.revenue)} />
+          </div>
+        ) : null
+      ) : sub === 'outstanding' ? (
+        outstanding ? (
+          outstanding.rows.length === 0 ? <Card><EmptyState label={t("hotelReports.noOutstanding")} /></Card> : (
+            <Card className="overflow-hidden">
+              <div className="flex items-center justify-between px-5 py-3 border-b border-slate-100">
+                <h3 className="text-sm font-bold text-slate-700">{t("hotelReports.outstandingFolios")}</h3>
+                <span className="text-sm font-bold text-navy">{fmt(outstanding.total_outstanding)}</span>
+              </div>
+              <div className="overflow-x-auto">
+                <table className="min-w-full divide-y divide-slate-100">
+                  <thead>
+                    <tr className="bg-slate-50 text-xs font-semibold uppercase tracking-wide text-slate-500">
+                      <th className="px-5 py-3 text-start">{t("resv.guest")}</th>
+                      <th className="px-5 py-3 text-start">{t("hotelReports.room")}</th>
+                      <th className="px-5 py-3 text-start">{t("hotelReports.stay")}</th>
+                      <th className="px-5 py-3 text-end">{t("hotelReports.grandTotal")}</th>
+                      <th className="px-5 py-3 text-end">{t("resv.advance")}</th>
+                      <th className="px-5 py-3 text-end">{t("hotelReports.balanceDue")}</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {outstanding.rows.map((o) => (
+                      <tr key={o.id} className="hover:bg-slate-50/60">
+                        <td className="px-5 py-3 text-sm font-semibold text-slate-800">{o.guest_name}</td>
+                        <td className="px-5 py-3 text-sm text-slate-600">{o.room?.number || '—'}</td>
+                        <td className="px-5 py-3 text-sm text-slate-600">{fmtShort(o.check_in)} → {fmtShort(o.check_out)}</td>
+                        <td className="px-5 py-3 text-sm text-slate-600 text-end">{fmt(o.grand_total)}</td>
+                        <td className="px-5 py-3 text-sm text-slate-600 text-end">{fmt(o.advance_paid)}</td>
+                        <td className="px-5 py-3 text-sm font-bold text-crimson-600 text-end">{fmt(o.balance_due)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </Card>
+          )
+        ) : null
+      ) : sub === 'housekeeping' ? (
+        hkPerf ? (
+          <div className="space-y-4">
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+              <StatTile label={t("hotelReports.totalTasks")} value={hkPerf.total_tasks} />
+              <StatTile label={t("hotelReports.doneTasks")} value={hkPerf.done} />
+              <StatTile label={t("hotelReports.completionRate")} value={`${hkPerf.completion_rate}%`} />
+            </div>
+            {hkPerf.by_assignee?.length ? (
+              <Card className="overflow-hidden">
+                <div className="overflow-x-auto">
+                  <table className="min-w-full divide-y divide-slate-100">
+                    <thead>
+                      <tr className="bg-slate-50 text-xs font-semibold uppercase tracking-wide text-slate-500">
+                        <th className="px-5 py-3 text-start">{t("housekeeping.assign")}</th>
+                        <th className="px-5 py-3 text-end">{t("hotelReports.totalTasks")}</th>
+                        <th className="px-5 py-3 text-end">{t("hotelReports.doneTasks")}</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {hkPerf.by_assignee.map((a, i) => (
+                        <tr key={i} className="hover:bg-slate-50/60">
+                          <td className="px-5 py-3 text-sm font-semibold text-slate-800">{a.name}</td>
+                          <td className="px-5 py-3 text-sm text-slate-600 text-end">{a.total}</td>
+                          <td className="px-5 py-3 text-sm text-slate-600 text-end">{a.done}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </Card>
+            ) : <Card><EmptyState label={t("hotelReports.noTasks")} /></Card>}
+          </div>
+        ) : null
+      ) : cancellations ? (
+        cancellations.count === 0 ? <Card><EmptyState label={t("hotelReports.noCancellations")} /></Card> : (
+          <Card className="overflow-hidden">
+            <div className="overflow-x-auto">
+              <table className="min-w-full divide-y divide-slate-100">
+                <thead>
+                  <tr className="bg-slate-50 text-xs font-semibold uppercase tracking-wide text-slate-500">
+                    <th className="px-5 py-3 text-start">{t("resv.guest")}</th>
+                    <th className="px-5 py-3 text-start">{t("hotelReports.room")}</th>
+                    <th className="px-5 py-3 text-start">{t("hotelReports.stay")}</th>
+                    <th className="px-5 py-3 text-start">{t("resv.status")}</th>
+                    <th className="px-5 py-3 text-start">{t("resv.cancelReason")}</th>
+                    <th className="px-5 py-3 text-end">{t("resv.cancellationFee")}</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {cancellations.rows.map((c) => (
+                    <tr key={c.id} className="hover:bg-slate-50/60">
+                      <td className="px-5 py-3 text-sm font-semibold text-slate-800">{c.guest_name}</td>
+                      <td className="px-5 py-3 text-sm text-slate-600">{c.room?.number || '—'}</td>
+                      <td className="px-5 py-3 text-sm text-slate-600">{fmtShort(c.check_in)} → {fmtShort(c.check_out)}</td>
+                      <td className="px-5 py-3 text-sm capitalize text-slate-600">{c.status}</td>
+                      <td className="px-5 py-3 text-sm text-slate-600">{c.cancel_reason || '—'}</td>
+                      <td className="px-5 py-3 text-sm text-slate-600 text-end">{c.cancellation_fee ? fmt(c.cancellation_fee) : '—'}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </Card>
+        )
+      ) : sub === 'channelmix' ? (
+        channelMix ? (
+          <div className="space-y-4">
+            <div className="grid grid-cols-2 gap-3">
+              <StatTile label={t("hotelReports.totalBookings")} value={channelMix.total_bookings} />
+              <StatTile label={t("hotelReports.revenue")} value={fmt(channelMix.total_revenue)} />
+            </div>
+            {channelMix.rows?.length ? (
+              <Card className="overflow-hidden">
+                <div className="overflow-x-auto">
+                  <table className="min-w-full divide-y divide-slate-100">
+                    <thead>
+                      <tr className="bg-slate-50 text-xs font-semibold uppercase tracking-wide text-slate-500">
+                        <th className="px-5 py-3 text-start">{t("hotelReports.channel")}</th>
+                        <th className="px-5 py-3 text-end">{t("hotelReports.totalBookings")}</th>
+                        <th className="px-5 py-3 text-end">{t("hotelReports.bookingShare")}</th>
+                        <th className="px-5 py-3 text-end">{t("hotelReports.revenue")}</th>
+                        <th className="px-5 py-3 text-end">{t("hotelReports.revenueShare")}</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {channelMix.rows.map((r) => (
+                        <tr key={r.channel} className="hover:bg-slate-50/60">
+                          <td className="px-5 py-3 text-sm font-semibold text-slate-800">{t(`resv.channel${r.channel.charAt(0).toUpperCase()}${r.channel.slice(1)}`)}</td>
+                          <td className="px-5 py-3 text-sm text-slate-600 text-end">{r.bookings}</td>
+                          <td className="px-5 py-3 text-sm text-slate-600 text-end">{r.booking_share}%</td>
+                          <td className="px-5 py-3 text-sm font-semibold text-slate-800 text-end">{fmt(r.revenue)}</td>
+                          <td className="px-5 py-3 text-sm text-slate-600 text-end">{r.revenue_share}%</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </Card>
+            ) : <Card><EmptyState label={t("hotelReports.noDataThisRange")} /></Card>}
+          </div>
+        ) : null
       ) : null}
     </div>
   )

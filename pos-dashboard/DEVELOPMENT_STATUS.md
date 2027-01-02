@@ -811,3 +811,26 @@ The backend contract gaps are documented and are **not** frontend defects — th
 are the next work item for the Laravel app. No source code was modified on the
 final day of the implementation phase, per instruction.
 
+
+## 2027-01-01 — 10-vertical verification + fixes (STOPPED after Phase 5)
+
+- **Verified** all 10 verticals (Retail, Grocery, Restaurant, Bakery, Medical, Electronics,
+  Garments, Hotel, Catering, Wholesale) + General for dashboard, navigation, modules,
+  products/categories, inventory, purchasing, sales, billing, customers, suppliers,
+  reporting, permissions and business-specific workflows — functional tests + static
+  cross-checks, not menus. Full report: `deliverables/VERTICAL_VERIFICATION_REPORT.md`.
+- **Fixed (3 integration gaps):**
+  1. Pharmacy batch add/edit UI in `BatchesTab.jsx` (POST `/products/{id}/batches`,
+     PUT `/batches/{id}`) + 13 `medical.*` i18n keys (en/romanUr/ur).
+  2. Purchase-line Batch number / Expiry date inputs in `NewPurchasePage.jsx` (when the
+     `batches` module is active) + 3 `purchase.*` keys; `PurchaseController::receive`
+     now also creates a lot when the product has `expiry_date`.
+  3. KOT ↔ KDS wiring: `KitchenController` returns `kitchen_tickets` in the KDS payload and
+     `complete` closes open KOT tickets/items; `KitchenDisplayPage` gains per-KOT
+     Start / Mark ready / Reprint actions + 11 `kitchenDisplay.*` keys.
+- **Tests:** backend on isolated `karachi_food_test_vert` — 228 + 204 + 198 + 332 vertical/
+  core/shared tests passed; Phase-4 re-runs batch/purchase **31 passed**, restaurant
+  **70 passed** (incl. new `kitchen complete closes open kot tickets`). Frontend
+  **416 passed (69 files)**; `npm run build` green.
+- **Remaining gap noted:** KOT per-item cancel endpoint has no UI caller (next task).
+- No commit/push; live DB untouched; `karachi_food_test_vert` safe to drop later.

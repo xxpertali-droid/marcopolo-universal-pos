@@ -163,9 +163,9 @@ export default function CustomerReportsPage() {
               <thead>
                 <tr className="border-b border-slate-100 bg-slate-50/60">
                   <th className={thCls}>{t('customerReports.customer')}</th><th className={thCls}>{t('customerReports.phone')}</th>
-                  <th className={`${thCls} text-right`}>{t('customerReports.orders')}</th><th className={`${thCls} text-right`}>{t('customerReports.purchases')}</th>
-                  <th className={`${thCls} text-right`}>{t('customerReports.payments')}</th><th className={`${thCls} text-right`}>{t('customerReports.balance')}</th>
-                  <th className={`${thCls} text-right`}>{t('customerReports.lastPurchase')}</th>
+                  <th className={`${thCls} text-end`}>{t('customerReports.orders')}</th><th className={`${thCls} text-end`}>{t('customerReports.purchases')}</th>
+                  <th className={`${thCls} text-end`}>{t('customerReports.payments')}</th><th className={`${thCls} text-end`}>{t('customerReports.balance')}</th>
+                  <th className={`${thCls} text-end`}>{t('customerReports.lastPurchase')}</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
@@ -173,11 +173,11 @@ export default function CustomerReportsPage() {
                   <tr key={r.id} className="hover:bg-slate-50">
                     <td className={`${tdCls} font-semibold text-slate-900`}>{r.name}</td>
                     <td className={`${tdCls} text-slate-500`}>{r.phone || '—'}</td>
-                    <td className={`${tdCls} text-right`}>{r.orders_count}</td>
-                    <td className={`${tdCls} text-right`}>{fmt(r.total_purchases)}</td>
-                    <td className={`${tdCls} text-right`}>{fmt(r.total_payments)}</td>
-                    <td className={`${tdCls} text-right font-bold ${Number(r.balance) > 0 ? 'text-crimson-600' : 'text-slate-500'}`}>{fmt(r.balance)}</td>
-                    <td className={`${tdCls} text-right text-slate-500`}>{dt(r.last_purchase_at)}</td>
+                    <td className={`${tdCls} text-end`}>{r.orders_count}</td>
+                    <td className={`${tdCls} text-end`}>{fmt(r.total_purchases)}</td>
+                    <td className={`${tdCls} text-end`}>{fmt(r.total_payments)}</td>
+                    <td className={`${tdCls} text-end font-bold ${Number(r.balance) > 0 ? 'text-crimson-600' : 'text-slate-500'}`}>{fmt(r.balance)}</td>
+                    <td className={`${tdCls} text-end text-slate-500`}>{dt(r.last_purchase_at)}</td>
                   </tr>
                 ))}
               </tbody>
@@ -288,14 +288,14 @@ function SimpleReport({ rows, cols }) {
     <TableShell>
       <thead>
         <tr className="border-b border-slate-100 bg-slate-50/60">
-          {cols.map((c) => <th key={c} className={`${thCls} ${c !== 'name' ? 'text-right' : ''}`}>{labels[c]}</th>)}
+          {cols.map((c) => <th key={c} className={`${thCls} ${c !== 'name' ? 'text-end' : ''}`}>{labels[c]}</th>)}
         </tr>
       </thead>
       <tbody className="divide-y divide-slate-100">
         {rows.map((r) => (
           <tr key={r.id} className="hover:bg-slate-50">
             {cols.map((c) => (
-              <td key={c} className={`${tdCls} ${c === 'name' ? 'font-semibold text-slate-900' : 'text-right'} ${money.includes(c) ? 'font-semibold' : 'text-slate-500'}`}>
+              <td key={c} className={`${tdCls} ${c === 'name' ? 'font-semibold text-slate-900' : 'text-end'} ${money.includes(c) ? 'font-semibold' : 'text-slate-500'}`}>
                 {money.includes(c) ? fmt(r[c]) : c === 'last_purchase_at' ? dt(r[c]) : r[c] ?? '—'}
               </td>
             ))}

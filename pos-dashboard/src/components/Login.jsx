@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Navigate, useNavigate } from 'react-router-dom'
+import { Link, Navigate, useNavigate } from 'react-router-dom'
 import { useAuth } from '../context/AuthContext.jsx'
 import { useLocale } from '../i18n/LocaleContext.jsx'
 import { homePath } from '../utils/home.js'
@@ -115,6 +115,12 @@ export default function Login() {
               </p>
             )}
 
+            <div className="flex justify-end">
+              <Link to="/forgot-password" className="text-xs font-medium text-navy hover:underline">
+                {t('auth.forgotPassword')}
+              </Link>
+            </div>
+
             <button
               type="submit"
               disabled={busy}
@@ -138,7 +144,7 @@ export default function Login() {
             production visitor, and never leak the demo password in prod. */}
         {isDev && (
           <p className="text-xs text-slate-400 text-center mt-4 leading-relaxed">
-            {t("auth.devDemoAccounts")}
+            {t("auth.devAccounts")}
             <br />
             Admin: admin@marcopolo.test · MarcoPolo#Admin1
             <br />
@@ -147,7 +153,7 @@ export default function Login() {
         )}
 
         <p className="text-[11px] text-slate-500 text-center mt-6">
-          © {new Date().getFullYear()} {businessName || 'MarcoPolo'} · Universal POS & Business Management
+          © {new Date().getFullYear()} {businessName || 'MarcoPolo'} · {t('auth.footerTagline')}
         </p>
       </div>
     </div>

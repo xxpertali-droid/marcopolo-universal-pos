@@ -1,6 +1,11 @@
 import axios from 'axios'
 
-const baseURL = import.meta.env.VITE_API_URL || 'http://127.0.0.1:8000/api/v1'
+// Production builds MUST carry VITE_API_URL (vite.config.js refuses to build
+// without it). The localhost fallback is dev-only so a production bundle can
+// never silently call the developer's machine.
+const baseURL =
+  import.meta.env.VITE_API_URL ||
+  (import.meta.env.DEV ? 'http://127.0.0.1:8000/api/v1' : '')
 const TOKEN_KEY = 'marcopolo_token'
 
 export const getToken = () => {

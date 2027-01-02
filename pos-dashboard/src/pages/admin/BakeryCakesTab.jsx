@@ -36,7 +36,7 @@ export default function BakeryCakesTab({ recipes = [], onChanged }) {
       const r = await api.get('/cake-orders')
       setRows(toList(r.data?.data))
       setError('')
-    } catch (e) { setError(errMsg(e) || 'Could not load cake orders.') } finally { setLoading(false) }
+    } catch (e) { setError(errMsg(e) || t('bakery.couldNotLoadCakeOrders')) } finally { setLoading(false) }
   }, [])
 
   useEffect(() => { load() }, [load])
@@ -67,7 +67,7 @@ export default function BakeryCakesTab({ recipes = [], onChanged }) {
       setShowNew(false); setForm(emptyForm)
       await load(); onChanged?.()
       if (r.data?.data?.id) openDetail(r.data.data.id)
-    } catch (e2) { setError(errMsg(e2) || 'Could not create cake order.') } finally { setBusy(false) }
+    } catch (e2) { setError(errMsg(e2) || t('bakery.couldNotCreateCakeOrder')) } finally { setBusy(false) }
   }
 
   const refresh = async () => {
@@ -90,7 +90,7 @@ export default function BakeryCakesTab({ recipes = [], onChanged }) {
       })
       setPayForm((f) => ({ ...f, amount: '' }))
       await refresh()
-    } catch (e2) { setError(errMsg(e2) || 'Could not record payment.') } finally { setBusy(false) }
+    } catch (e2) { setError(errMsg(e2) || t('bakery.couldNotRecordPayment')) } finally { setBusy(false) }
   }
 
   const setStatus = async (status) => {
@@ -99,7 +99,7 @@ export default function BakeryCakesTab({ recipes = [], onChanged }) {
     try {
       await api.patch(`/cake-orders/${detail.id}/status`, { status })
       await refresh()
-    } catch (e) { setError(errMsg(e) || 'Could not update status.') } finally { setBusy(false) }
+    } catch (e) { setError(errMsg(e) || t('bakery.couldNotUpdateStatus')) } finally { setBusy(false) }
   }
 
   const schedule = async (e) => {
@@ -112,7 +112,7 @@ export default function BakeryCakesTab({ recipes = [], onChanged }) {
         planned_qty: Number(schedForm.planned_qty) || 1,
       })
       await refresh()
-    } catch (e2) { setError(errMsg(e2) || 'Could not schedule production.') } finally { setBusy(false) }
+    } catch (e2) { setError(errMsg(e2) || t('bakery.couldNotScheduleProduction')) } finally { setBusy(false) }
   }
 
   const statusLabel = (s) => ({
@@ -124,7 +124,7 @@ export default function BakeryCakesTab({ recipes = [], onChanged }) {
   return (
     <div className="space-y-4">
       <div className="flex items-center justify-between">
-        <p className="text-sm text-slate-500">Custom cake orders — flavour, size, filling, toppings, message, decoration, deposit and pickup.</p>
+        <p className="text-sm text-slate-500">{t('bakery.cakeOrdersDescription')}</p>
         <PrimaryBtn onClick={() => { setShowNew(true); setForm(emptyForm); setError('') }}>+ {t('bakery.newCakeOrder')}</PrimaryBtn>
       </div>
 
@@ -137,15 +137,15 @@ export default function BakeryCakesTab({ recipes = [], onChanged }) {
           <div className="overflow-x-auto">
             <table className="w-full text-sm">
               <thead>
-                <tr className="bg-slate-50 text-left text-xs uppercase tracking-wide text-slate-500">
+                <tr className="bg-slate-50 text-start text-xs uppercase tracking-wide text-slate-500">
                   <th className="px-4 py-3">{t('bakery.orderNumber')}</th>
                   <th className="px-4 py-3">{t('bakery.customerName')}</th>
                   <th className="px-4 py-3">{t('bakery.flavour')}</th>
                   <th className="px-4 py-3">{t('bakery.deliveryDate')}</th>
-                  <th className="px-4 py-3 text-right">{t('bakery.totalPrice')}</th>
-                  <th className="px-4 py-3 text-right">{t('bakery.balanceDue')}</th>
+                  <th className="px-4 py-3 text-end">{t('bakery.totalPrice')}</th>
+                  <th className="px-4 py-3 text-end">{t('bakery.balanceDue')}</th>
                   <th className="px-4 py-3">{t('bakery.status')}</th>
-                  <th className="px-4 py-3 text-right">{t('bakery.actions')}</th>
+                  <th className="px-4 py-3 text-end">{t('bakery.actions')}</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
@@ -184,13 +184,13 @@ export default function BakeryCakesTab({ recipes = [], onChanged }) {
             <div className="grid grid-cols-2 gap-3">
               <div><label className={labelCls}>{t('bakery.customerName')}</label><input value={form.customer_name} onChange={(e) => setF('customer_name', e.target.value)} className={inputCls} autoFocus /></div>
               <div><label className={labelCls}>{t('bakery.customerPhone')}</label><input value={form.customer_phone} onChange={(e) => setF('customer_phone', e.target.value)} className={inputCls} /></div>
-              <div><label className={labelCls}>{t('bakery.flavour')}</label><input value={form.flavour} onChange={(e) => setF('flavour', e.target.value)} className={inputCls} placeholder="Chocolate, Vanilla…" /></div>
-              <div><label className={labelCls}>{t('bakery.size')}</label><input value={form.size} onChange={(e) => setF('size', e.target.value)} className={inputCls} placeholder="2 lb, 8 inch…" /></div>
+              <div><label className={labelCls}>{t('bakery.flavour')}</label><input value={form.flavour} onChange={(e) => setF('flavour', e.target.value)} className={inputCls} placeholder={t('bakery.flavourPlaceholder')} /></div>
+              <div><label className={labelCls}>{t('bakery.size')}</label><input value={form.size} onChange={(e) => setF('size', e.target.value)} className={inputCls} placeholder={t('bakery.sizePlaceholder')} /></div>
               <div><label className={labelCls}>{t('bakery.filling')}</label><input value={form.filling} onChange={(e) => setF('filling', e.target.value)} className={inputCls} /></div>
               <div><label className={labelCls}>{t('bakery.weightKg')}</label><input type="number" min="0" step="any" value={form.weight_kg} onChange={(e) => setF('weight_kg', e.target.value)} className={inputCls} /></div>
-              <div className="col-span-2"><label className={labelCls}>{t('bakery.toppings')}</label><input value={form.toppings} onChange={(e) => setF('toppings', e.target.value)} className={inputCls} placeholder="Fresh strawberries, sprinkles…" /></div>
+              <div className="col-span-2"><label className={labelCls}>{t('bakery.toppings')}</label><input value={form.toppings} onChange={(e) => setF('toppings', e.target.value)} className={inputCls} placeholder={t('bakery.toppingsPlaceholder')} /></div>
               <div className="col-span-2"><label className={labelCls}>{t('bakery.decorationInstructions')}</label><textarea rows={2} value={form.decoration_instructions} onChange={(e) => setF('decoration_instructions', e.target.value)} className={inputCls} /></div>
-              <div className="col-span-2"><label className={labelCls}>{t('bakery.cakeMessage')}</label><input value={form.cake_message} onChange={(e) => setF('cake_message', e.target.value)} className={inputCls} placeholder="Happy Birthday!" /></div>
+              <div className="col-span-2"><label className={labelCls}>{t('bakery.cakeMessage')}</label><input value={form.cake_message} onChange={(e) => setF('cake_message', e.target.value)} className={inputCls} placeholder={t('bakery.messagePlaceholder')} /></div>
               <div><label className={labelCls}>{t('bakery.fulfilment')}</label>
                 <select value={form.fulfilment} onChange={(e) => setF('fulfilment', e.target.value)} className={inputCls}>
                   <option value="pickup">{t('bakery.pickup')}</option>
@@ -254,9 +254,9 @@ export default function BakeryCakesTab({ recipes = [], onChanged }) {
                     {detail.payments.map((p) => (
                       <tr key={p.id}>
                         <td className="py-1.5"><Badge tone={p.type === 'refund' ? 'crimson' : 'emerald'}>{p.type}</Badge></td>
-                        <td className="py-1.5 text-right font-medium">{fmt(p.amount)}</td>
-                        <td className="py-1.5 text-right text-slate-500">{p.payment_method}</td>
-                        <td className="py-1.5 text-right text-slate-400">{p.paid_at ? new Date(p.paid_at).toLocaleDateString() : ''}</td>
+                        <td className="py-1.5 text-end font-medium">{fmt(p.amount)}</td>
+                        <td className="py-1.5 text-end text-slate-500">{p.payment_method}</td>
+                        <td className="py-1.5 text-end text-slate-400">{p.paid_at ? new Date(p.paid_at).toLocaleDateString() : ''}</td>
                       </tr>
                     ))}
                   </tbody>

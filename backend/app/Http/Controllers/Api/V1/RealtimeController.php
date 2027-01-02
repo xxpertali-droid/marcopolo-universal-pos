@@ -27,6 +27,13 @@ class RealtimeController extends Controller
             return response()->json(['success' => false, 'message' => 'Unauthenticated.'], 401);
         }
 
+        // Realtime config pushes are a staff-only feature. A self-registered
+        // `customer` (or rider) must not be able to subscribe to the install's
+        // config channel.
+        if (! $user->isCashier()) {
+            return response()->json(['success' => false, 'message' => 'Unauthorized - insufficient permissions'], 403);
+        }
+
         return response()->json([
             'success' => true,
             'data' => [

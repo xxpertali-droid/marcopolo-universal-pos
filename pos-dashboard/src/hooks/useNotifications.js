@@ -10,8 +10,14 @@ const POLL_MS = 30000
  *   polling fallback; no competing realtime channel.
  * - On a new unread it fires a browser notification + sound when enabled.
  * - Exposes mark-read / mark-all / delete / clear + per-type preferences.
+ *
+ * Mount cost is ONE request (the unread counter). The recent list is fetched
+ * when the bell panel opens (refresh()) and preferences only when the caller
+ * opts in with `{ withPrefs: true }` — the topbar bell never needs them, so
+ * every admin page no longer fires /notifications + /notifications/preferences
+ * just to show a badge.
  */
-export function useNotifications() {
+export function useNotifications({ withPrefs = false } = {}) {
   const [unreadCount, setUnreadCount] = useState(0)
   const [recent, setRecent] = useState([])
   const [prefs, setPrefs] = useState({})
@@ -66,12 +72,13 @@ export function useNotifications() {
   }, [])
 
   useEffect(() => {
-    refresh(); loadPrefs()
+    loadCount()
+    if (withPrefs) loadPrefs()
     const id = setInterval(() => { if (!document.hidden) loadCount() }, POLL_MS)
     const onVis = () => { if (!document.hidden) loadCount() }
     document.addEventListener('visibilitychange', onVis)
     return () => { clearInterval(id); document.removeEventListener('visibilitychange', onVis) }
-  }, [refresh, loadPrefs, loadCount])
+  }, [withPrefs, loadPrefs, loadCount])
 
   const markRead = useCallback(async (id) => {
     try {

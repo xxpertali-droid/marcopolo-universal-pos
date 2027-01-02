@@ -32,6 +32,19 @@ class Setting extends Model
      */
     private static ?array $memo = null;
 
+    /**
+     * In-request memo of "does this table have a business_type column?".
+     *
+     * activeBusinessScope() is applied to dozens of queries per request and
+     * Schema::hasColumn() costs an information_schema round-trip each time, so
+     * memoizing the answer per table removes ~20 queries from a single
+     * dashboard load and dozens from checkout. The schema cannot change
+     * mid-request; tests reset it via flushMemo() (called in TestCase::setUp).
+     *
+     * @var array<string, bool>
+     */
+    private static array $columnMemo = [];
+
     protected static function booted(): void
     {
         // Any Setting write (set(), create(), factory, seeder) must invalidate
@@ -55,7 +68,27 @@ class Setting extends Model
     public static function flushMemo(): void
     {
         self::$memo = null;
+        self::$columnMemo = [];
         Cache::forget('settings.all');
+    }
+
+    /**
+     * Whether the table carries a business_type column, memoized per request
+     * (see $columnMemo). Keeps activeBusinessScope() free of a per-query
+     * information_schema lookup while preserving its schema-safe behaviour.
+     *
+     * Public so model scopes and controllers that check the same schema fact
+     * (e.g. PosOrder::scopeInActiveBusiness) share the memo instead of each
+     * issuing their own information_schema round-trip.
+     */
+    public static function tableHasColumn(string $table, string $column): bool
+    {
+        $key = $table.'.'.$column;
+        if (! array_key_exists($key, self::$columnMemo)) {
+            self::$columnMemo[$key] = \Illuminate\Support\Facades\Schema::hasColumn($table, $column);
+        }
+
+        return self::$columnMemo[$key];
     }
 
     /**
@@ -166,7 +199,7 @@ class Setting extends Model
         return function ($q) use ($type) {
             $table = self::scopeTable($q);
 
-            if ($table === null || ! \Illuminate\Support\Facades\Schema::hasColumn($table, 'business_type')) {
+            if ($table === null || ! self::tableHasColumn($table, 'business_type')) {
                 // No business_type column on this table — shared table or a
                 // pending additive migration. Apply NO business constraint so a
                 // not-yet-migrated schema keeps working (shared-data behaviour).

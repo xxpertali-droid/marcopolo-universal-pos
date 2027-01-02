@@ -56,7 +56,7 @@ export default function StockHistoryTab() {
 
       <div className="bg-white rounded-2xl shadow-sm ring-1 ring-slate-200/60 overflow-hidden">
         <div className="overflow-x-auto">
-          <table className="w-full text-left text-sm">
+          <table className="w-full text-start text-sm">
             <thead>
               <tr className="text-xs uppercase tracking-wide text-slate-400 border-b border-slate-100">
                 <th className="px-5 py-3 font-medium">{t('stockHistory.when')}</th>

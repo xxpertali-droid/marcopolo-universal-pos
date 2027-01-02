@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { useLocation } from 'react-router-dom'
 import api from '../../api/client.js'
 import { Card, PageHeader, inputCls, labelCls, PrimaryBtn, ErrorBanner } from '../../components/ui.jsx'
 import { CURRENCIES, applyCurrencyConfig } from '../../utils/currency.js'
@@ -20,7 +21,23 @@ const CURRENCY_NAMES = {
 
 export default function SettingsPage() {
   const { t } = useLocale()
-  const [tab, setTab] = useState('business')
+  const location = useLocation()
+
+  // Each sidebar entry (Business / Printer / General Settings) is a separate
+  // route over this SAME page. Map the route to its tab so "General Settings"
+  // opens the general tab and "Printer Settings" the printer tab — previously
+  // every route defaulted to the Business tab, so they all looked identical.
+  const tabForPath = (path) =>
+    path.includes('printer-settings') ? 'printer'
+      : path.includes('general-settings') ? 'general'
+        : 'business'
+
+  const [tab, setTab] = useState(() => tabForPath(location.pathname))
+
+  // Follow the route when the user switches settings entries in the sidebar.
+  useEffect(() => {
+    setTab(tabForPath(location.pathname))
+  }, [location.pathname])
   const [form, setForm] = useState(null)
   const [busy, setBusy] = useState(false)
   const [refreshing, setRefreshing] = useState(false)
@@ -353,7 +370,7 @@ export default function SettingsPage() {
             <div className="overflow-x-auto rounded-xl border border-slate-200">
               <table className="w-full min-w-[720px] text-sm">
                 <thead>
-                  <tr className="bg-slate-50 text-left text-xs uppercase tracking-wide text-slate-500">
+                  <tr className="bg-slate-50 text-start text-xs uppercase tracking-wide text-slate-500">
                     <th className="whitespace-nowrap px-3 py-2 font-medium">{t('settings.thCurrency')}</th>
                     <th className="whitespace-nowrap px-3 py-2 font-medium">{t('settings.thCode')}</th>
                     <th className="whitespace-nowrap px-3 py-2 font-medium">{t('settings.thSymbol')}</th>
@@ -533,7 +550,7 @@ function BusinessModules() {
       <div className="flex items-center justify-between gap-3">
         <h3 className="text-base font-bold text-slate-900">{t('settings.bizModules')}</h3>
         <span className="rounded-full bg-emerald-50 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wide text-emerald-700">
-          {businessTypeLabel(businessType)}
+          {businessTypeLabel(businessType, t)}
         </span>
       </div>
       <p className="text-sm text-slate-500 mt-0.5">{t('settings.bizModulesNote')}</p>
@@ -592,7 +609,7 @@ function BusinessFlags() {
       <div className="flex items-center justify-between gap-3">
         <h3 className="text-base font-bold text-slate-900">{t('settings.bizOptions')}</h3>
         <span className="rounded-full bg-emerald-50 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wide text-emerald-700">
-          {businessTypeLabel(businessType)}
+          {businessTypeLabel(businessType, t)}
         </span>
       </div>
       <p className="text-sm text-slate-500 mt-0.5">

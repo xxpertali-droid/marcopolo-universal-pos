@@ -5,7 +5,7 @@
 // Cache name embeds the build hash so a new deploy creates a fresh cache and
 // prunes the old one on activate — an offline load never serves a stale shell
 // that references old hashed chunks. Version bump on every build.
-const VERSION = '2026-12-21'
+const VERSION = '2027-01-02'
 const CACHE = `marcopolo-pos-${VERSION}`
 const SHELL = ['/', '/index.html', '/manifest.webmanifest', '/icon.svg']
 
@@ -28,8 +28,17 @@ self.addEventListener('fetch', (event) => {
   if (request.method !== 'GET') return
 
   const url = new URL(request.url)
+  const sameOrigin = url.origin === self.location.origin
+
   // Never cache API responses — the app decides how to go offline.
-  if (url.origin === self.location.origin && url.pathname.startsWith('/api/')) return
+  if (sameOrigin && url.pathname.startsWith('/api/')) return
+
+  // Uploaded images (/storage/...) may be served by the API origin
+  // (api.example.com) while the app lives on the main domain. Only image GETs
+  // are handled across origins; any other cross-origin GET (API JSON, fonts)
+  // is left to the browser so stale API data can never be served from cache.
+  const isImage = url.pathname.startsWith('/storage/')
+  if (!sameOrigin && !isImage) return
 
   // Navigation: network-first, fall back to the cached shell (offline load).
   // On a 5xx (e.g. the backend is briefly down) we also serve the cached shell
@@ -49,7 +58,6 @@ self.addEventListener('fetch', (event) => {
 
   // Product images (/storage/..., served by the API origin) + static assets:
   // cache-first with network fill, so images survive offline.
-  const isImage = url.pathname.startsWith('/storage/')
   event.respondWith(
     caches.match(request).then((hit) => hit || fetch(request).then((res) => {
       if (res.ok || res.type === 'opaque') {
@@ -57,6 +65,6 @@ self.addEventListener('fetch', (event) => {
         caches.open(CACHE).then((cache) => cache.put(request, copy))
       }
       return res
-    }).catch(() => (isImage ? caches.match('/index.html') : undefined)))
+    }))
   )
 })

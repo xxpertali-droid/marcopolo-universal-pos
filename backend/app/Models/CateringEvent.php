@@ -4,6 +4,7 @@ namespace App\Models;
 
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasOne;
 
@@ -23,17 +24,21 @@ class CateringEvent extends Model
     public const PRICING_MODES = ['per_head', 'package'];
 
     protected $fillable = [
-        'title', 'event_type', 'client_name', 'client_phone',
-        'event_date', 'event_time', 'venue',
-        'pricing_mode', 'per_head_rate', 'package_price', 'discount', 'extra_items',
+        'title', 'event_type', 'client_name', 'client_phone', 'customer_id',
+        'event_date', 'event_time', 'venue', 'venue_id',
+        'pricing_mode', 'per_head_rate', 'package_price', 'discount', 'extra_items', 'package_id',
         'guests', 'capacity', 'menu', 'terms', 'total', 'advance_paid', 'status',
-        'business_type',
+        'business_type', 'converted_order_id', 'completed_at', 'stock_deducted_at',
     ];
 
     protected $casts = [
         'event_date' => 'date',
         'guests' => 'integer',
         'capacity' => 'integer',
+        'customer_id' => 'integer',
+        'venue_id' => 'integer',
+        'package_id' => 'integer',
+        'converted_order_id' => 'integer',
         'menu' => 'array',
         'extra_items' => 'array',
         'total' => 'decimal:2',
@@ -41,6 +46,8 @@ class CateringEvent extends Model
         'per_head_rate' => 'decimal:2',
         'package_price' => 'decimal:2',
         'discount' => 'decimal:2',
+        'completed_at' => 'datetime',
+        'stock_deducted_at' => 'datetime',
     ];
 
     public function payments(): HasMany
@@ -66,6 +73,84 @@ class CateringEvent extends Model
     public function delivery(): HasOne
     {
         return $this->hasOne(CateringDelivery::class)->latestOfMany();
+    }
+
+    public function quotes(): HasMany
+    {
+        return $this->hasMany(CateringEventQuote::class)->orderBy('version');
+    }
+
+    public function milestones(): HasMany
+    {
+        return $this->hasMany(CateringEventMilestone::class)->orderBy('due_date');
+    }
+
+    public function costLines(): HasMany
+    {
+        return $this->hasMany(CateringEventCost::class);
+    }
+
+    public function recipeLines(): HasMany
+    {
+        return $this->hasMany(CateringEventRecipe::class);
+    }
+
+    public function productionPlans(): HasMany
+    {
+        return $this->hasMany(CateringProductionPlan::class);
+    }
+
+    public function reservations(): HasMany
+    {
+        return $this->hasMany(CateringEventReservation::class);
+    }
+
+    public function consumptions(): HasMany
+    {
+        return $this->hasMany(CateringConsumption::class);
+    }
+
+    public function leftovers(): HasMany
+    {
+        return $this->hasMany(CateringLeftover::class);
+    }
+
+    public function invoices(): HasMany
+    {
+        return $this->hasMany(CateringEventInvoice::class);
+    }
+
+    public function refunds(): HasMany
+    {
+        return $this->hasMany(CateringEventRefund::class);
+    }
+
+    public function contract(): HasOne
+    {
+        return $this->hasOne(CateringEventContract::class);
+    }
+
+    public function customer(): BelongsTo
+    {
+        return $this->belongsTo(Customer::class);
+    }
+
+    public function venueRef(): BelongsTo
+    {
+        return $this->belongsTo(CateringVenue::class, 'venue_id');
+    }
+
+    public function package(): BelongsTo
+    {
+        return $this->belongsTo(CateringPackage::class, 'package_id');
+    }
+
+    /**
+     * Total of approved/paid refunds for this event (reduces recognised revenue).
+     */
+    public function refundTotal(): float
+    {
+        return round((float) $this->refunds()->whereIn('status', ['approved', 'paid'])->sum('amount'), 2);
     }
 
     /**

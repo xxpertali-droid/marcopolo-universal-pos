@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Api\V1;
 
 use App\Http\Controllers\Controller;
+use App\Http\Controllers\Concerns\GuardsBusinessType;
 use App\Http\Controllers\Concerns\HandlesBulkActions;
 use App\Models\Customer;
 use App\Models\CustomerLoyaltyEntry;
@@ -28,6 +29,7 @@ use Illuminate\Validation\Rule;
  */
 class RetailController extends Controller
 {
+    use GuardsBusinessType;
     use HandlesBulkActions;
 
     /** Loyalty rule setting keys (configurable earn/redeem). */
@@ -281,21 +283,68 @@ class RetailController extends Controller
     }
 
     /**
+     * All in-force promotions that could apply to ANY of the given products
+     * (matched by product id or category id) in a single query.
+     *
+     * Checkout uses this once for the whole cart and passes the result to
+     * linePromotion() per line, avoiding one promotions query per line.
+     *
+     * @param  \Illuminate\Support\Collection<int, Product>  $products
+     * @return \Illuminate\Support\Collection<int, Promotion>
+     */
+    public static function promotionsFor(\Illuminate\Support\Collection $products): \Illuminate\Support\Collection
+    {
+        $productIds = $products->pluck('id')->filter()->values()->all();
+        $categoryIds = $products->pluck('category_id')->filter()->unique()->values()->all();
+        if (empty($productIds) && empty($categoryIds)) {
+            return collect();
+        }
+
+        $types = $products
+            ->map(fn (Product $p) => \App\Support\BusinessType::resolve($p->business_type))
+            ->unique()
+            ->values()
+            ->all();
+
+        return Promotion::query()
+            ->whereIn('business_type', $types)
+            ->inForce()
+            ->where(function ($q) use ($productIds, $categoryIds) {
+                $q->where(fn ($x) => $x->where('type', 'product')->whereIn('target_id', $productIds))
+                  ->orWhere(fn ($x) => $x->where('type', 'category')->whereIn('target_id', $categoryIds));
+            })
+            ->get();
+    }
+
+    /**
      * Promotion auto-apply at billing: the discount (and the promotion that
      * produced it) for a single line. Returns [discount, promotion_id].
      *
+     * When `$promos` (the cart-wide set from promotionsFor()) is supplied it
+     * is filtered in memory instead of querying the promotions table.
+     *
      * @return array{0:float,1:?int}
      */
-    public static function linePromotion(Product $product, float $lineTotal, float $quantity = 1.0): array
+    public static function linePromotion(Product $product, float $lineTotal, float $quantity = 1.0, ?\Illuminate\Support\Collection $promos = null): array
     {
-        $promos = Promotion::query()
-            ->where('business_type', \App\Support\BusinessType::resolve($product->business_type))
-            ->inForce()
-            ->where(function ($q) use ($product) {
-                $q->where(fn ($x) => $x->where('type', 'product')->where('target_id', $product->id))
-                  ->orWhere(fn ($x) => $x->where('type', 'category')->where('target_id', $product->category_id));
-            })
-            ->get();
+        $businessType = \App\Support\BusinessType::resolve($product->business_type);
+        if ($promos === null) {
+            $promos = Promotion::query()
+                ->where('business_type', $businessType)
+                ->inForce()
+                ->where(function ($q) use ($product) {
+                    $q->where(fn ($x) => $x->where('type', 'product')->where('target_id', $product->id))
+                      ->orWhere(fn ($x) => $x->where('type', 'category')->where('target_id', $product->category_id));
+                })
+                ->get();
+        } else {
+            // Pre-fetched cart-wide set: narrow to this product's business type,
+            // product id and category id (same predicate as the query above).
+            $promos = $promos->filter(fn (Promotion $promo) => $promo->business_type === $businessType
+                && (($promo->type === 'product' && (int) $promo->target_id === (int) $product->id)
+                    || ($promo->type === 'category' && $product->category_id !== null && (int) $promo->target_id === (int) $product->category_id))
+            )->values();
+        }
 
         $bestDiscount = 0.0;
         $bestId = null;
@@ -352,5 +401,36 @@ class RetailController extends Controller
         if ($promotion->business_type !== Setting::activeBusinessType()) {
             abort(403, 'This promotion belongs to another business type.');
         }
+    }
+
+    // ---- Variant matrix (size × colour) -------------------------------------
+
+    /**
+     * Bulk-create variants from a size × colour matrix grid (shared logic with
+     * the garments vertical via VariantMatrixService). Gated by the
+     * `variant_matrix` module, which the retail vertical now enables.
+     */
+    public function variantMatrixStore(Request $request, Product $product)
+    {
+        $this->assertProductInActiveBusiness($product);
+
+        $data = $request->validate(\App\Services\VariantMatrixService::rules());
+
+        $result = app(\App\Services\VariantMatrixService::class)->create(
+            $product,
+            $data,
+            $request->user()->id,
+            $request->user()->branch_id
+        );
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Variant matrix created — '.$result['created'].' variant(s)',
+            'data' => [
+                'created' => $result['created'],
+                'total_stock' => $result['total_stock'],
+                'variants' => $result['variants'],
+            ],
+        ], 201);
     }
 }

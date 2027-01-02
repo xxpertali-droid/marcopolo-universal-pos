@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Api\V1;
 
 use App\Http\Controllers\Controller;
+use App\Http\Controllers\Concerns\GuardsBusinessType;
 use App\Http\Controllers\Concerns\HandlesBulkActions;
 use App\Models\Cheque;
 use App\Models\Customer;
@@ -29,9 +30,10 @@ use Illuminate\Validation\ValidationException;
  */
 class WholesaleController extends Controller
 {
+    use GuardsBusinessType;
     use HandlesBulkActions;
 
-    public const PRICE_LEVELS = ['retail', 'wholesale', 'dealer'];
+    public const PRICE_LEVELS = ['retail', 'wholesale', 'dealer', 'distributor'];
 
     // ---- Price levels -------------------------------------------------------
 
@@ -44,6 +46,7 @@ class WholesaleController extends Controller
                 ['code' => 'retail', 'label' => 'Retail'],
                 ['code' => 'wholesale', 'label' => 'Wholesale'],
                 ['code' => 'dealer', 'label' => 'Dealer'],
+                ['code' => 'distributor', 'label' => 'Distributor'],
             ],
         ]);
     }
@@ -63,7 +66,10 @@ class WholesaleController extends Controller
         $data = $request->validate([
             'name' => 'required|string|max:120',
             'phone' => 'nullable|string|max:20',
+            'email' => 'nullable|email|max:255',
+            'territory_id' => 'nullable|integer|exists:territories,id',
             'commission_percent' => 'nullable|numeric|min:0|max:100',
+            'monthly_target' => 'nullable|numeric|min:0',
             'is_active' => 'sometimes|boolean',
         ]);
         $data['business_type'] = Setting::activeBusinessType();
@@ -80,7 +86,10 @@ class WholesaleController extends Controller
         $data = $request->validate([
             'name' => 'sometimes|string|max:120',
             'phone' => 'nullable|string|max:20',
+            'email' => 'nullable|email|max:255',
+            'territory_id' => 'nullable|integer|exists:territories,id',
             'commission_percent' => 'sometimes|numeric|min:0|max:100',
+            'monthly_target' => 'nullable|numeric|min:0',
             'is_active' => 'sometimes|boolean',
         ]);
         $salesman->update($data);
@@ -113,6 +122,9 @@ class WholesaleController extends Controller
     {
         $data = $request->validate([
             'name' => 'required|string|max:120',
+            'territory_id' => 'nullable|integer|exists:territories,id',
+            'day_of_week' => 'nullable|string|max:12',
+            'vehicle_id' => 'nullable|integer|exists:vehicles,id',
             'is_active' => 'sometimes|boolean',
         ]);
         $data['business_type'] = Setting::activeBusinessType();
@@ -126,6 +138,9 @@ class WholesaleController extends Controller
         $this->assertOwnsRoute($route);
         $data = $request->validate([
             'name' => 'sometimes|string|max:120',
+            'territory_id' => 'nullable|integer|exists:territories,id',
+            'day_of_week' => 'nullable|string|max:12',
+            'vehicle_id' => 'nullable|integer|exists:vehicles,id',
             'is_active' => 'sometimes|boolean',
         ]);
         $route->update($data);
@@ -301,10 +316,11 @@ class WholesaleController extends Controller
         $days = (int) ($data['days'] ?? 30);
         $since = now()->subDays($days)->startOfDay();
 
-        $rows = Salesman::where('business_type', Setting::activeBusinessType())
+        $rows = Salesman::where(Setting::activeBusinessScope())
             ->get()
             ->map(function (Salesman $s) use ($since) {
                 $sales = PosOrder::whereHas('customer', fn ($q) => $q->where('salesman_id', $s->id))
+                    ->inActiveBusiness()
                     ->where('created_at', '>=', $since)
                     ->where('status', 'paid');
                 $total = (float) (clone $sales)->sum('total');
@@ -333,10 +349,11 @@ class WholesaleController extends Controller
         $days = (int) ($data['days'] ?? 30);
         $since = now()->subDays($days)->startOfDay();
 
-        $rows = Route::where('business_type', Setting::activeBusinessType())
+        $rows = Route::where(Setting::activeBusinessScope())
             ->get()
             ->map(function (Route $r) use ($since) {
                 $sales = PosOrder::whereHas('customer', fn ($q) => $q->where('route_id', $r->id))
+                    ->inActiveBusiness()
                     ->where('created_at', '>=', $since)
                     ->where('status', 'paid');
                 return [
@@ -378,6 +395,63 @@ class WholesaleController extends Controller
             ]);
 
         return response()->json(['success' => true, 'message' => 'Cheque register', 'data' => ['days' => $days, 'rows' => $rows]]);
+    }
+
+    /**
+     * Cheque reminders: pending cheques split into overdue (due_date in the
+     * past), due-soon (within N days, default 7) and upcoming. Direction-aware
+     * totals so a distributor knows how much is expected (received) vs payable
+     * (issued).
+     */
+    public function chequeReminders(Request $request)
+    {
+        $data = $request->validate(['days' => 'nullable|integer|min:1|max:365']);
+        $days = (int) ($data['days'] ?? 7);
+        $today = now()->startOfDay();
+        $horizon = $today->copy()->addDays($days);
+
+        $pending = Cheque::where('business_type', Setting::activeBusinessType())
+            ->where('status', 'pending')
+            ->orderBy('due_date')
+            ->get();
+
+        $overdue = $pending->filter(fn ($c) => $c->due_date && $c->due_date->lt($today))->values();
+        $dueSoon = $pending->filter(fn ($c) => $c->due_date && $c->due_date->between($today, $horizon))->values();
+        $upcoming = $pending->filter(fn ($c) => ! $c->due_date || $c->due_date->gt($horizon))->values();
+
+        $present = fn (Cheque $c) => [
+            'id' => $c->id,
+            'direction' => $c->direction,
+            'bank' => $c->bank,
+            'number' => $c->number,
+            'amount' => (float) $c->amount,
+            'due_date' => $c->due_date?->toDateString(),
+            'days_until_due' => $c->due_date ? (int) $today->diffInDays($c->due_date->copy()->startOfDay(), false) : null,
+            'party_name' => $c->party_name,
+            'reference' => $c->reference,
+        ];
+
+        $map = fn ($rows) => $rows->map($present)->values();
+        $overdueRows = $map($overdue);
+        $dueSoonRows = $map($dueSoon);
+        $upcomingRows = $map($upcoming);
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Cheque reminders',
+            'data' => [
+                'days' => $days,
+                'overdue' => $overdueRows,
+                'due_soon' => $dueSoonRows,
+                'upcoming' => $upcomingRows,
+                'totals' => [
+                    'overdue_amount' => round((float) $overdueRows->sum('amount'), 2),
+                    'due_soon_amount' => round((float) $dueSoonRows->sum('amount'), 2),
+                    'overdue_count' => $overdueRows->count(),
+                    'due_soon_count' => $dueSoonRows->count(),
+                ],
+            ],
+        ]);
     }
 
     // ---- Delivery challans --------------------------------------------------
@@ -432,6 +506,28 @@ class WholesaleController extends Controller
             'items.*.quantity' => 'required|numeric|gt:0',
             'items.*.unit_price' => 'nullable|numeric|min:0',
         ]);
+
+        // The challan may only reference records owned by the active business.
+        if (! empty($data['pos_order_id'])) {
+            $posOrder = PosOrder::find($data['pos_order_id']);
+            if ($posOrder) {
+                $this->assertInActiveBusiness($posOrder);
+            }
+        }
+        $this->assertCustomerIdInActiveBusiness(isset($data['customer_id']) ? (int) $data['customer_id'] : null);
+        if (! empty($data['route_id'])) {
+            $route = Route::find($data['route_id']);
+            if ($route) {
+                $this->assertInActiveBusiness($route);
+            }
+        }
+        if (! empty($data['salesman_id'])) {
+            $salesman = Salesman::find($data['salesman_id']);
+            if ($salesman) {
+                $this->assertInActiveBusiness($salesman);
+            }
+        }
+        $this->assertItemsProductsInActiveBusiness($data['items'] ?? []);
 
         $challan = DB::transaction(function () use ($data, $request) {
             $challan = DeliveryChallan::create([

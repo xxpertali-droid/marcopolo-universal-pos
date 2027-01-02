@@ -83,8 +83,17 @@ export function BusinessProvider({ children }) {
   // Load business config once the user is signed in (a token is present).
   // Never fires on the login screen.
   useEffect(() => {
-    if (user) load()
-    else setState((s) => ({ ...s, loading: false }))
+    if (user) {
+      // Stay in the loading state until the snapshot arrives when there is no
+      // snapshot yet. Without this, a hard reload of a module-gated vertical
+      // route (e.g. /admin/retail) briefly had loading=false with an empty
+      // module map after auth resolved but before /settings returned, so
+      // RequireModule redirected to the dashboard.
+      setState((s) => (s.settings ? s : { ...s, loading: true }))
+      load()
+    } else {
+      setState((s) => ({ ...s, loading: false }))
+    }
   }, [user, load])
 
   // Realtime subscription: connect when signed in, tear down on logout.
@@ -126,10 +135,17 @@ export function BusinessProvider({ children }) {
   // at the router level, so relaxing this flag does not loosen those pages.
   const canManageConfig = !!user && roleAtLeast(user.role, 'admin')
 
+  // A signed-in user with no snapshot yet is still loading the business config.
+  // Keeping this true closes the render window between auth resolving and
+  // /settings returning, so module-gated routes never redirect to the dashboard
+  // on a hard reload.
+  const loading = state.loading || (!!user && !state.settings)
+
   return (
     <BusinessContext.Provider
       value={{
         ...state,
+        loading,
         businessName: state.settings?.business_name || 'MarcoPolo',
         realtimeStatus,
         superOwner,

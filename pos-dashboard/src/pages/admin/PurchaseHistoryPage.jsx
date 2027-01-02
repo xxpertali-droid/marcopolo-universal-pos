@@ -160,11 +160,11 @@ export default function PurchaseHistoryPage({ returnsOnly = false }) {
               <th className={thCls}>{t('common.date')}</th>
               <th className={thCls}>{t('purchaseHistory.supplier')}</th>
               <th className={thCls}>{t('purchase.reference')}</th>
-              <th className={`${thCls} text-right`}>{t('orders.items')}</th>
-              <th className={`${thCls} text-right`}>{t('common.total')}</th>
-              <th className={`${thCls} text-right`}>{t('purchase.credit')}</th>
+              <th className={`${thCls} text-end`}>{t('orders.items')}</th>
+              <th className={`${thCls} text-end`}>{t('common.total')}</th>
+              <th className={`${thCls} text-end`}>{t('purchase.credit')}</th>
               <th className={thCls}>{t('common.status')}</th>
-              <th className={`${thCls} text-right`}>{t('common.actions')}</th>
+              <th className={`${thCls} text-end`}>{t('common.actions')}</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-100">
@@ -174,15 +174,15 @@ export default function PurchaseHistoryPage({ returnsOnly = false }) {
                 <td className={`${tdCls} text-slate-500 whitespace-nowrap`}>{dt(p.purchase_date)}</td>
                 <td className={`${tdCls} font-medium text-slate-900`}>{p.supplier?.name || '—'}</td>
                 <td className={`${tdCls} text-slate-500`}>{p.reference || '—'}</td>
-                <td className={`${tdCls} text-right`}>{p.items_count}</td>
-                <td className={`${tdCls} text-right font-bold`}>{fmt(p.total)}</td>
-                <td className={`${tdCls} text-right ${Number(p.credit_amount) > 0 ? 'text-crimson-600 font-semibold' : 'text-slate-500'}`}>{fmt(p.credit_amount)}</td>
+                <td className={`${tdCls} text-end`}>{p.items_count}</td>
+                <td className={`${tdCls} text-end font-bold`}>{fmt(p.total)}</td>
+                <td className={`${tdCls} text-end ${Number(p.credit_amount) > 0 ? 'text-crimson-600 font-semibold' : 'text-slate-500'}`}>{fmt(p.credit_amount)}</td>
                 <td className={tdCls}><StatusBadge value={p.status} /></td>
-                <td className={`${tdCls} text-right whitespace-nowrap`}>
-                  <button onClick={() => setDetail(p)} className="text-xs font-semibold text-navy hover:underline mr-3">{t('common.view')}</button>
+                <td className={`${tdCls} text-end whitespace-nowrap`}>
+                  <button onClick={() => setDetail(p)} className="text-xs font-semibold text-navy hover:underline me-3">{t('common.view')}</button>
                   {p.status !== 'returned' && (confirmReturn === p.id ? (
                     <>
-                      <button onClick={() => doReturn(p.id)} disabled={busy} className="text-xs font-semibold text-crimson-600 mr-2">{t('purchaseHistory.confirmReturn')}</button>
+                      <button onClick={() => doReturn(p.id)} disabled={busy} className="text-xs font-semibold text-crimson-600 me-2">{t('purchaseHistory.confirmReturn')}</button>
                       <button onClick={() => setConfirmReturn(null)} className="text-xs text-slate-500">{t('common.cancel')}</button>
                     </>
                   ) : (
@@ -231,17 +231,17 @@ export default function PurchaseHistoryPage({ returnsOnly = false }) {
             <TableShell>
               <thead>
                 <tr className="border-b border-slate-100 bg-slate-50/60">
-                  <th className={thCls}>{t('common.product')}</th><th className={`${thCls} text-right`}>{t('held.qty')}</th><th className={`${thCls} text-right`}>{t('purchaseHistory.received')}</th><th className={`${thCls} text-right`}>{t('purchase.unitCost')}</th><th className={`${thCls} text-right`}>{t('held.line')}</th>
+                  <th className={thCls}>{t('common.product')}</th><th className={`${thCls} text-end`}>{t('held.qty')}</th><th className={`${thCls} text-end`}>{t('purchaseHistory.received')}</th><th className={`${thCls} text-end`}>{t('purchase.unitCost')}</th><th className={`${thCls} text-end`}>{t('held.line')}</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
                 {(detail.items || []).map((it) => (
                   <tr key={it.id}>
                     <td className={`${tdCls} font-medium text-slate-800`}>{it.product_name}</td>
-                    <td className={`${tdCls} text-right`}>{it.quantity}</td>
-                    <td className={`${tdCls} text-right ${remaining(it) > 0 ? 'text-amber-600 font-semibold' : 'text-emerald-600'}`}>{it.received_quantity ?? 0} / {it.quantity}{remaining(it) > 0 ? ` (${remaining(it)} ${t('purchaseHistory.remaining')})` : ''}</td>
-                    <td className={`${tdCls} text-right`}>{fmt(it.unit_cost)}</td>
-                    <td className={`${tdCls} text-right font-semibold`}>{fmt(it.line_total)}</td>
+                    <td className={`${tdCls} text-end`}>{it.quantity}</td>
+                    <td className={`${tdCls} text-end ${remaining(it) > 0 ? 'text-amber-600 font-semibold' : 'text-emerald-600'}`}>{it.received_quantity ?? 0} / {it.quantity}{remaining(it) > 0 ? ` (${remaining(it)} ${t('purchaseHistory.remaining')})` : ''}</td>
+                    <td className={`${tdCls} text-end`}>{fmt(it.unit_cost)}</td>
+                    <td className={`${tdCls} text-end font-semibold`}>{fmt(it.line_total)}</td>
                   </tr>
                 ))}
               </tbody>
@@ -254,7 +254,7 @@ export default function PurchaseHistoryPage({ returnsOnly = false }) {
                   {(detail.items || []).filter((it) => remaining(it) > 0).map((it) => (
                     <div key={it.id} className="flex items-center justify-between gap-2">
                       <span className="text-sm text-slate-600">{it.product_name} <span className="text-xs text-slate-400">({remaining(it)} {t('purchaseHistory.remaining')})</span></span>
-                      <input type="number" min="0" max={remaining(it)} value={receiveQty[it.id] ?? ''} onChange={(e) => setReceiveQty((q) => ({ ...q, [it.id]: e.target.value }))} className={`${inputCls} w-24 text-right`} />
+                      <input type="number" min="0" max={remaining(it)} value={receiveQty[it.id] ?? ''} onChange={(e) => setReceiveQty((q) => ({ ...q, [it.id]: e.target.value }))} className={`${inputCls} w-24 text-end`} />
                     </div>
                   ))}
                 </div>

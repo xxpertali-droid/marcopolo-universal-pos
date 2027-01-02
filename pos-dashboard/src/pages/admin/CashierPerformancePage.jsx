@@ -38,18 +38,18 @@ export default function CashierPerformancePage() {
           <thead>
             <tr className="border-b border-slate-100 bg-slate-50/60">
               <th className={thCls}>{t('cashierPerf.cashier')}</th>
-              <th className={`${thCls} text-right`}>{t('cashierPerf.orders')}</th>
-              <th className={`${thCls} text-right`}>{t('cashierPerf.revenue')}</th>
-              <th className={`${thCls} text-right`}>{t('cashierPerf.avgOrder')}</th>
+              <th className={`${thCls} text-end`}>{t('cashierPerf.orders')}</th>
+              <th className={`${thCls} text-end`}>{t('cashierPerf.revenue')}</th>
+              <th className={`${thCls} text-end`}>{t('cashierPerf.avgOrder')}</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-100">
             {rows.map((r, i) => (
               <tr key={r.cashier_id || i} className="hover:bg-slate-50">
                 <td className={`${tdCls} font-semibold text-slate-900`}>{r.cashier}</td>
-                <td className={`${tdCls} text-right`}>{r.orders_count}</td>
-                <td className={`${tdCls} text-right font-bold`}>{fmt(r.revenue)}</td>
-                <td className={`${tdCls} text-right text-slate-500`}>{fmt(r.avg_order)}</td>
+                <td className={`${tdCls} text-end`}>{r.orders_count}</td>
+                <td className={`${tdCls} text-end font-bold`}>{fmt(r.revenue)}</td>
+                <td className={`${tdCls} text-end text-slate-500`}>{fmt(r.avg_order)}</td>
               </tr>
             ))}
           </tbody>

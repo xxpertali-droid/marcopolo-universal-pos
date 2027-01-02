@@ -93,6 +93,10 @@ class BusinessType
         'retail_store' => 'Retail Store',
         'wholesale_store' => 'Wholesale Store',
         'electronics_store' => 'Electronics Store',
+        'garments_store' => 'Garments Store',
+        'service_orders' => 'Service Orders',
+        'recurring_invoices' => 'Recurring Invoices',
+        'custom_fields' => 'Custom Fields',
     ];
 
     /**
@@ -151,6 +155,7 @@ class BusinessType
                 'barcode' => true,
                 'weight_pricing' => false,
                 'variants' => true,   // clothing / size / colour
+                'variant_matrix' => true, // size × colour bulk matrix (shared with garments)
                 'serials' => true,    // electronics serial tracking
                 'retail_store' => true, // labels, promotions, loyalty, membership, retail reports
             ],
@@ -194,11 +199,17 @@ class BusinessType
                 'reservations' => true,
                 'folio_billing' => true,
                 'housekeeping' => true,
+                // Banquet & event reservations reuse the shared events engine
+                // (wedding / corporate / private functions, per-head or package
+                // pricing, advances, convert-to-order). See CateringEventController.
+                'events' => true,
+                'advance_orders' => true,
             ],
             self::CATERING => [
                 'events' => true,
                 'advance_orders' => true,
                 'bulk_menus' => true,
+                'recipes' => true, // recipe scaling + ingredient cost for event catering
             ],
             self::WHOLESALE => [
                 'batches' => true,
@@ -218,8 +229,21 @@ class BusinessType
                 'exchange_policy' => true,   // configurable exchange window + records
                 'tailoring' => true,         // tailoring / alteration orders
                 'gift_vouchers' => true,     // gift vouchers + loyalty redemption
+                'garments_store' => true,    // size/colour/fabric/style masters, lookbooks, bundles, fabric inventory, production, transfers, commissions, consignment, apparel reports
             ],
-            self::GENERAL => [],
+            self::GENERAL => [
+                // The general vertical is deliberately flexible: it surfaces the
+                // universal billing / customization capabilities a general-purpose
+                // business needs, without duplicating any other vertical's
+                // specialized modules. Service orders bill service jobs (fixed /
+                // hourly / recurring); recurring invoices self-generate scheduled
+                // invoices; custom fields let an authorized admin attach
+                // user-defined data to products, customers, suppliers and service
+                // orders.
+                'service_orders' => true,
+                'recurring_invoices' => true,
+                'custom_fields' => true,
+            ],
         ];
     }
 
@@ -390,7 +414,7 @@ class BusinessType
             self::GENERAL => [
                 'discount_percent', 'wholesale_price', 'min_order_qty',
                 'is_weighable', 'weight_value', 'perishable', 'expiry_date',
-                'loyalty_points',
+                'loyalty_points', 'billing_type', 'service_duration_minutes',
             ],
         ];
     }
@@ -465,7 +489,7 @@ class BusinessType
             self::CATERING => ['per_person_pricing_enabled' => true],
             self::WHOLESALE => ['wholesale_pricing_enabled' => true, 'min_order_enabled' => true],
             self::ELECTRONICS => ['serials_enabled' => true],
-            self::GARMENTS => ['size_color_charts_enabled' => true],
+            self::GARMENTS => ['size_color_charts_enabled' => true, 'discounts_enabled' => true],
             self::GENERAL => [],
         ];
     }

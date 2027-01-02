@@ -29,7 +29,11 @@ class BakeryController extends Controller
     {
         $per = min(max((int) $request->input('per_page', 20), 1), 100);
 
+        // Recipes have no business_type column — scope through the linked
+        // product (the same rule the bulk recipe action uses) so one vertical
+        // never lists another vertical's recipes.
         $paginator = Recipe::with('product:id,name,sku')
+            ->whereHas('product', fn ($q) => $q->where(Setting::activeBusinessScope()))
             ->withCount('ingredients')
             ->latest()
             ->paginate($per)
@@ -52,6 +56,7 @@ class BakeryController extends Controller
 
     public function show(Recipe $recipe)
     {
+        $this->assertRecipeInActiveBusiness($recipe);
         $recipe->load('product:id,name,sku', 'ingredients.ingredient:id,name,sku');
 
         return response()->json([
@@ -101,6 +106,8 @@ class BakeryController extends Controller
 
     public function update(Request $request, Recipe $recipe)
     {
+        $this->assertRecipeInActiveBusiness($recipe);
+
         $data = $this->validateRecipe($request);
 
         $this->assertProductIdInActiveBusiness((int) $data['product_id']);
@@ -138,6 +145,7 @@ class BakeryController extends Controller
 
     public function destroy(Recipe $recipe)
     {
+        $this->assertRecipeInActiveBusiness($recipe);
         $recipe->delete();
 
         return response()->json([
@@ -261,6 +269,10 @@ class BakeryController extends Controller
             'items.*.planned_qty' => 'required|numeric|gt:0',
         ]);
 
+        foreach ($data['items'] as $item) {
+            $this->assertRecipeInActiveBusiness(Recipe::with('product')->findOrFail($item['recipe_id']));
+        }
+
         $plan = DB::transaction(function () use ($data, $request) {
             $plan = ProductionPlan::create([
                 'plan_date' => $data['plan_date'],
@@ -289,6 +301,8 @@ class BakeryController extends Controller
 
     public function runPlan(ProductionPlan $plan)
     {
+        $this->assertInActiveBusiness($plan);
+
         $result = $this->bakery->runPlan($plan, (int) request()->user()->id, request()->user()->branch_id);
 
         return response()->json([
@@ -303,6 +317,8 @@ class BakeryController extends Controller
 
     public function planStatus(Request $request, ProductionPlan $plan)
     {
+        $this->assertInActiveBusiness($plan);
+
         $data = $request->validate([
             'status' => 'required|in:'.implode(',', ProductionPlan::STATUSES),
         ]);
@@ -318,6 +334,8 @@ class BakeryController extends Controller
 
     public function destroyPlan(ProductionPlan $plan)
     {
+        $this->assertInActiveBusiness($plan);
+
         if ($plan->status === 'completed') {
             throw ValidationException::withMessages([
                 'plan' => 'A completed plan cannot be deleted.',
@@ -382,6 +400,8 @@ class BakeryController extends Controller
 
     public function updateDiscountRule(Request $request, BakeryDiscountRule $rule)
     {
+        $this->assertInActiveBusiness($rule);
+
         $data = $request->validate([
             'product_id' => 'nullable|integer|exists:products,id',
             'discount_percent' => 'required|numeric|gt:0|lte:100',
@@ -390,6 +410,10 @@ class BakeryController extends Controller
             'is_auto' => 'nullable|boolean',
             'is_active' => 'nullable|boolean',
         ]);
+
+        if ($data['product_id'] ?? null) {
+            $this->assertProductIdInActiveBusiness((int) $data['product_id']);
+        }
 
         $rule->update($data);
 
@@ -402,6 +426,7 @@ class BakeryController extends Controller
 
     public function destroyDiscountRule(BakeryDiscountRule $rule)
     {
+        $this->assertInActiveBusiness($rule);
         $rule->delete();
 
         return response()->json([
@@ -423,6 +448,20 @@ class BakeryController extends Controller
             'message' => 'Effective price computed',
             'data' => $this->bakery->effectivePrice($product),
         ]);
+    }
+
+    /**
+     * Recipes carry no business_type column — ownership is derived from the
+     * linked finished product (the same rule the bulk recipe action scopes
+     * by). A missing/soft-deleted product is treated as belonging.
+     */
+    private function assertRecipeInActiveBusiness(Recipe $recipe): void
+    {
+        $product = $recipe->product;
+
+        if ($product !== null) {
+            $this->assertProductInActiveBusiness($product);
+        }
     }
 
     private function presentPlan(ProductionPlan $p): array

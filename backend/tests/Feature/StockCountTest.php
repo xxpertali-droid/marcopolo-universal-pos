@@ -102,6 +102,31 @@ class StockCountTest extends TestCase
         $this->assertDatabaseHas('inventory', ['branch_id' => $branch->id, 'product_id' => $product->id, 'quantity' => 18]);
     }
 
+    public function test_branch_count_snapshots_and_corrects_branch_allocated_stock(): void
+    {
+        $admin = $this->user('admin');
+        $branch = Branch::create(['name' => 'Main', 'address' => 'Addr', 'phone' => '+1000000000']);
+        // Stock lives in the real ledger (products.stock_quantity + branch_stock
+        // allocation) with no legacy `inventory` row — the normal state after
+        // product creation, purchases, sales and transfers.
+        $product = $this->product(25);
+        $product->adjustBranchStock($branch->id, 25);
+
+        Sanctum::actingAs($admin);
+        $countId = $this->postJson('/api/v1/stock-counts', ['branch_id' => $branch->id])->json('data.id');
+        $item = $this->getJson("/api/v1/stock-counts/{$countId}")->json('data.items.0');
+        $this->assertEquals(25, (float) $item['system_quantity'], 'branch snapshot must read the branch allocation, not an empty inventory row');
+
+        // Two units missing: count 23 → variance -2.
+        $this->patchJson("/api/v1/stock-counts/{$countId}/items/{$item['id']}", ['counted_quantity' => 23])->assertOk();
+        $this->postJson("/api/v1/stock-counts/{$countId}/complete")->assertStatus(200);
+
+        $this->assertDatabaseHas('products', ['id' => $product->id, 'stock_quantity' => 23]);
+        $this->assertDatabaseHas('branch_stock', ['branch_id' => $branch->id, 'product_id' => $product->id, 'quantity' => 23]);
+        $this->assertDatabaseHas('inventory', ['branch_id' => $branch->id, 'product_id' => $product->id, 'quantity' => 23]);
+        $this->assertDatabaseHas('stock_adjustments', ['product_id' => $product->id, 'type' => 'stocktake', 'quantity_change' => -2]);
+    }
+
     public function test_cancel_does_not_change_stock(): void
     {
         $admin = $this->user('admin');

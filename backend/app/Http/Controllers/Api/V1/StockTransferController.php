@@ -62,6 +62,20 @@ class StockTransferController extends Controller
             'notes' => 'nullable|string|max:300',
         ]);
 
+        // Branch-restricted users can only transfer stock OUT of their own
+        // branch (the warehouse pool and other branches are not theirs to draw from).
+        $user = $request->user();
+        if ($user && $user->scopedBranchId() !== null) {
+            $requested = $data['from_branch_id'] ?? null;
+            if ($requested !== null && (int) $requested !== $user->scopedBranchId()) {
+                abort(403, 'You can only transfer stock out of your own branch.');
+            }
+            $data['from_branch_id'] = $user->scopedBranchId();
+            if ((int) $data['to_branch_id'] === $user->scopedBranchId()) {
+                throw ValidationException::withMessages(['to_branch_id' => 'The source and destination branch must differ.']);
+            }
+        }
+
         $fromBranch = ($data['from_branch_id'] ?? null) ? Branch::find($data['from_branch_id']) : null;
         $toBranch = Branch::find($data['to_branch_id']);
 
@@ -76,6 +90,24 @@ class StockTransferController extends Controller
                 }
 
                 $quantity = round((float) $data['quantity'], 3);
+
+                // Batch-level transfer: move quantity between the source lot and
+                // a matching destination lot at the target warehouse.
+                $batch = null;
+                if (! empty($data['batch_id'])) {
+                    $batch = \App\Models\ProductBatch::whereKey($data['batch_id'])->lockForUpdate()->first();
+                    if (! $batch || (int) $batch->product_id !== (int) $product->id) {
+                        throw ValidationException::withMessages(['batch_id' => 'The selected batch does not belong to this product.']);
+                    }
+                    if ($fromBranch && $batch->branch_id && (int) $batch->branch_id !== (int) $fromBranch->id) {
+                        throw ValidationException::withMessages(['batch_id' => 'The selected batch is not held at the source warehouse.']);
+                    }
+                    if ((float) $batch->quantity + 0.000001 < $quantity) {
+                        throw ValidationException::withMessages([
+                            'batch_id' => "Batch {$batch->batch_number} has only {$batch->quantity} unit(s).",
+                        ]);
+                    }
+                }
 
                 if ($fromBranch) {
                     // Branch → branch: move stock between allocations, total conserved.
@@ -98,6 +130,34 @@ class StockTransferController extends Controller
                         ]);
                     }
                     $product->addToBranchStock($data['to_branch_id'], $quantity);
+                }
+
+                if ($batch) {
+                    $batch->quantity = round((float) $batch->quantity - $quantity, 3);
+                    $batch->save();
+
+                    $dest = \App\Models\ProductBatch::where('product_id', $product->id)
+                        ->where('branch_id', $data['to_branch_id'])
+                        ->where('batch_number', $batch->batch_number)
+                        ->when($batch->expiry_date, fn ($q) => $q->whereDate('expiry_date', $batch->expiry_date->toDateString()))
+                        ->lockForUpdate()
+                        ->first();
+
+                    if ($dest) {
+                        $dest->quantity = round((float) $dest->quantity + $quantity, 3);
+                        $dest->save();
+                    } else {
+                        \App\Models\ProductBatch::create([
+                            'product_id' => $product->id,
+                            'branch_id' => $data['to_branch_id'],
+                            'batch_number' => $batch->batch_number,
+                            'expiry_date' => $batch->expiry_date,
+                            'manufacturing_date' => $batch->manufacturing_date,
+                            'cost_price' => $batch->cost_price,
+                            'quantity' => $quantity,
+                            'received_at' => now(),
+                        ]);
+                    }
                 }
 
                 return StockTransfer::create([

@@ -8,6 +8,7 @@ import { isModuleActive } from '../../components/admin/nav.js'
 import { useLocale } from '../../i18n/LocaleContext.jsx'
 import { useCurrency } from '../../utils/currency.js'
 import { useSelectableTable } from '../../hooks/useSelectableTable.js'
+import CateringOpsPanel from './CateringOpsPanel.jsx'
 import { SelectionCheckbox } from '../../components/SelectionCheckbox.jsx'
 import { BulkSelectionToolbar } from '../../components/BulkSelectionToolbar.jsx'
 import { BulkConfirmModal } from '../../components/BulkConfirmModal.jsx'
@@ -27,7 +28,8 @@ const emptyForm = {
   title: '', client_name: '', client_phone: '', event_date: '', venue: '', guests: '',
   event_type: '', event_time: '', capacity: '', terms: '',
   pricing_mode: '', per_head_rate: '', package_price: '', discount: '', extra_items: [],
-  menu: [], total: '', advance_paid: '', status: 'inquiry',
+  menu: [], total: '', advance_paid: '', status: 'inquiry', package_id: '',
+  customer_id: '', venue_id: '',
 }
 const emptyItem = { product_id: '', quantity: '1', unit_price: '' }
 const emptyExtra = { description: '', amount: '' }
@@ -43,9 +45,13 @@ export default function CateringPage() {
   const [meta, setMeta] = useState({ total: 0, last_page: 1, current_page: 1 })
   const [page, setPage] = useState(1)
   const [products, setProducts] = useState([])
+  const [packages, setPackages] = useState([])
+  const [venues, setVenues] = useState([])
+  const [customers, setCustomers] = useState([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
+  const [saveNotice, setSaveNotice] = useState([]) // non-blocking warnings/conflicts from a save
   const [editing, setEditing] = useState(null)
   const [form, setForm] = useState(emptyForm)
   const [viewing, setViewing] = useState(null)
@@ -58,6 +64,7 @@ export default function CateringPage() {
   const [bulkBusy, setBulkBusy] = useState(false)
   const [bulkEditOpen, setBulkEditOpen] = useState(false)
   const [bulkResult, setBulkResult] = useState(null)
+  const [tab, setTab] = useState('events') // 'events' | 'ops'
 
   const sel = useSelectableTable({ rows, getId: (r) => r.id })
 
@@ -78,6 +85,39 @@ export default function CateringPage() {
   }, [businessType])
   useEffect(() => { load() }, [load])
   useEffect(() => { loadProducts() }, [loadProducts])
+  useEffect(() => {
+    api.get('/catering-packages', { params: { active_only: 1 } })
+      .then((r) => setPackages(toList(r.data?.data)))
+      .catch(() => { /* non-critical */ })
+    api.get('/catering-venues', { params: { active_only: 1 } })
+      .then((r) => setVenues(toList(r.data?.data)))
+      .catch(() => { /* non-critical */ })
+    api.get('/customers', { params: { per_page: 100 } })
+      .then((r) => setCustomers(toList(r.data?.data)))
+      .catch(() => { /* non-critical */ })
+  }, [])
+
+  // Selecting a managed venue also stamps its name into the free-text venue.
+  const selectVenue = (venueId) => {
+    const v = venues.find((x) => String(x.id) === String(venueId))
+    setForm((f) => ({ ...f, venue_id: venueId ? String(venueId) : '', venue: v ? v.name : f.venue }))
+  }
+
+  // Selecting a package stamps its pricing model + menu into the form.
+  const applyPackage = (packageId) => {
+    const pkg = packages.find((p) => String(p.id) === String(packageId))
+    if (!pkg) { setF('package_id', ''); return }
+    setForm((f) => ({
+      ...f,
+      package_id: String(pkg.id),
+      pricing_mode: pkg.pricing_mode || 'per_head',
+      per_head_rate: pkg.per_head_rate ?? '',
+      package_price: pkg.package_price ?? '',
+      menu: (pkg.items || []).length
+        ? pkg.items.map((i) => ({ product_id: String(i.product_id), quantity: i.quantity ?? '1', unit_price: i.unit_price ?? '' }))
+        : f.menu,
+    }))
+  }
 
   const setF = (k, v) => setForm((f) => ({ ...f, [k]: v }))
   const setItem = (i, k, v) => setForm((f) => ({ ...f, menu: f.menu.map((row, idx) => idx === i ? { ...row, [k]: v } : row) }))
@@ -109,6 +149,9 @@ export default function CateringPage() {
       discount: row.discount ?? '', extra_items: (row.extra_items || []).map((x) => ({ description: x.description || '', amount: x.amount ?? '' })),
       menu: (row.menu || []).map((m) => ({ product_id: m.product_id || '', quantity: m.quantity ?? '1', unit_price: m.unit_price ?? '' })),
       total: row.total ?? '', advance_paid: row.advance_paid ?? '', status: row.status || 'inquiry',
+      package_id: row.package_id ? String(row.package_id) : '',
+      customer_id: row.customer_id ? String(row.customer_id) : '',
+      venue_id: row.venue_id ? String(row.venue_id) : '',
     })
     setError('')
   }
@@ -133,11 +176,17 @@ export default function CateringPage() {
       menu: form.menu.filter((m) => m.product_id).map((m) => ({ product_id: Number(m.product_id), quantity: Number(m.quantity) || 1, unit_price: m.unit_price === '' ? null : Number(m.unit_price) })),
       total: form.total === '' ? null : Number(form.total), advance_paid: form.advance_paid === '' ? 0 : Number(form.advance_paid),
       status: form.status,
+      package_id: form.package_id ? Number(form.package_id) : null,
+      customer_id: form.customer_id ? Number(form.customer_id) : null,
+      venue_id: form.venue_id ? Number(form.venue_id) : null,
     }
     setBusy(true); setError('')
     try {
-      if (editing === 'new') await api.post('/catering-events', payload)
-      else await api.put(`/catering-events/${editing.id}`, payload)
+      const res = editing === 'new'
+        ? await api.post('/catering-events', payload)
+        : await api.put(`/catering-events/${editing.id}`, payload)
+      // Surface a double-booking / capacity warning non-blockingly (soft check).
+      setSaveNotice(res.data?.data?.warnings || [])
       setEditing(null); await load()
     } catch (err) { setError(backendError(err) || t('catering.errSave')) } finally { setBusy(false) }
   }
@@ -203,11 +252,37 @@ export default function CateringPage() {
 
   return (
     <div className="space-y-6">
-      <div className="flex justify-end">
-        <PrimaryBtn onClick={openNew} className="!bg-white !text-orange-700 hover:!bg-white/90">+ {t('catering.newEvent')}</PrimaryBtn>
+      <div className="flex items-center justify-between">
+        <div className="inline-flex rounded-lg bg-slate-100 p-1">
+          {(['events', 'ops']).map((k) => (
+            <button key={k} onClick={() => setTab(k)}
+              className={`px-4 py-1.5 text-sm font-semibold rounded-md transition ${tab === k ? 'bg-white text-orange-700 shadow-sm' : 'text-slate-500 hover:text-slate-700'}`}>
+              {k === 'events' ? t('catering.eventsTab') : t('catering.opsTab')}
+            </button>
+          ))}
+        </div>
+        {tab === 'events' && (
+          <PrimaryBtn onClick={openNew} className="!bg-white !text-orange-700 hover:!bg-white/90">+ {t('catering.newEvent')}</PrimaryBtn>
+        )}
       </div>
 
+      {tab === 'ops' && <CateringOpsPanel />}
+      {tab === 'events' && (<>
       {error && <ErrorBanner message={error} />}
+
+      {saveNotice.length > 0 && (
+        <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">
+          <div className="flex items-start justify-between gap-3">
+            <div>
+              <p className="font-semibold">{t('catering.savedWithWarnings')}</p>
+              <ul className="mt-1 list-disc space-y-0.5 ps-4">
+                {saveNotice.map((w, i) => <li key={i}>{w}</li>)}
+              </ul>
+            </div>
+            <button onClick={() => setSaveNotice([])} className="text-xs font-semibold text-amber-700 hover:underline">✕</button>
+          </div>
+        </div>
+      )}
 
       <BulkSelectionToolbar
         {...sel.toolbarProps}
@@ -300,6 +375,22 @@ export default function CateringPage() {
                 <div><label htmlFor="cat-phone" className={labelCls}>{t('catering.clientPhone')}</label><input id="cat-phone" value={form.client_phone} onChange={(e) => setF('client_phone', e.target.value)} className={inputCls} /></div>
               </div>
               <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label htmlFor="cat-customer" className={labelCls}>{t('catering.customer')}</label>
+                  <select id="cat-customer" value={form.customer_id} onChange={(e) => setF('customer_id', e.target.value)} className={inputCls}>
+                    <option value="">—</option>
+                    {customers.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+                  </select>
+                </div>
+                <div>
+                  <label htmlFor="cat-venue-select" className={labelCls}>{t('catering.venueSelect')}</label>
+                  <select id="cat-venue-select" value={form.venue_id} onChange={(e) => selectVenue(e.target.value)} className={inputCls}>
+                    <option value="">—</option>
+                    {venues.map((v) => <option key={v.id} value={v.id}>{v.name}</option>)}
+                  </select>
+                </div>
+              </div>
+              <div className="grid grid-cols-2 gap-3">
                 <div><label htmlFor="cat-venue" className={labelCls}>{t('catering.venue')}</label><input id="cat-venue" value={form.venue} onChange={(e) => setF('venue', e.target.value)} className={inputCls} /></div>
                 <div><label htmlFor="cat-guests" className={labelCls}>{t('catering.guests')}</label><input id="cat-guests" type="number" min="0" value={form.guests} onChange={(e) => setF('guests', e.target.value)} className={inputCls} /></div>
               </div>
@@ -316,6 +407,17 @@ export default function CateringPage() {
               <div className="grid grid-cols-2 gap-3">
                 <div><label className={labelCls}>{t('catering.capacity')}</label><input type="number" min="0" value={form.capacity} onChange={(e) => setF('capacity', e.target.value)} className={inputCls} /></div>
                 <div><label className={labelCls}>{t('catering.terms')}</label><input value={form.terms} onChange={(e) => setF('terms', e.target.value)} className={inputCls} /></div>
+              </div>
+              <div>
+                <label htmlFor="cat-package-select" className={labelCls}>{t('catering.packageSelect')}</label>
+                <select id="cat-package-select" value={form.package_id} onChange={(e) => applyPackage(e.target.value)} className={inputCls}>
+                  <option value="">—</option>
+                  {packages.map((pkg) => (
+                    <option key={pkg.id} value={pkg.id}>
+                      {pkg.name} ({pkg.pricing_mode === 'package' ? fmt(pkg.package_price) : `${fmt(pkg.per_head_rate)} / ${t('catering.perHead')}`})
+                    </option>
+                  ))}
+                </select>
               </div>
               <div>
                 <label className={labelCls}>{t('catering.pricingModel')}</label>
@@ -501,6 +603,7 @@ export default function CateringPage() {
         rows={rows.filter((r) => sel.isSelected(r.id))}
       />
       <BulkResultModal result={bulkResult} onClose={() => setBulkResult(null)} />
+      </>)}
     </div>
   )
 }

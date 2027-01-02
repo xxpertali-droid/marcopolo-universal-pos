@@ -7,6 +7,7 @@ use App\Http\Controllers\Concerns\HandlesBulkActions;
 use App\Http\Controllers\Controller;
 use App\Models\Category;
 use App\Models\Setting;
+use App\Support\BusinessType;
 use Illuminate\Http\Request;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Str;
@@ -39,7 +40,7 @@ class CategoryController extends Controller
         $data = $request->validate([
             'name' => ['required', 'string', 'max:255', Rule::unique('categories', 'name')->where(fn ($q) => $q->where('business_type', $activeType))],
             'description' => 'nullable|string|max:255',
-            'business_type' => 'nullable|string|in:retail,grocery,restaurant,bakery,medical,hotel,catering,wholesale,general',
+            'business_type' => ['nullable', 'string', Rule::in(array_keys(BusinessType::all()))],
         ]);
 
         // Ownership: categories can only be created for the ACTIVE business type.
@@ -72,7 +73,7 @@ class CategoryController extends Controller
         $data = $request->validate([
             'name' => ['required', 'string', 'max:255', Rule::unique('categories', 'name')->where(fn ($q) => $q->where('business_type', $activeType))->ignore($category->id)],
             'description' => 'nullable|string|max:255',
-            'business_type' => 'nullable|string|in:retail,grocery,restaurant,bakery,medical,hotel,catering,wholesale,general',
+            'business_type' => ['nullable', 'string', Rule::in(array_keys(BusinessType::all()))],
         ]);
 
         // Never let a client re-tag a category to another business type.

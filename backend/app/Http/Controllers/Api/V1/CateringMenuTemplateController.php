@@ -83,7 +83,7 @@ class CateringMenuTemplateController extends Controller
 
     private function validateTemplate(Request $request): array
     {
-        return $request->validate([
+        $data = $request->validate([
             'name' => 'required|string|max:150',
             'items' => 'required|array|min:1',
             'items.*.product_id' => 'required|integer|exists:products,id',
@@ -91,6 +91,10 @@ class CateringMenuTemplateController extends Controller
             'items.*.unit_price' => 'nullable|numeric|min:0',
             'is_active' => 'sometimes|boolean',
         ]);
+
+        $this->assertItemsProductsInActiveBusiness($data['items'] ?? []);
+
+        return $data;
     }
 
     private function present(CateringMenuTemplate $t): array

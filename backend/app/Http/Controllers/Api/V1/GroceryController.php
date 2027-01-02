@@ -932,6 +932,9 @@ class GroceryController extends Controller
             'items.*.notes' => 'nullable|string|max:255',
         ]);
 
+        $this->assertCustomerIdInActiveBusiness(isset($data['customer_id']) ? (int) $data['customer_id'] : null);
+        $this->assertItemsProductsInActiveBusiness($data['items'] ?? []);
+
         $list = DB::transaction(function () use ($data) {
             $list = ShoppingList::create([
                 'customer_id' => $data['customer_id'] ?? null,
@@ -963,6 +966,11 @@ class GroceryController extends Controller
 
     public function updateShoppingListItem(Request $request, \App\Models\ShoppingListItem $item)
     {
+        // Items carry no business_type — ownership is derived from their list.
+        if ($item->list) {
+            $this->assertInActiveBusiness($item->list);
+        }
+
         $data = $request->validate([
             'quantity' => 'nullable|numeric|gt:0',
             'checked' => 'nullable|boolean',
@@ -1047,6 +1055,8 @@ class GroceryController extends Controller
 
     public function returnDeposit(Request $request, PackagingDeposit $deposit)
     {
+        $this->assertInActiveBusiness($deposit);
+
         if ($deposit->status === 'returned') {
             return response()->json(['success' => false, 'message' => 'Deposit already returned.'], 422);
         }

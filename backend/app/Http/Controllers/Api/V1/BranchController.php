@@ -15,9 +15,12 @@ use Illuminate\Support\Collection;
 class BranchController extends Controller
 {
     use HandlesBulkActions;
-    public function index()
+    public function index(Request $request)
     {
+        // A branch-restricted admin sees only their own branch; all-branches
+        // users (super owner / unassigned admins) see every branch.
         $branches = Branch::withCount('users', 'orders')
+            ->when($request->user()?->scopedBranchId(), fn ($q, $id) => $q->where('id', $id))
             ->orderBy('name')
             ->get();
 
@@ -30,11 +33,18 @@ class BranchController extends Controller
 
     public function store(Request $request)
     {
+        abort_if(
+            $request->user()?->scopedBranchId() !== null,
+            403,
+            'Only an all-branches administrator can create branches.'
+        );
+
         $data = $request->validate([
             'name' => 'required|string|max:150',
             'code' => 'nullable|string|max:20|unique:branches,code',
             'address' => 'nullable|string|max:300',
             'phone' => 'nullable|string|max:40',
+            'is_warehouse' => 'nullable|boolean',
             'is_active' => 'nullable|boolean',
         ]);
 
@@ -43,6 +53,7 @@ class BranchController extends Controller
             'code' => $data['code'] ?? null,
             'address' => $data['address'] ?? null,
             'phone' => $data['phone'] ?? null,
+            'is_warehouse' => $data['is_warehouse'] ?? false,
             'is_active' => $data['is_active'] ?? true,
         ]);
 
@@ -55,11 +66,18 @@ class BranchController extends Controller
 
     public function update(Request $request, Branch $branch)
     {
+        abort_unless(
+            $request->user()?->canAccessBranch($branch->id),
+            403,
+            'You can only manage your own branch.'
+        );
+
         $data = $request->validate([
             'name' => 'sometimes|string|max:150',
             'code' => 'sometimes|string|max:20|unique:branches,code,'.$branch->id,
             'address' => 'nullable|string|max:300',
             'phone' => 'nullable|string|max:40',
+            'is_warehouse' => 'sometimes|boolean',
             'is_active' => 'sometimes|boolean',
         ]);
 
@@ -68,6 +86,7 @@ class BranchController extends Controller
             'code' => $data['code'] ?? null,
             'address' => $data['address'] ?? null,
             'phone' => $data['phone'] ?? null,
+            'is_warehouse' => $data['is_warehouse'] ?? null,
             'is_active' => $data['is_active'] ?? null,
         ], fn ($v) => $v !== null));
 
@@ -78,8 +97,14 @@ class BranchController extends Controller
         ]);
     }
 
-    public function destroy(Branch $branch)
+    public function destroy(Request $request, Branch $branch)
     {
+        abort_if(
+            $request->user()?->scopedBranchId() !== null,
+            403,
+            'Only an all-branches administrator can delete branches.'
+        );
+
         if ($branch->users()->exists() || $branch->orders()->exists()) {
             return response()->json([
                 'success' => false,
@@ -100,6 +125,12 @@ class BranchController extends Controller
      */
     public function bulk(Request $request)
     {
+        abort_if(
+            $request->user()?->scopedBranchId() !== null,
+            403,
+            'Only an all-branches administrator can run bulk branch actions.'
+        );
+
         return $this->bulkAction($request, Branch::query(), [
             'delete' => function (Collection $rows) {
                 $deleted = 0;
@@ -123,9 +154,10 @@ class BranchController extends Controller
     /**
      * Branch-wise sales summary (orders, revenue, by payment method).
      */
-    public function report()
+    public function report(Request $request)
     {
         $branches = Branch::withCount(['orders' => fn ($q) => $q->where(Setting::activeBusinessScope())])
+            ->when($request->user()?->scopedBranchId(), fn ($q, $id) => $q->where('id', $id))
             ->orderBy('name')
             ->get()
             ->map(function (Branch $b) {
@@ -175,6 +207,12 @@ class BranchController extends Controller
      */
     public function stock(Request $request, Branch $branch)
     {
+        abort_unless(
+            $request->user()?->canAccessBranch($branch->id),
+            403,
+            'You can only view your own branch stock.'
+        );
+
         $per = min(max((int) $request->input('per_page', 25), 1), 100);
         $q = $request->string('q')->trim()->toString();
 

@@ -61,8 +61,8 @@ export default function ReturnsPage() {
       {err && <ErrorBanner message={err} />}
 
       <div className="relative w-72">
-        <Icon name="search" className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
-        <input value={q} onChange={(e) => setQ(e.target.value)} placeholder={t('returns.search')} className={inputCls + ' pl-9'} />
+        <Icon name="search" className="absolute start-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+        <input value={q} onChange={(e) => setQ(e.target.value)} placeholder={t('returns.search')} className={inputCls + ' ps-9'} />
       </div>
 
       <div className="grid gap-6 lg:grid-cols-3 items-start">
@@ -71,7 +71,7 @@ export default function ReturnsPage() {
             <thead>
               <tr className="border-b border-slate-100 bg-slate-50/60">
                 <th className={thCls}>{t('returns.order')}</th><th className={thCls}>{t('returns.customer')}</th><th className={thCls}>{t('common.date')}</th>
-                <th className={`${thCls} text-right`}>{t('common.total')}</th><th className={thCls}>{t('common.status')}</th><th className={`${thCls} text-right`}>{t('common.actions')}</th>
+                <th className={`${thCls} text-end`}>{t('common.total')}</th><th className={thCls}>{t('common.status')}</th><th className={`${thCls} text-end`}>{t('common.actions')}</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
@@ -80,9 +80,9 @@ export default function ReturnsPage() {
                   <td className={`${tdCls} font-semibold text-navy`}>{o.order_number}</td>
                   <td className={`${tdCls} text-slate-600`}>{o.customer}</td>
                   <td className={`${tdCls} text-slate-500`}>{dt(o.created_at)}</td>
-                  <td className={`${tdCls} text-right font-bold`}>{fmt(o.total)}</td>
+                  <td className={`${tdCls} text-end font-bold`}>{fmt(o.total)}</td>
                   <td className={tdCls}><StatusBadge value={o.status} /></td>
-                  <td className={`${tdCls} text-right`}>
+                  <td className={`${tdCls} text-end`}>
                     <button onClick={() => open(o.id)} className="rounded-lg bg-navy px-3 py-1.5 text-xs font-semibold text-white hover:bg-navy-700">
                       {o.status === 'refunded' ? t('common.view') : t('returns.refund')}
                     </button>

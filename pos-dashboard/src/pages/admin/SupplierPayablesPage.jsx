@@ -146,9 +146,9 @@ function BulkPayModal({ suppliers, onClose, onDone }) {
           <div className="space-y-2">
             <div className="grid grid-cols-1 md:grid-cols-12 gap-2 text-xs font-semibold uppercase tracking-wide text-slate-500 px-3">
               <span className="md:col-span-4">{t('payables.supplier')}</span>
-              <span className="md:col-span-2 text-right">{t('payables.outstanding')}</span>
+              <span className="md:col-span-2 text-end">{t('payables.outstanding')}</span>
               <span className="md:col-span-3">{t('payables.amountToPay')}</span>
-              <span className="md:col-span-2 text-right">{t('payables.remaining')}</span>
+              <span className="md:col-span-2 text-end">{t('payables.remaining')}</span>
               <span className="md:col-span-1" />
             </div>
             {suppliers.map((s) => {
@@ -162,7 +162,7 @@ function BulkPayModal({ suppliers, onClose, onDone }) {
                     <p className="text-sm font-semibold text-slate-900">{s.name}</p>
                     {s.group_name && <p className="text-[11px] text-slate-400">{s.group_name}</p>}
                   </div>
-                  <div className="md:col-span-2 text-right text-sm font-semibold text-crimson-600">{fmt(out)}</div>
+                  <div className="md:col-span-2 text-end text-sm font-semibold text-crimson-600">{fmt(out)}</div>
                   <div className="md:col-span-3 flex gap-1">
                     <input
                       type="number"
@@ -175,8 +175,8 @@ function BulkPayModal({ suppliers, onClose, onDone }) {
                     />
                     <button type="button" onClick={() => setAmount(s.id, String(out))} className="shrink-0 rounded-lg bg-navy-50 px-2 text-xs font-semibold text-navy hover:bg-navy-100">{t('payables.fullPay')}</button>
                   </div>
-                  <div className="md:col-span-2 text-right text-xs text-slate-500">{fmt(Math.max(0, remaining))}</div>
-                  <div className="md:col-span-1 text-right">
+                  <div className="md:col-span-2 text-end text-xs text-slate-500">{fmt(Math.max(0, remaining))}</div>
+                  <div className="md:col-span-1 text-end">
                     <button type="button" onClick={() => remove(s.id)} className="text-xs text-slate-400 hover:text-crimson-600" title={t('payables.remove')}><Icon name="x" className="h-4 w-4 inline" /></button>
                   </div>
                 </div>
@@ -301,9 +301,9 @@ function ReceiptView({ batch, onClose }) {
                   <tr className="border-b border-slate-100 bg-slate-50/60">
                     <th className={thCls}>{t('payables.transactionId')}</th>
                     <th className={thCls}>{t('payables.supplier')}</th>
-                    <th className={`${thCls} text-right`}>{t('payables.amountPaid')}</th>
-                    <th className={`${thCls} text-right`}>{t('payables.balanceAfter')}</th>
-                    <th className={`${thCls} text-right`}>{t('common.status')}</th>
+                    <th className={`${thCls} text-end`}>{t('payables.amountPaid')}</th>
+                    <th className={`${thCls} text-end`}>{t('payables.balanceAfter')}</th>
+                    <th className={`${thCls} text-end`}>{t('common.status')}</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
@@ -311,9 +311,9 @@ function ReceiptView({ batch, onClose }) {
                     <tr key={idx}>
                       <td className={`${tdCls} text-xs text-slate-500`}>{i.transaction_reference}</td>
                       <td className={`${tdCls} font-semibold text-slate-900`}>{i.supplier}</td>
-                      <td className={`${tdCls} text-right font-bold text-crimson-600`}>{fmt(i.amount_paid)}</td>
-                      <td className={`${tdCls} text-right text-slate-500`}>{fmt(i.remaining_after)}</td>
-                      <td className={`${tdCls} text-right`}><StatusBadge value={i.status} /></td>
+                      <td className={`${tdCls} text-end font-bold text-crimson-600`}>{fmt(i.amount_paid)}</td>
+                      <td className={`${tdCls} text-end text-slate-500`}>{fmt(i.remaining_after)}</td>
+                      <td className={`${tdCls} text-end`}><StatusBadge value={i.status} /></td>
                     </tr>
                   ))}
                 </tbody>
@@ -361,10 +361,10 @@ function HistoryPanel({ onViewBatch }) {
           <th className={thCls}>{t('payables.batchId')}</th>
           <th className={thCls}>{t('payables.paidOn')}</th>
           <th className={thCls}>{t('payables.paymentMethod')}</th>
-          <th className={`${thCls} text-right`}>{t('payables.amountPaid')}</th>
-          <th className={`${thCls} text-right`}>{t('payables.supplier')}</th>
-          <th className={`${thCls} text-right`}>{t('common.status')}</th>
-          <th className={`${thCls} text-right`}>{t('common.actions')}</th>
+          <th className={`${thCls} text-end`}>{t('payables.amountPaid')}</th>
+          <th className={`${thCls} text-end`}>{t('payables.supplier')}</th>
+          <th className={`${thCls} text-end`}>{t('common.status')}</th>
+          <th className={`${thCls} text-end`}>{t('common.actions')}</th>
         </tr>
       </thead>
       <tbody className="divide-y divide-slate-100">
@@ -373,10 +373,10 @@ function HistoryPanel({ onViewBatch }) {
             <td className={`${tdCls} font-mono text-xs text-navy`}>{b.batch_reference}</td>
             <td className={`${tdCls} text-slate-500`}>{b.payment_date}</td>
             <td className={`${tdCls} text-slate-500`}>{b.payment_method}</td>
-            <td className={`${tdCls} text-right font-bold text-crimson-600`}>{fmt(b.total_amount)}</td>
-            <td className={`${tdCls} text-right text-slate-500`}>{b.supplier_count}</td>
-            <td className={`${tdCls} text-right`}><StatusBadge value={b.status} /></td>
-            <td className={`${tdCls} text-right`}>
+            <td className={`${tdCls} text-end font-bold text-crimson-600`}>{fmt(b.total_amount)}</td>
+            <td className={`${tdCls} text-end text-slate-500`}>{b.supplier_count}</td>
+            <td className={`${tdCls} text-end`}><StatusBadge value={b.status} /></td>
+            <td className={`${tdCls} text-end`}>
               <button onClick={() => onViewBatch(b)} className="text-xs font-semibold text-navy hover:underline">{t('payables.viewBatch')}</button>
             </td>
           </tr>
@@ -427,9 +427,9 @@ function BatchDetail({ batch, onClose, onReceipt }) {
                   <tr className="border-b border-slate-100 bg-slate-50/60">
                     <th className={thCls}>{t('payables.transactionId')}</th>
                     <th className={thCls}>{t('payables.supplier')}</th>
-                    <th className={`${thCls} text-right`}>{t('payables.amountPaid')}</th>
-                    <th className={`${thCls} text-right`}>{t('payables.balanceAfter')}</th>
-                    <th className={`${thCls} text-right`}>{t('common.status')}</th>
+                    <th className={`${thCls} text-end`}>{t('payables.amountPaid')}</th>
+                    <th className={`${thCls} text-end`}>{t('payables.balanceAfter')}</th>
+                    <th className={`${thCls} text-end`}>{t('common.status')}</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
@@ -437,9 +437,9 @@ function BatchDetail({ batch, onClose, onReceipt }) {
                     <tr key={i.id}>
                       <td className={`${tdCls} text-xs text-slate-500`}>{i.transaction_reference}</td>
                       <td className={`${tdCls} font-semibold text-slate-900`}>{i.supplier_name}</td>
-                      <td className={`${tdCls} text-right font-bold text-crimson-600`}>{fmt(i.amount_paid)}</td>
-                      <td className={`${tdCls} text-right text-slate-500`}>{fmt(i.remaining_after)}</td>
-                      <td className={`${tdCls} text-right`}><StatusBadge value={i.status} /></td>
+                      <td className={`${tdCls} text-end font-bold text-crimson-600`}>{fmt(i.amount_paid)}</td>
+                      <td className={`${tdCls} text-end text-slate-500`}>{fmt(i.remaining_after)}</td>
+                      <td className={`${tdCls} text-end`}><StatusBadge value={i.status} /></td>
                     </tr>
                   ))}
                 </tbody>
@@ -510,8 +510,8 @@ export default function SupplierPayablesPage() {
     <div className="space-y-6">
       <PageHeader title={t('nav.supplierPayables')} subtitle={t('payables.subtitle')}>
         <div className="relative w-56">
-          <Icon name="search" className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
-          <input value={q} onChange={(e) => setQ(e.target.value)} placeholder={t('payables.search')} className={inputCls + ' pl-9'} />
+          <Icon name="search" className="absolute start-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+          <input value={q} onChange={(e) => setQ(e.target.value)} placeholder={t('payables.search')} className={inputCls + ' ps-9'} />
         </div>
         <PrimaryBtn onClick={() => setBulkOpen(true)} disabled={selectedRows.length === 0}>
           <Icon name="download" className="h-4 w-4" /> {t('payables.bulkBtn')} {selectedRows.length > 0 && `(${selectedRows.length})`}
@@ -568,14 +568,14 @@ export default function SupplierPayablesPage() {
                     <span className="text-sm font-bold text-crimson-600">{fmt(g.total)}</span>
                   </div>
                   <div className="overflow-x-auto">
-                    <table className="admin-table w-full text-left text-sm">
+                    <table className="admin-table w-full text-start text-sm">
                       <thead>
                         <tr className="border-b border-slate-100 bg-slate-50/40">
                           <th className={`${thCls} w-10`}><input type="checkbox" checked={g.suppliers.every((s) => selected.has(s.id))} onChange={() => { if (g.suppliers.every((s) => selected.has(s.id))) { g.suppliers.forEach((s) => toggle(s.id)) } else { g.suppliers.forEach((s) => { if (!selected.has(s.id)) toggle(s.id) }) } }} aria-label={t('payables.selectAll')} className="h-4 w-4 rounded border-slate-300 text-crimson" /></th>
                           <th className={thCls}>{t('payables.supplier')}</th>
                           <th className={thCls}>{t('common.phone')}</th>
-                          <th className={`${thCls} text-right`}>{t('suppliers.payable')}</th>
-                          <th className={`${thCls} text-right`}>{t('common.actions')}</th>
+                          <th className={`${thCls} text-end`}>{t('suppliers.payable')}</th>
+                          <th className={`${thCls} text-end`}>{t('common.actions')}</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-slate-100">
@@ -584,8 +584,8 @@ export default function SupplierPayablesPage() {
                             <td className={tdCls}><input type="checkbox" checked={selected.has(s.id)} onChange={() => toggle(s.id)} aria-label={t('payables.supplier')} className="h-4 w-4 rounded border-slate-300 text-crimson" /></td>
                             <td className={`${tdCls} font-semibold text-slate-900`}>{s.name}</td>
                             <td className={`${tdCls} text-slate-500`}>{s.phone || '—'}</td>
-                            <td className={`${tdCls} text-right font-bold text-crimson-600`}>{fmt(s.payable)}</td>
-                            <td className={`${tdCls} text-right`}>
+                            <td className={`${tdCls} text-end font-bold text-crimson-600`}>{fmt(s.payable)}</td>
+                            <td className={`${tdCls} text-end`}>
                               <button onClick={() => setPaying(s)} className="rounded-lg bg-navy px-3 py-1.5 text-xs font-semibold text-white hover:bg-navy-700">{t('suppliers.pay')}</button>
                             </td>
                           </tr>
@@ -607,8 +607,8 @@ export default function SupplierPayablesPage() {
                   <th className={thCls}>{t('payables.supplier')}</th>
                   <th className={thCls}>{t('common.phone')}</th>
                   <th className={thCls}>{t('payables.group')}</th>
-                  <th className={`${thCls} text-right`}>{t('suppliers.payable')}</th>
-                  <th className={`${thCls} text-right`}>{t('common.actions')}</th>
+                  <th className={`${thCls} text-end`}>{t('suppliers.payable')}</th>
+                  <th className={`${thCls} text-end`}>{t('common.actions')}</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
@@ -618,8 +618,8 @@ export default function SupplierPayablesPage() {
                     <td className={`${tdCls} font-semibold text-slate-900`}>{s.name}</td>
                     <td className={`${tdCls} text-slate-500`}>{s.phone || '—'}</td>
                     <td className={`${tdCls} text-slate-500`}>{s.group_name || '—'}</td>
-                    <td className={`${tdCls} text-right font-bold text-crimson-600`}>{fmt(s.payable)}</td>
-                    <td className={`${tdCls} text-right`}>
+                    <td className={`${tdCls} text-end font-bold text-crimson-600`}>{fmt(s.payable)}</td>
+                    <td className={`${tdCls} text-end`}>
                       <button onClick={() => setPaying(s)} className="rounded-lg bg-navy px-3 py-1.5 text-xs font-semibold text-white hover:bg-navy-700">{t('suppliers.pay')}</button>
                     </td>
                   </tr>

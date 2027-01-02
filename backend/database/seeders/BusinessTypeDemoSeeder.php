@@ -40,8 +40,37 @@ use Illuminate\Support\Facades\Hash;
  */
 class BusinessTypeDemoSeeder extends Seeder
 {
-    public const DEMO_EMAIL = '@demo.marcopolo.test';
-    public const DEMO_SKU = 'DEMO-';
+    /** Realistic company domain used for seeded staff / people (no demo marker). */
+    public const EMAIL_DOMAIN = '@marcopolo.pk';
+
+    /** Per-vertical SKU / barcode prefix (realistic, not a demo marker). */
+    private const SKU_PREFIX = [
+        BusinessType::RETAIL => 'RTL',
+        BusinessType::GROCERY => 'GRC',
+        BusinessType::RESTAURANT => 'RST',
+        BusinessType::BAKERY => 'BAK',
+        BusinessType::MEDICAL => 'MED',
+        BusinessType::HOTEL => 'HTL',
+        BusinessType::CATERING => 'CAT',
+        BusinessType::WHOLESALE => 'WHL',
+        BusinessType::ELECTRONICS => 'ELE',
+        BusinessType::GARMENTS => 'GAR',
+        BusinessType::GENERAL => 'GEN',
+    ];
+
+    /** Pakistani full names used for staff (drawn without replacement per vertical). */
+    private const EMPLOYEE_NAMES = [
+        'Ahmed Raza', 'Ali Khan', 'Hassan Sheikh', 'Usman Farooq', 'Bilal Ahmed',
+        'Imran Qureshi', 'Faisal Mahmood', 'Tariq Javed', 'Kamran Iqbal', 'Ayesha Siddiqui',
+        'Fatima Noor', 'Zainab Ali', 'Hamza Tariq', 'Sana Yousuf', 'Danish Ali', 'Rabia Aslam',
+    ];
+
+    /** Realistic Pakistani supplier business names (unique within a vertical). */
+    private const SUPPLIER_NAMES = [
+        'Al-Karam Traders', 'Bismillah General Store', 'Karachi Wholesale House',
+        'Shalimar Distributors', 'Madina Traders', 'Rehman Enterprises',
+        'Siddiqui & Sons', 'National Suppliers',
+    ];
 
     /** Tables that are NEVER wiped (system, reference, config, auth). */
     private const KEEP_TABLES = [
@@ -59,6 +88,14 @@ class BusinessTypeDemoSeeder extends Seeder
     private int $employeeSeq = 0;
 
     private int $orderSeq = 1;
+
+    /** Monotonic counter so generated phone numbers never collide (phone is UNIQUE). */
+    private int $phoneSeq = 10000000;
+
+    /** @var array<int, string> per-vertical shuffled staff names */
+    private array $employeeNames = [];
+
+    private int $employeeNameSeq = 0;
 
     /** @var array<int, int> kitchen station name => id */
     private array $stations = [];
@@ -108,6 +145,7 @@ class BusinessTypeDemoSeeder extends Seeder
     {
         $this->type = $type;
         $this->isRestaurant = $type === BusinessType::RESTAURANT;
+        $this->resetEmployeePool();
 
         $this->seedInfra();
         $this->seedUsers();
@@ -131,6 +169,7 @@ class BusinessTypeDemoSeeder extends Seeder
 
     private function seedActiveType(): void
     {
+        $this->resetEmployeePool();
         $this->seedInfra();
         $this->seedUsers();
         $this->seedCatalog();
@@ -159,23 +198,27 @@ class BusinessTypeDemoSeeder extends Seeder
     {
         $branch = Branch::where('is_active', true)->first();
         $branchId = $branch?->id;
-        $staff = User::whereIn('role', ['staff', 'cashier', 'admin'])->first();
+        $staff = User::where('business_type', $this->type)
+            ->whereIn('role', ['staff', 'cashier', 'admin'])->first();
 
+        // Identifiers are scoped by vertical so seeding every vertical keeps one
+        // fleet per business instead of re-tagging the same devices each pass.
+        $prefix = $this->typeToken();
         $fleet = [
-            ['Front Counter Scanner', 'usb_scanner', 'DEMO-USB-SCN-001', 'DS2208', 'Zebra', 'SN-ZBR-001', 'online'],
-            ['Back Counter Scanner', 'bluetooth_scanner', 'DEMO-BT-SCN-002', 'CS3070', 'Symbol', 'SN-SYM-002', 'offline'],
-            ['Receipt Printer', 'usb_receipt', 'DEMO-RCP-PRN-001', 'TSP143', 'Star Micronics', 'SN-STR-001', 'online'],
-            ['Kitchen Printer', 'kitchen_printer', 'DEMO-KIT-PRN-001', 'TM-T82', 'Epson', 'SN-EPS-001', 'online'],
-            ['Label Printer', 'label_printer', 'DEMO-LBL-PRN-001', 'ZD420', 'Zebra', 'SN-ZBR-002', 'online'],
-            ['Payment Terminal', 'android_smart_pos', 'DEMO-PAX-A920-001', 'A920', 'PAX', 'SN-PAX-001', 'online'],
-            ['Cash Drawer', 'cash_drawer', 'DEMO-DRW-001', 'T320', 'APG', 'SN-APG-001', 'offline'],
-            ['Weighing Scale', 'weighing_scale', 'DEMO-SCALE-001', 'CL5000', 'CAS', 'SN-CAS-001', 'offline'],
-            ['Main POS Terminal', 'pos_terminal', 'DEMO-POS-TRM-001', 'OptiPlex 3090', 'Dell', 'SN-DELL-001', 'online'],
-            ['Kitchen Display', 'kitchen_display', 'DEMO-KDS-001', 'KD-22', 'Custom', 'SN-KDS-001', 'online'],
-            ['Handheld Terminal', 'handheld_terminal', 'DEMO-HHT-001', 'MC2200', 'Zebra', 'SN-ZBR-003', 'error'],
-            ['Customer Display', 'customer_display', 'DEMO-CUST-DSP-001', 'VFD-220', 'Custom', 'SN-VFD-001', 'offline'],
-            ['Waiter Tablet', 'android_tablet', 'DEMO-TAB-001', 'Galaxy Tab A8', 'Samsung', 'SN-SAM-001', 'online'],
-            ['NFC Reader', 'nfc_reader', 'DEMO-NFC-001', 'ACR1252', 'ACS', 'SN-ACS-001', 'online'],
+            ['Front Counter Scanner', 'usb_scanner', $prefix.'-USB-SCN-001', 'DS2208', 'Zebra', 'SN-ZBR-001', 'online'],
+            ['Back Counter Scanner', 'bluetooth_scanner', $prefix.'-BT-SCN-002', 'CS3070', 'Symbol', 'SN-SYM-002', 'offline'],
+            ['Receipt Printer', 'usb_receipt', $prefix.'-RCP-PRN-001', 'TSP143', 'Star Micronics', 'SN-STR-001', 'online'],
+            ['Kitchen Printer', 'kitchen_printer', $prefix.'-KIT-PRN-001', 'TM-T82', 'Epson', 'SN-EPS-001', 'online'],
+            ['Label Printer', 'label_printer', $prefix.'-LBL-PRN-001', 'ZD420', 'Zebra', 'SN-ZBR-002', 'online'],
+            ['Payment Terminal', 'android_smart_pos', $prefix.'-PAX-A920-001', 'A920', 'PAX', 'SN-PAX-001', 'online'],
+            ['Cash Drawer', 'cash_drawer', $prefix.'-DRW-001', 'T320', 'APG', 'SN-APG-001', 'offline'],
+            ['Weighing Scale', 'weighing_scale', $prefix.'-SCALE-001', 'CL5000', 'CAS', 'SN-CAS-001', 'offline'],
+            ['Main POS Terminal', 'pos_terminal', $prefix.'-POS-TRM-001', 'OptiPlex 3090', 'Dell', 'SN-DELL-001', 'online'],
+            ['Kitchen Display', 'kitchen_display', $prefix.'-KDS-001', 'KD-22', 'Custom', 'SN-KDS-001', 'online'],
+            ['Handheld Terminal', 'handheld_terminal', $prefix.'-HHT-001', 'MC2200', 'Zebra', 'SN-ZBR-003', 'error'],
+            ['Customer Display', 'customer_display', $prefix.'-CUST-DSP-001', 'VFD-220', 'Custom', 'SN-VFD-001', 'offline'],
+            ['Waiter Tablet', 'android_tablet', $prefix.'-TAB-001', 'Galaxy Tab A8', 'Samsung', 'SN-SAM-001', 'online'],
+            ['NFC Reader', 'nfc_reader', $prefix.'-NFC-001', 'ACR1252', 'ACS', 'SN-ACS-001', 'online'],
         ];
 
         foreach ($fleet as [$name, $type, $identifier, $model, $manufacturer, $serial, $status]) {
@@ -273,6 +316,7 @@ class BusinessTypeDemoSeeder extends Seeder
                 'total' => round($total, 2),
                 'user_id' => $adminId,
                 'status' => 'dispensed',
+                'business_type' => $this->type,
                 'created_at' => now(), 'updated_at' => now(),
             ]);
         }
@@ -342,6 +386,7 @@ class BusinessTypeDemoSeeder extends Seeder
             $total = $guests * $perHead;
             $advance = round($total * (rand(20, 50) / 100), 2);
             DB::table('catering_events')->insert([
+                'business_type' => $this->type,
                 'title' => $titles[($i - 1) % count($titles)],
                 'client_name' => ['Ahmed Raza', 'Ali Khan', 'Hassan Sheikh', 'Fatima Noor', 'Ayesha Siddiqui', 'Bilal Ahmed'][($i - 1) % 6],
                 'client_phone' => $this->phone(),
@@ -417,8 +462,13 @@ class BusinessTypeDemoSeeder extends Seeder
             DB::statement('SET FOREIGN_KEY_CHECKS=1');
         }
 
-        // Remove demo-marked users; real admin/super-owner logins are kept.
-        DB::table('users')->where('email', 'LIKE', '%'.self::DEMO_EMAIL)->delete();
+        // Remove seeded staff accounts; real admin/super-owner logins are kept.
+        // Matches both the current seeded domain and the legacy demo domain so
+        // a reseed always starts from a clean user table.
+        DB::table('users')->where(function ($q) {
+            $q->where('email', 'LIKE', '%'.self::EMAIL_DOMAIN)
+                ->orWhere('email', 'LIKE', '%@demo.marcopolo.test');
+        })->delete();
         // Route through the model so the settings cache / in-request memo are
         // invalidated (a raw DB delete would leave them stale).
         \App\Models\Setting::forget('demo_seeded');
@@ -469,7 +519,7 @@ class BusinessTypeDemoSeeder extends Seeder
     private function seedUsers(): void
     {
         $this->employee($this->branchId, 'admin');
-        // Waiters (staff role) + cashiers for the demo (5+ staff records).
+        // Staff (waiters/cashiers) for the business.
         for ($i = 0; $i < 3; $i++) {
             $this->employee($this->branchId, 'staff');
         }
@@ -481,14 +531,18 @@ class BusinessTypeDemoSeeder extends Seeder
     private function employee(?int $branchId, string $role): User
     {
         $this->employeeSeq++;
-        $names = ['Ahmed', 'Ali', 'Hassan', 'Usman', 'Bilal', 'Imran', 'Faisal', 'Tariq', 'Kamran', 'Ayesha', 'Fatima', 'Zainab'];
+        $name = $this->nextEmployeeName();
+        $slug = strtolower(str_replace(' ', '.', $name));
+        $email = $slug.'.'.$this->type.self::EMAIL_DOMAIN;
 
         return User::create([
-            'name' => $names[array_rand($names)].' '.$role,
-            // Type-scoped email so `demo:seed --all` never collides across types.
-            'email' => $role.'-demo'.str_pad((string) $this->employeeSeq, 2, '0', STR_PAD_LEFT).'-'.$this->type.self::DEMO_EMAIL,
+            'name' => $name,
+            // Type-scoped email so seeding every vertical never collides.
+            'email' => $email,
             'phone' => $this->phone(),
-            'password' => Hash::make('password'),
+            // Strong deterministic password per seeded staff account (never the
+            // trivial literal "password" — demo staff accounts are real logins).
+            'password' => Hash::make('Mp'.ucfirst($this->type).ucfirst($role).'#'.substr(hash('sha256', $email.'|marcopolo-seed-2027'), 0, 8).'!'),
             'role' => $role,
             'status' => 'active',
             'branch_id' => $branchId,
@@ -496,14 +550,45 @@ class BusinessTypeDemoSeeder extends Seeder
         ]);
     }
 
+    /** Reset the shuffled staff-name pool at the start of each vertical. */
+    private function resetEmployeePool(): void
+    {
+        $this->employeeNames = self::EMPLOYEE_NAMES;
+        shuffle($this->employeeNames);
+        $this->employeeNameSeq = 0;
+    }
+
+    private function nextEmployeeName(): string
+    {
+        if ($this->employeeNames === []) {
+            $this->resetEmployeePool();
+        }
+
+        $name = $this->employeeNames[$this->employeeNameSeq % count($this->employeeNames)];
+        $this->employeeNameSeq++;
+
+        return $name;
+    }
+
+    /** Realistic SKU/barcode token for this vertical (RTL, GRC, RST, …). */
+    private function typeToken(): string
+    {
+        return self::SKU_PREFIX[$this->type]
+            ?? strtoupper(substr(str_replace('_', '', $this->type), 0, 3));
+    }
+
     private function adminId(): int
     {
-        return (int) User::where('email', 'LIKE', 'admin-demo%-'.$this->type.self::DEMO_EMAIL)->value('id');
+        return (int) User::where('business_type', $this->type)
+            ->where('role', 'admin')
+            ->value('id');
     }
 
     private function waiters(): \Illuminate\Support\Collection
     {
-        return User::where('role', 'staff')->get();
+        return User::where('business_type', $this->type)
+            ->where('role', 'staff')
+            ->get();
     }
 
     // ---------------------------------------------------------------------
@@ -513,7 +598,7 @@ class BusinessTypeDemoSeeder extends Seeder
     private function seedCatalog(): void
     {
         $catalog = $this->catalog();
-        $token = substr(str_replace('_', '', strtoupper($this->type)), 0, 4);
+        $token = $this->typeToken();
         $num = 0;
 
         foreach ($catalog as $catIndex => [$catName, $products]) {
@@ -534,8 +619,8 @@ class BusinessTypeDemoSeeder extends Seeder
                     'category_id' => $catId,
                     'business_type' => $this->type,
                     'name' => $name,
-                    'sku' => self::DEMO_SKU.$token.str_pad((string) $num, 3, '0', STR_PAD_LEFT),
-                    'barcode' => '8964'.$token.str_pad((string) $num, 5, '0', STR_PAD_LEFT),
+                    'sku' => $token.'-'.str_pad((string) $num, 4, '0', STR_PAD_LEFT),
+                    'barcode' => '8964'.$token.str_pad((string) $num, 6, '0', STR_PAD_LEFT),
                     'purchase_price' => round((float) $sell * 0.6, 2),
                     'selling_price' => (float) $sell,
                     'stock_quantity' => (int) $stock,
@@ -632,12 +717,20 @@ class BusinessTypeDemoSeeder extends Seeder
     private function seedPeople(): void
     {
         $names = ['Ahmed Raza', 'Ali Khan', 'Hassan Sheikh', 'Usman Farooq', 'Bilal Ahmed', 'Imran Qureshi', 'Faisal Mahmood', 'Tariq Javed', 'Kamran Iqbal', 'Ayesha Siddiqui', 'Fatima Noor', 'Zainab Ali'];
-        for ($i = 1; $i <= 12; $i++) {
+        $areas = ['Gulshan-e-Iqbal', 'DHA Phase 5', 'PECHS', 'North Nazimabad', 'Bahadurabad', 'Clifton', 'Saddar', 'Gulistan-e-Johar'];
+
+        // Draw names WITHOUT replacement so every customer/supplier is unique
+        // within this vertical (the duplicate-businesses bug was sampling with
+        // replacement). Rows stay isolated by their business_type tag.
+        $customerNames = $names;
+        shuffle($customerNames);
+        for ($i = 1; $i <= count($customerNames); $i++) {
+            $name = $customerNames[$i - 1];
             Customer::create([
-                'name' => $names[array_rand($names)],
+                'name' => $name,
                 'phone' => $this->phone(),
-                'email' => 'customer'.$i.'-'.$this->type.self::DEMO_EMAIL,
-                'address' => 'House '.$i.', Block '.chr(64 + ($i % 8)).', Karachi',
+                'email' => strtolower(str_replace(' ', '.', $name)).'.'.$this->type.self::EMAIL_DOMAIN,
+                'address' => 'House '.$i.', Block '.chr(64 + ($i % 8)).', '.$areas[($i - 1) % count($areas)].', Karachi',
                 'balance' => $i % 3 === 0 ? rand(1000, 15000) : 0,
                 // Tag the owning business. Untagged rows are treated as shared by
                 // Setting::activeBusinessScope(), which would leak every vertical's
@@ -645,12 +738,16 @@ class BusinessTypeDemoSeeder extends Seeder
                 'business_type' => $this->type,
             ]);
         }
-        for ($i = 1; $i <= 8; $i++) {
+
+        $supplierNames = self::SUPPLIER_NAMES;
+        shuffle($supplierNames);
+        for ($i = 1; $i <= count($supplierNames); $i++) {
+            $name = $supplierNames[$i - 1];
             Supplier::create([
-                'name' => 'Supplier '.$names[array_rand($names)],
+                'name' => $name,
                 'phone' => $this->phone(),
-                'email' => 'supplier'.$i.'-'.$this->type.self::DEMO_EMAIL,
-                'address' => 'Shop '.$i.', Karachi',
+                'email' => strtolower(preg_replace('/[^a-z0-9]+/i', '', $name)).'.'.$this->type.self::EMAIL_DOMAIN,
+                'address' => 'Shop '.$i.', '.$areas[($i - 1) % count($areas)].', Karachi',
                 'payable' => $i % 2 === 0 ? rand(2000, 30000) : 0,
                 'business_type' => $this->type,
             ]);
@@ -719,7 +816,7 @@ class BusinessTypeDemoSeeder extends Seeder
 
         $order = PosOrder::create([
             'order_number' => 'POS-'.$num,
-            'client_ref' => 'DEMO-'.$num,
+            'client_ref' => 'POS-'.$num,
             'user_id' => $user->id,
             'customer_id' => $customer?->id,
             'branch_id' => $this->branchId,
@@ -775,7 +872,7 @@ class BusinessTypeDemoSeeder extends Seeder
                 'amount' => $paid,
                 'change_amount' => 0,
                 'status' => 'paid',
-                'reference' => 'DEMO-PAY-'.$num,
+                'reference' => 'PAY-'.$num,
                 'paid_at' => $order->created_at,
                 'created_at' => now(), 'updated_at' => now(),
             ]);
@@ -788,8 +885,8 @@ class BusinessTypeDemoSeeder extends Seeder
                 'type' => 'sale',
                 'amount' => $credit,
                 'balance_after' => $customer->balance,
-                'reference' => 'DEMO-LEDGER-'.$order->id,
-                'description' => 'DEMO-Customer udhaar (order '.$num.')',
+                'reference' => 'UDHAAR-'.$order->id,
+                'description' => 'Customer udhaar (order '.$num.')',
             ]);
         }
 
@@ -851,8 +948,8 @@ class BusinessTypeDemoSeeder extends Seeder
             $purchase = Purchase::create([
                 'supplier_id' => $supplier->id,
                 'user_id' => $adminId,
-                'reference' => 'DEMO-PUR-'.$i,
-                'notes' => 'DEMO purchase',
+                'reference' => 'PUR-'.$this->typeToken().'-'.$i,
+                'notes' => 'Stock purchase',
                 'subtotal' => $total,
                 'tax' => 0,
                 'total' => $total,
@@ -888,13 +985,14 @@ class BusinessTypeDemoSeeder extends Seeder
         $adminId = $this->adminId();
         $cats = ['Rent', 'Utilities', 'Salaries', 'Marketing', 'Gas & Fuel', 'Supplies'];
         for ($i = 1; $i <= 10; $i++) {
+            $category = $cats[array_rand($cats)];
             Expense::create([
                 'user_id' => $adminId,
-                'category' => $cats[array_rand($cats)],
-                'description' => 'DEMO-Expense '.$i,
+                'category' => $category,
+                'description' => $category.' expense for '.now()->format('F Y'),
                 'amount' => rand(800, 25000),
                 'expense_date' => now()->subDays(rand(1, 30))->toDateString(),
-                'reference' => 'DEMO-EXP-'.$i,
+                'reference' => 'EXP-'.$this->typeToken().'-'.$i,
                 // Tagged so the dashboard / P&L totals for one vertical never
                 // include another vertical's expenses.
                 'business_type' => $this->type,
@@ -908,7 +1006,8 @@ class BusinessTypeDemoSeeder extends Seeder
 
     private function seedRegisters(): void
     {
-        $staff = User::whereIn('role', ['cashier', 'staff'])->take(5)->get();
+        $staff = User::where('business_type', $this->type)
+            ->whereIn('role', ['cashier', 'staff'])->take(5)->get();
         foreach ($staff as $c) {
             $cashSales = rand(50000, 150000);
             $cardSales = rand(20000, 60000);
@@ -954,7 +1053,7 @@ class BusinessTypeDemoSeeder extends Seeder
                 'quantity_change' => $change,
                 'stock_before' => max(0, (float) $p->stock_quantity),
                 'stock_after' => $after,
-                'reason' => 'DEMO-Movement-'.$i,
+                'reason' => 'Stock adjustment - '.$i,
             ]);
         }
     }
@@ -978,27 +1077,29 @@ class BusinessTypeDemoSeeder extends Seeder
             $subtotal = collect($items)->sum('line_total');
             $tax = round($subtotal * Setting::taxRate(), 2);
 
+            $heldCustomer = $i % 2 === 0 ? $customers->random() : null;
             DB::table('held_orders')->insert([
                 'user_id' => $adminId,
-                'customer_id' => $i % 2 === 0 ? $customers->random()->id : null,
-                'customer_name' => $i % 2 === 0 ? $customers->random()->name : null,
+                'customer_id' => $heldCustomer?->id,
+                'customer_name' => $heldCustomer?->name,
                 'items' => json_encode($items),
                 'subtotal' => $subtotal,
                 'discount_amount' => 0,
                 'tax' => $tax,
                 'total' => round($subtotal + $tax, 2),
-                'notes' => 'DEMO held order',
+                'notes' => 'Held at counter',
                 'status' => 'held',
                 'held_at' => now()->subHours(rand(1, 12)),
                 'business_type' => $this->type,
                 'created_at' => now(), 'updated_at' => now(),
             ]);
 
+            $quoteCustomer = $customers->random();
             DB::table('quotations')->insert([
-                'quotation_number' => 'QTN-'.$i,
+                'quotation_number' => 'QTN-'.$this->typeToken().'-'.str_pad((string) $i, 4, '0', STR_PAD_LEFT),
                 'user_id' => $adminId,
-                'customer_id' => $customers->random()->id,
-                'customer_name' => $customers->random()->name,
+                'customer_id' => $quoteCustomer->id,
+                'customer_name' => $quoteCustomer->name,
                 'items' => json_encode($items),
                 'subtotal' => $subtotal,
                 'discount_amount' => 0,
@@ -1006,7 +1107,7 @@ class BusinessTypeDemoSeeder extends Seeder
                 'total' => round($subtotal + $tax, 2),
                 'status' => ['draft', 'sent', 'accepted'][array_rand(['draft', 'sent', 'accepted'])],
                 'valid_until' => now()->addDays(7)->toDateString(),
-                'notes' => 'DEMO quotation',
+                'notes' => 'Quotation for customer',
                 'business_type' => $this->type,
                 'created_at' => now(), 'updated_at' => now(),
             ]);
@@ -1027,8 +1128,8 @@ class BusinessTypeDemoSeeder extends Seeder
                 'type' => 'sale',
                 'amount' => $amount,
                 'balance_after' => $amount,
-                'reference' => 'DEMO-LEDGER-C'.$c->id,
-                'description' => 'DEMO-Customer outstanding (udhaar)',
+                'reference' => 'LEDGER-C'.$c->id,
+                'description' => 'Customer outstanding (udhaar)',
             ]);
             $c->update(['balance' => $amount]);
         }
@@ -1041,8 +1142,8 @@ class BusinessTypeDemoSeeder extends Seeder
                 'type' => 'purchase',
                 'amount' => $amount,
                 'balance_after' => $amount,
-                'reference' => 'DEMO-LEDGER-S'.$s->id,
-                'description' => 'DEMO-Supplier payable',
+                'reference' => 'LEDGER-S'.$s->id,
+                'description' => 'Supplier payable',
             ]);
             $s->update(['payable' => $amount]);
         }
@@ -1097,7 +1198,7 @@ class BusinessTypeDemoSeeder extends Seeder
                 'guest_phone' => $this->phone(),
                 'guests_count' => rand(2, 8),
                 'reserved_at' => now()->addHours(rand(2, 48)),
-                'notes' => 'DEMO reservation',
+                'notes' => 'Table booking',
                 'status' => ['reserved', 'seated', 'completed'][array_rand(['reserved', 'seated', 'completed'])],
                 'created_by' => $adminId,
                 'business_type' => $this->type,
@@ -1149,7 +1250,7 @@ class BusinessTypeDemoSeeder extends Seeder
         ];
         foreach ($deals as [$name, $price, $itemNames]) {
             $did = DB::table('deals')->insertGetId([
-                'name' => $name, 'description' => 'DEMO deal', 'price' => $price,
+                'name' => $name, 'description' => 'Combo deal', 'price' => $price,
                 'business_type' => $this->type, 'is_active' => true,
                 'valid_from' => now()->toDateString(), 'valid_to' => now()->addMonth()->toDateString(),
                 'sort_order' => 0, 'created_at' => now(), 'updated_at' => now(),
@@ -1219,7 +1320,7 @@ class BusinessTypeDemoSeeder extends Seeder
     private function seedDeliveries(): void
     {
         $riders = [];
-        $riderNames = ['Bilal Rider', 'Usman Rider', 'Kamran Rider', 'Tariq Rider', 'Imran Rider'];
+        $riderNames = ['Bilal Ahmed', 'Usman Khan', 'Kamran Ali', 'Tariq Mahmood', 'Imran Qureshi'];
         foreach ($riderNames as $i => $name) {
             $uid = $this->employee($this->branchId, 'rider')->id;
             $riders[] = DB::table('riders')->insertGetId([
@@ -1242,7 +1343,7 @@ class BusinessTypeDemoSeeder extends Seeder
                 'delivery_phone' => $order->delivery_phone,
                 'delivery_charge' => 100,
                 'rider_fee' => 60,
-                'delivery_notes' => 'DEMO delivery',
+                'delivery_notes' => 'Delivery order',
                 'created_at' => $order->created_at, 'updated_at' => now(),
             ]);
         }
@@ -1259,7 +1360,7 @@ class BusinessTypeDemoSeeder extends Seeder
                 'start_time' => '09:00:00',
                 'end_time' => '18:00:00',
                 'break_minutes' => 30,
-                'notes' => 'DEMO shift',
+                'notes' => 'Morning shift',
                 'status' => 'scheduled',
                 'created_by' => $adminId,
                 'created_at' => now(), 'updated_at' => now(),
@@ -1269,6 +1370,10 @@ class BusinessTypeDemoSeeder extends Seeder
 
     private function phone(): string
     {
-        return '+92 3'.rand(0, 9).rand(1000000, 9999999);
+        // Monotonic sequence + a random operator digit keeps every generated
+        // phone unique (customers/suppliers/users.phone are UNIQUE columns).
+        $this->phoneSeq++;
+
+        return '+92 3'.rand(0, 9).' '.sprintf('%08d', $this->phoneSeq);
     }
 }

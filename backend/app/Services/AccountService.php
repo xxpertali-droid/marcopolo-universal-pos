@@ -22,12 +22,25 @@ class AccountService
         'EQUITY' => ["Owner's Equity", 'equity'],
         'SALES' => ['Sales Income', 'income'],
         'EXPENSE' => ['Expenses', 'expense'],
+        'COMMISSION_EXPENSE' => ['Commission Expense', 'expense'],
+        'COMMISSION_PAYABLE' => ['Commission Payable', 'liability'],
     ];
 
     public static function ensureSystemAccounts(): void
     {
+        // One read for the whole chart instead of one per code (firstOrCreate
+        // ran 10 SELECTs + 10 INSERTs on a fresh install, and every call to
+        // account() re-ran them). Only the genuinely missing codes are inserted.
+        $existing = Account::whereIn('code', array_keys(self::SYSTEM_ACCOUNTS))
+            ->pluck('code')
+            ->flip();
+
         foreach (self::SYSTEM_ACCOUNTS as $code => [$name, $type]) {
-            Account::firstOrCreate(['code' => $code], [
+            if ($existing->has($code)) {
+                continue;
+            }
+            Account::create([
+                'code' => $code,
                 'name' => $name,
                 'type' => $type,
                 'opening_balance' => 0,
@@ -39,6 +52,13 @@ class AccountService
 
     public static function account(string $code): Account
     {
+        // Fast path: the account already exists (the normal case once the chart
+        // is seeded) — return it without re-checking all ten system accounts.
+        $account = Account::where('code', $code)->first();
+        if ($account) {
+            return $account;
+        }
+
         self::ensureSystemAccounts();
 
         return Account::where('code', $code)->firstOrFail();

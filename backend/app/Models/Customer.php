@@ -22,10 +22,17 @@ class Customer extends Model
         'group_id',
         'card_number',
         'price_level',
+        'is_distributor',
+        'distributor_commission_percent',
         'salesman_id',
         'route_id',
+        'territory_id',
         'credit_limit',
         'credit_due_days',
+        'credit_hold',
+        'portal_token',
+        'portal_password',
+        'portal_last_login_at',
         'loyalty_points',
         'total_spent',
         'is_active',
@@ -34,10 +41,16 @@ class Customer extends Model
     protected $casts = [
         'balance' => 'decimal:2',
         'credit_limit' => 'decimal:2',
+        'distributor_commission_percent' => 'decimal:2',
         'loyalty_points' => 'integer',
         'total_spent' => 'decimal:2',
         'is_active' => 'boolean',
+        'is_distributor' => 'boolean',
+        'credit_hold' => 'boolean',
+        'portal_last_login_at' => 'datetime',
     ];
+
+    protected $hidden = ['portal_token', 'portal_password'];
 
     /**
      * Scope to customers of the ACTIVE business type. Untagged (legacy, shared
@@ -76,17 +89,60 @@ class Customer extends Model
         return $this->belongsTo(Route::class);
     }
 
-    /**
-     * The price a product is billed at for this customer, based on their price
-     * level. Wholesale / Dealer customers use the product's wholesale_price when
-     * set; Retail customers (and anything without a level) use selling_price.
-     * A customer-group discount (e.g. VIP / member) is then applied on top.
-     */
-    public function priceFor(Product $product): float
+    public function territory(): BelongsTo
     {
+        return $this->belongsTo(Territory::class);
+    }
+
+    public function priceLists(): HasMany
+    {
+        return $this->hasMany(CustomerPriceList::class);
+    }
+
+    public function salesReturns(): HasMany
+    {
+        return $this->hasMany(SalesReturn::class);
+    }
+
+    public function salesOrders(): HasMany
+    {
+        return $this->hasMany(SalesOrder::class);
+    }
+
+    /**
+     * The price level used for pricing: a distributor customer is always
+     * 'distributor' (unless explicitly set), otherwise the stored level.
+     */
+    public function effectivePriceLevel(): string
+    {
+        if ($this->is_distributor) {
+            return 'distributor';
+        }
+
+        return $this->price_level ?: 'retail';
+    }
+
+    /**
+     * The price a product is billed at for this customer.
+     *
+     * In the wholesale vertical the full pricing engine resolves the price
+     * (customer price list → quantity tier → bulk discount → price level →
+     * group discount). Other verticals keep the original level-based rule so
+     * existing behaviour is unchanged.
+     */
+    public function priceFor(Product $product, float $quantity = 1, ?\Carbon\Carbon $date = null): float
+    {
+        $isWholesale = \App\Models\Setting::activeBusinessType() === \App\Support\BusinessType::WHOLESALE
+            || \App\Support\BusinessType::activeModuleEnabled('wholesale_store');
+
+        if ($isWholesale) {
+            return app(\App\Services\Wholesale\WholesalePricingService::class)
+                ->priceFor($this, $product, $quantity, $date);
+        }
+
         $price = (float) $product->selling_price;
 
-        if (in_array($this->price_level, ['wholesale', 'dealer'], true)) {
+        if (in_array($this->price_level, ['wholesale', 'dealer', 'distributor'], true)) {
             $wholesale = (float) $product->wholesale_price;
             if ($wholesale > 0) {
                 $price = $wholesale;
@@ -142,7 +198,10 @@ class Customer extends Model
         // Configurable earn rate (Retail loyalty rules): points = floor(amount × rate).
         // Defaults to 1 so existing 1-point-per-currency behaviour is unchanged.
         $earnRate = (float) \App\Models\Setting::value('loyalty_earn_rate', 1);
-        $points = (int) floor($amount * $earnRate);
+        // Membership-tier multiplier: a VIP group earns more points per unit than
+        // the base rate (1.0 default, so non-tiered customers are unchanged).
+        $tierMultiplier = (float) ($this->group?->loyalty_multiplier ?? 1);
+        $points = (int) floor($amount * $earnRate * $tierMultiplier);
         if ($points > 0) {
             $this->loyalty_points = (int) $this->loyalty_points + $points;
         }
@@ -237,16 +296,23 @@ class Customer extends Model
 
     /**
      * Record a credit sale (customer owes more). Call inside a transaction.
+     * When no explicit due date is given the customer's credit period
+     * (credit_due_days) sets the due date; 0 days = due on receipt.
      */
-    public function charge(float $amount, ?string $reference, ?string $description, ?int $userId): CustomerLedgerEntry
+    public function charge(float $amount, ?string $reference, ?string $description, ?int $userId, ?string $dueDate = null): CustomerLedgerEntry
     {
         $this->balance = round((float) $this->balance + $amount, 2);
         $this->save();
+
+        if ($dueDate === null && (int) $this->credit_due_days > 0) {
+            $dueDate = now()->addDays((int) $this->credit_due_days)->toDateString();
+        }
 
         return $this->ledgerEntries()->create([
             'type' => 'sale',
             'amount' => $amount,
             'balance_after' => $this->balance,
+            'due_date' => $dueDate,
             'reference' => $reference,
             'description' => $description,
             'user_id' => $userId,
@@ -263,6 +329,26 @@ class Customer extends Model
 
         return $this->ledgerEntries()->create([
             'type' => 'payment',
+            'amount' => $amount,
+            'balance_after' => $this->balance,
+            'reference' => $reference,
+            'description' => $description,
+            'user_id' => $userId,
+        ]);
+    }
+
+    /**
+     * Record a credit note / sales return (customer owes less). Uses the
+     * existing 'adjustment' ledger type so no schema enum change is needed.
+     * Call inside a transaction.
+     */
+    public function creditNote(float $amount, ?string $reference, ?string $description, ?int $userId): CustomerLedgerEntry
+    {
+        $this->balance = round((float) $this->balance - $amount, 2);
+        $this->save();
+
+        return $this->ledgerEntries()->create([
+            'type' => 'adjustment',
             'amount' => $amount,
             'balance_after' => $this->balance,
             'reference' => $reference,

@@ -111,14 +111,14 @@ export default function CategoriesTab() {
 
       <div className="bg-white rounded-2xl shadow-sm ring-1 ring-slate-200/60 overflow-hidden">
         <div className="overflow-x-auto">
-          <table className="w-full text-left text-sm">
+          <table className="w-full text-start text-sm">
             <thead>
               <tr className="text-xs uppercase tracking-wide text-slate-400 border-b border-slate-100">
                 <th className="px-5 py-3 font-medium w-10"><SelectionCheckbox {...sel.headerProps} label={t('bulk.selectAll')} /></th>
                 <th className="px-5 py-3 font-medium">{t('common.name')}</th>
                 <th className="px-5 py-3 font-medium">{t('products.description')}</th>
                 <th className="px-5 py-3 font-medium">{t('categories.productsCount')}</th>
-                <th className="px-5 py-3 font-medium text-right">{t('common.actions')}</th>
+                <th className="px-5 py-3 font-medium text-end">{t('common.actions')}</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
@@ -128,11 +128,11 @@ export default function CategoriesTab() {
                   <td className="px-5 py-3 font-medium text-slate-900">{c.name}</td>
                   <td className="px-5 py-3 text-slate-500">{c.description || '—'}</td>
                   <td className="px-5 py-3 text-slate-500">{c.products_count}</td>
-                  <td className="px-5 py-3 text-right whitespace-nowrap">
-                    <button onClick={() => startEdit(c)} className="text-xs text-slate-500 hover:text-emerald-700 mr-3">{t('common.edit')}</button>
+                  <td className="px-5 py-3 text-end whitespace-nowrap">
+                    <button onClick={() => startEdit(c)} className="text-xs text-slate-500 hover:text-emerald-700 me-3">{t('common.edit')}</button>
                     {confirmDelete === c.id ? (
                       <>
-                        <button onClick={() => destroy(c.id)} className="text-xs font-semibold text-red-600 mr-2">{t('common.confirm')}</button>
+                        <button onClick={() => destroy(c.id)} className="text-xs font-semibold text-red-600 me-2">{t('common.confirm')}</button>
                         <button onClick={() => setConfirmDelete(null)} className="text-xs text-slate-500">{t('common.cancel')}</button>
                       </>
                     ) : (

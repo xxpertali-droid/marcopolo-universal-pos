@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Api\V1;
 
 use App\Http\Controllers\Controller;
+use App\Http\Controllers\Concerns\GuardsBusinessType;
 use App\Http\Controllers\Concerns\HandlesBulkActions;
 use App\Models\Supplier;
 use App\Services\AccountService;
@@ -12,6 +13,7 @@ use Illuminate\Support\Facades\DB;
 
 class SupplierController extends Controller
 {
+    use GuardsBusinessType;
     use HandlesBulkActions;
     public function index(Request $request)
     {
@@ -49,6 +51,7 @@ class SupplierController extends Controller
             'email' => 'nullable|email|max:255|unique:suppliers,email',
             'address' => 'nullable|string|max:500',
             'group_id' => 'nullable|integer|exists:supplier_groups,id',
+            'payment_terms_days' => 'nullable|integer|min:0|max:3650',
             'license_number' => 'nullable|string|max:80',
             'license_expiry' => 'nullable|date',
         ]);
@@ -64,6 +67,8 @@ class SupplierController extends Controller
 
     public function show(Supplier $supplier)
     {
+        $this->assertInActiveBusiness($supplier);
+
         return response()->json([
             'success' => true,
             'message' => 'Supplier retrieved',
@@ -76,12 +81,15 @@ class SupplierController extends Controller
 
     public function update(Request $request, Supplier $supplier)
     {
+        $this->assertInActiveBusiness($supplier);
+
         $data = $request->validate([
             'name' => 'required|string|max:255',
             'phone' => 'nullable|string|max:20|unique:suppliers,phone,'.$supplier->id,
             'email' => 'nullable|email|max:255|unique:suppliers,email,'.$supplier->id,
             'address' => 'nullable|string|max:500',
             'group_id' => 'nullable|integer|exists:supplier_groups,id',
+            'payment_terms_days' => 'nullable|integer|min:0|max:3650',
             'license_number' => 'nullable|string|max:80',
             'license_expiry' => 'nullable|date',
         ]);
@@ -146,6 +154,22 @@ class SupplierController extends Controller
 
     public function destroy(Supplier $supplier)
     {
+        $this->assertInActiveBusiness($supplier);
+
+        // Purchases and supplier payment batch items reference suppliers with
+        // ON DELETE RESTRICT. Refuse cleanly (409) instead of letting the
+        // foreign-key constraint abort the request with a 500.
+        $hasRestrictedHistory = $supplier->purchases()->exists()
+            || \Illuminate\Support\Facades\DB::table('supplier_payment_batch_items')
+                ->where('supplier_id', $supplier->id)->exists();
+
+        if ($hasRestrictedHistory) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Cannot delete a supplier that has purchases or payment records. Deactivate it instead.',
+            ], 409);
+        }
+
         $supplier->delete();
 
         return response()->json(['success' => true, 'message' => 'Supplier deleted']);

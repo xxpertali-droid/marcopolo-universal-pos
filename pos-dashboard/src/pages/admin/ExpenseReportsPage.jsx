@@ -47,7 +47,7 @@ export default function ExpenseReportsPage() {
           <thead>
             <tr className="border-b border-slate-100 bg-slate-50/60">
               <th className={thCls}>{t('common.date')}</th><th className={thCls}>{t('expenses.category')}</th><th className={thCls}>{t('products.description')}</th>
-              <th className={thCls}>{t('payments.reference')}</th><th className={`${thCls} text-right`}>{t('common.amount')}</th>
+              <th className={thCls}>{t('payments.reference')}</th><th className={`${thCls} text-end`}>{t('common.amount')}</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-100">
@@ -57,7 +57,7 @@ export default function ExpenseReportsPage() {
                 <td className={tdCls}><span className="rounded-full bg-navy-50 px-2 py-0.5 text-[10px] font-semibold uppercase text-navy">{r.category}</span></td>
                 <td className={`${tdCls} text-slate-600`}>{r.description || '—'}</td>
                 <td className={`${tdCls} text-slate-500`}>{r.reference || '—'}</td>
-                <td className={`${tdCls} text-right font-bold text-crimson-600`}>{fmt(r.amount)}</td>
+                <td className={`${tdCls} text-end font-bold text-crimson-600`}>{fmt(r.amount)}</td>
               </tr>
             ))}
           </tbody>

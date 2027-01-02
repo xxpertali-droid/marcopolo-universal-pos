@@ -32,6 +32,8 @@ class CustomerGroupController extends Controller
             'name' => 'required|string|max:120',
             'code' => 'required|string|max:50|unique:customer_groups,code',
             'discount_percent' => 'nullable|numeric|min:0|max:100',
+            'loyalty_multiplier' => 'nullable|numeric|min:0|max:10',
+            'tier_min_spend' => 'nullable|numeric|min:0',
             'credit_limit' => 'nullable|numeric|min:0',
             'is_active' => 'sometimes|boolean',
         ]);
@@ -40,6 +42,8 @@ class CustomerGroupController extends Controller
             'name' => $data['name'],
             'code' => strtolower(trim($data['code'])),
             'discount_percent' => $data['discount_percent'] ?? 0,
+            'loyalty_multiplier' => $data['loyalty_multiplier'] ?? 1,
+            'tier_min_spend' => $data['tier_min_spend'] ?? null,
             'credit_limit' => $data['credit_limit'] ?? null,
             'is_active' => $data['is_active'] ?? true,
         ]);
@@ -53,6 +57,8 @@ class CustomerGroupController extends Controller
             'name' => 'sometimes|string|max:120',
             'code' => 'sometimes|string|max:50|unique:customer_groups,code,'.$customerGroup->id,
             'discount_percent' => 'sometimes|numeric|min:0|max:100',
+            'loyalty_multiplier' => 'sometimes|numeric|min:0|max:10',
+            'tier_min_spend' => 'sometimes|nullable|numeric|min:0',
             'credit_limit' => 'sometimes|nullable|numeric|min:0',
             'is_active' => 'sometimes|boolean',
         ]);

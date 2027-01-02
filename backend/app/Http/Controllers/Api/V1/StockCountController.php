@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Api\V1;
 
 use App\Http\Controllers\Controller;
 use App\Http\Controllers\Concerns\HandlesBulkActions;
+use App\Models\BranchStock;
 use App\Models\Inventory;
 use App\Models\Product;
 use App\Models\Setting;
@@ -61,6 +62,17 @@ class StockCountController extends Controller
             'notes' => 'nullable|string|max:255',
         ]);
 
+        // Branch-restricted users may only count their own branch; a count
+        // without a branch (global pool) is reserved for all-branches users.
+        $user = $request->user();
+        if ($user && $user->scopedBranchId() !== null) {
+            $requested = $data['branch_id'] ?? null;
+            if ($requested !== null && (int) $requested !== $user->scopedBranchId()) {
+                abort(403, 'You can only run stock counts for your own branch.');
+            }
+            $data['branch_id'] = $user->scopedBranchId();
+        }
+
         $count = DB::transaction(function () use ($request, $data) {
             $count = StockCount::create([
                 'branch_id' => $data['branch_id'] ?? null,
@@ -71,11 +83,22 @@ class StockCountController extends Controller
             ]);
 
             $products = Product::where(Setting::activeBusinessScope())->where('is_active', true)->get();
+            // Preload the branch's ledger allocation and legacy store-wise row so
+            // the snapshot is two queries, not two per product.
+            $allocations = empty($data['branch_id']) ? collect() : BranchStock::where('branch_id', $data['branch_id'])
+                ->pluck('quantity', 'product_id');
+            $inventoryRows = empty($data['branch_id']) ? collect() : Inventory::where('branch_id', $data['branch_id'])
+                ->pluck('quantity', 'product_id');
             foreach ($products as $product) {
                 $system = round((float) $product->stock_quantity, 3);
                 if (! empty($data['branch_id'])) {
-                    $system = round((float) (Inventory::where('branch_id', $data['branch_id'])
-                        ->where('product_id', $product->id)->value('quantity') ?? 0), 3);
+                    // A branch's real on-hand is its branch_stock allocation (kept
+                    // current by purchases, sales, adjustments and transfers). The
+                    // legacy store-wise `inventory` row is only a fallback for
+                    // branches that have never been allocated stock through the
+                    // ledger.
+                    $allocated = $allocations[$product->id] ?? null;
+                    $system = round((float) ($allocated ?? $inventoryRows[$product->id] ?? 0), 3);
                 }
                 StockCountItem::create([
                     'stock_count_id' => $count->id,
@@ -166,6 +189,7 @@ class StockCountController extends Controller
                 if ($stockCount->branch_id) {
                     $inv = Inventory::where('branch_id', $stockCount->branch_id)
                         ->where('product_id', $product->id)->first();
+                    $hadInventoryRow = $inv !== null;
                     if ($inv) {
                         $inv->update(['quantity' => round((float) $item->counted_quantity, 3)]);
                     } else {
@@ -175,18 +199,39 @@ class StockCountController extends Controller
                             'quantity' => round((float) $item->counted_quantity, 3),
                         ]);
                     }
-                    StockAdjustment::create([
-                        'product_id' => $product->id,
-                        'user_id' => $request->user()->id,
-                        'branch_id' => $stockCount->branch_id,
-                        'type' => 'stocktake',
-                        'quantity_change' => $delta,
-                        'stock_before' => round((float) $item->system_quantity, 3),
-                        'stock_after' => round((float) $item->counted_quantity, 3),
-                        'reason' => 'Stock count #'.$stockCount->id,
-                    ]);
+
+                    // The counted branch holds a real allocation (or has no legacy
+                    // inventory row at all): correct the actual on-hand ledger so
+                    // products.stock_quantity and branch_stock move together and
+                    // the POS sees the corrected quantity. Only a legacy
+                    // inventory-only row (no allocation) is corrected in place.
+                    $allocation = BranchStock::where('branch_id', $stockCount->branch_id)
+                        ->where('product_id', $product->id)->first();
+                    $applyToLedger = ($allocation !== null || ! $hadInventoryRow)
+                        && ((float) $product->stock_quantity + $delta) >= 0;
+
+                    if ($applyToLedger) {
+                        $product->adjustStock(
+                            $delta,
+                            'stocktake',
+                            'Stock count #'.$stockCount->id,
+                            $request->user()->id,
+                            $stockCount->branch_id
+                        );
+                    } else {
+                        StockAdjustment::create([
+                            'product_id' => $product->id,
+                            'user_id' => $request->user()->id,
+                            'branch_id' => $stockCount->branch_id,
+                            'type' => 'stocktake',
+                            'quantity_change' => $delta,
+                            'stock_before' => round((float) $item->system_quantity, 3),
+                            'stock_after' => round((float) $item->counted_quantity, 3),
+                            'reason' => 'Stock count #'.$stockCount->id,
+                        ]);
+                    }
                 } else {
-                    $product->adjustStock($delta, 'stocktake', 'Stock count #'.$stockCount->id, $request->user()->id);
+                    $product->adjustStock($delta, 'stocktake', 'Stock count #'.$stockCount->id, $request->user()->id, $stockCount->branch_id ?? $request->user()->branch_id);
                 }
                 $adjusted++;
             }

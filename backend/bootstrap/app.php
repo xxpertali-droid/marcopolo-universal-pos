@@ -17,8 +17,15 @@ return Application::configure(basePath: dirname(__DIR__))
         // Sanctum bearer-token authentication is used, so the stateful-domain
         // cookie middleware is intentionally not registered.
 
+        // Baseline security headers on every response (nosniff, no framing,
+        // no-referrer, strict CSP on JSON).
+        $middleware->append(\App\Http\Middleware\SecurityHeaders::class);
+
         $middleware->alias([
             'role' => \App\Http\Middleware\RoleMiddleware::class,
+            // `active` → 403 when the authenticated account is not active
+            // (deactivation takes effect even for already-issued tokens).
+            'active' => \App\Http\Middleware\EnsureUserIsActive::class,
             'module' => \App\Http\Middleware\ModuleMiddleware::class,
             // `flag:<key>` → 403 unless the business option is enabled in Settings.
             'flag' => \App\Http\Middleware\FlagMiddleware::class,

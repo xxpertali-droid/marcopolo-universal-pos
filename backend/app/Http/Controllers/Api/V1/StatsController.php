@@ -41,7 +41,10 @@ class StatsController extends Controller
         $today = Carbon::today();
         $startOfWeek = Carbon::today()->subDays(6);
 
-        $todayOrders = PosOrder::inActiveBusiness()->whereDate('created_at', $today)->where('status', 'paid');
+        // Range predicate (not whereDate) so the created_at index is usable.
+        $todayOrders = PosOrder::inActiveBusiness()
+            ->whereBetween('created_at', [$today->copy()->startOfDay(), $today->copy()->endOfDay()])
+            ->where('status', 'paid');
         // One aggregate query instead of three (sum + count + a separate pass).
         $todayAgg = (clone $todayOrders)
             ->selectRaw('COALESCE(SUM(total),0) as revenue, COUNT(*) as cnt')
@@ -49,9 +52,12 @@ class StatsController extends Controller
         $revenueToday = (float) $todayAgg->revenue;
         $ordersToday = (int) $todayAgg->cnt;
 
-        $todayOrderIds = (clone $todayOrders)->pluck('id');
+        // Today's paid order ids as a SUBQUERY (not a plucked IN-list): the
+        // list can grow to thousands of bindings on a busy day, while the
+        // subquery stays a single index lookup on pos_orders.
+        $todayOrdersSub = (clone $todayOrders)->select('id');
         $itemsSoldToday = (int) \DB::table('pos_order_items')
-            ->whereIn('pos_order_items.pos_order_id', $todayOrderIds)
+            ->whereIn('pos_order_items.pos_order_id', $todayOrdersSub)
             ->sum('pos_order_items.quantity');
 
         // Total revenue + order count in a single query.
@@ -121,10 +127,12 @@ class StatsController extends Controller
         // Today's expenses + profit (revenue − COGS − expenses) for the KPI cards.
         // Scoped to the active business type — expenses carry a business_type
         // (untagged legacy rows still count, see Setting::activeBusinessScope()).
-        $expensesToday = (float) Expense::inActiveBusiness()->whereDate('expense_date', Carbon::today())->sum('amount');
+        // expense_date is a DATE column: a plain equality lets the index work
+        // (whereDate() wraps the column in DATE() and forces a scan).
+        $expensesToday = (float) Expense::inActiveBusiness()->where('expense_date', $today->toDateString())->sum('amount');
         $cogsToday = (float) \DB::table('pos_order_items')
             ->join('products', 'products.id', '=', 'pos_order_items.product_id')
-            ->whereIn('pos_order_items.pos_order_id', $todayOrderIds)
+            ->whereIn('pos_order_items.pos_order_id', $todayOrdersSub)
             ->selectRaw('SUM(pos_order_items.quantity * products.purchase_price) as cogs')
             ->value('cogs') ?? 0;
         $profitToday = round($revenueToday - $cogsToday - $expensesToday, 2);
@@ -214,10 +222,11 @@ class StatsController extends Controller
         $revenue = (float) (clone $orders)->sum('total');
         $orderCount = (clone $orders)->count();
 
-        $orderIds = (clone $orders)->pluck('id');
+        // Subquery instead of plucking every order id into PHP (large ranges
+        // used to transfer thousands of ids into an IN list).
         $cogs = (float) \DB::table('pos_order_items')
             ->join('products', 'products.id', '=', 'pos_order_items.product_id')
-            ->whereIn('pos_order_items.pos_order_id', $orderIds)
+            ->whereIn('pos_order_items.pos_order_id', (clone $orders)->select('id'))
             ->selectRaw('SUM(pos_order_items.quantity * products.purchase_price) as cogs')
             ->value('cogs') ?? 0;
 
@@ -268,39 +277,52 @@ class StatsController extends Controller
 
         switch ($type) {
             case BusinessType::RESTAURANT:
+                // One conditional-aggregate query instead of three per-status counts.
+                $tableAgg = \DB::table('restaurant_tables')
+                    ->selectRaw("SUM(CASE WHEN status IN ('occupied','reserved') THEN 1 ELSE 0 END) as open_tables, "
+                        ."SUM(CASE WHEN status = 'available' THEN 1 ELSE 0 END) as tables_available, "
+                        .'COUNT(*) as tables_total')
+                    ->first();
                 return [
-                    'open_tables' => (int) \DB::table('restaurant_tables')->whereIn('status', ['occupied', 'reserved'])->count(),
-                    'tables_available' => (int) \DB::table('restaurant_tables')->where('status', 'available')->count(),
-                    'tables_total' => (int) \DB::table('restaurant_tables')->count(),
+                    'open_tables' => (int) $tableAgg->open_tables,
+                    'tables_available' => (int) $tableAgg->tables_available,
+                    'tables_total' => (int) $tableAgg->tables_total,
                     'kitchen_queue' => (int) \DB::table('kitchen_tickets')->whereIn('status', ['pending', 'preparing', 'ready'])->count(),
                     'pending_deliveries' => (int) \DB::table('deliveries')->where('status', '!=', 'delivered')->count(),
                     'reservations_today' => RestaurantReservation::where($scope)
-                        ->whereDate('reserved_at', $today)
+                        ->whereBetween('reserved_at', [$today->copy()->startOfDay(), $today->copy()->endOfDay()])
                         ->whereIn('status', ['reserved', 'seated'])->count(),
                     'open_orders' => PosOrder::inActiveBusiness()
                         ->where('status', 'pending')->count(),
                 ];
 
             case BusinessType::RETAIL:
+                // One conditional-aggregate product query instead of two.
+                $retailAgg = Product::where($scope)->where('is_active', true)
+                    ->selectRaw('SUM(CASE WHEN discount_percent > 0 THEN 1 ELSE 0 END) as discounted, '
+                        .'SUM(CASE WHEN stock_quantity <= low_stock_threshold THEN 1 ELSE 0 END) as low_stock')
+                    ->first();
                 return [
                     'returns_count' => PosOrder::inActiveBusiness()->where('status', 'refunded')->count(),
-                    'discounted_products' => Product::where($scope)->where('is_active', true)
-                        ->where('discount_percent', '>', 0)->count(),
+                    'discounted_products' => (int) $retailAgg->discounted,
                     'variants_count' => $variants()->count(),
-                    'low_stock_count' => Product::where($scope)->where('is_active', true)
-                        ->whereColumn('stock_quantity', '<=', 'low_stock_threshold')->count(),
+                    'low_stock_count' => (int) $retailAgg->low_stock,
                 ];
 
             case BusinessType::GROCERY:
+                // One conditional-aggregate product query instead of four.
+                $groceryAgg = Product::where($scope)->where('is_active', true)
+                    ->selectRaw('SUM(CASE WHEN expiry_date IS NOT NULL AND expiry_date <= ? THEN 1 ELSE 0 END) as expiring_soon, '
+                        .'SUM(CASE WHEN is_weighable = 1 THEN 1 ELSE 0 END) as weighable, '
+                        .'SUM(CASE WHEN stock_quantity > 0 THEN 1 ELSE 0 END) as in_stock, '
+                        .'SUM(CASE WHEN stock_quantity <= low_stock_threshold THEN 1 ELSE 0 END) as low_stock',
+                        [$today->copy()->addDays(30)->toDateString()])
+                    ->first();
                 return [
-                    'expiring_soon' => Product::where($scope)->where('is_active', true)
-                        ->whereNotNull('expiry_date')->where('expiry_date', '<=', $today->copy()->addDays(30))->count(),
-                    'weighable_products' => Product::where($scope)->where('is_active', true)
-                        ->where('is_weighable', true)->count(),
-                    'items_in_stock' => Product::where($scope)->where('is_active', true)
-                        ->where('stock_quantity', '>', 0)->count(),
-                    'low_stock_count' => Product::where($scope)->where('is_active', true)
-                        ->whereColumn('stock_quantity', '<=', 'low_stock_threshold')->count(),
+                    'expiring_soon' => (int) $groceryAgg->expiring_soon,
+                    'weighable_products' => (int) $groceryAgg->weighable,
+                    'items_in_stock' => (int) $groceryAgg->in_stock,
+                    'low_stock_count' => (int) $groceryAgg->low_stock,
                 ];
 
             case BusinessType::BAKERY:
@@ -321,21 +343,29 @@ class StatsController extends Controller
                 return [
                     'batches_expiring_soon' => $batches()->whereNotNull('expiry_date')
                         ->where('expiry_date', '<=', $today->copy()->addDays(30))->count(),
-                    'prescriptions_today' => Prescription::where($scope)->whereDate('created_at', $today)->count(),
+                    'prescriptions_today' => Prescription::where($scope)
+                        ->whereBetween('created_at', [$today->copy()->startOfDay(), $today->copy()->endOfDay()])->count(),
                     'serials_in_stock' => $serials()->where('status', 'in_stock')->count(),
                     'low_stock_count' => Product::where($scope)->where('is_active', true)
                         ->whereColumn('stock_quantity', '<=', 'low_stock_threshold')->count(),
                 ];
 
             case BusinessType::HOTEL:
+                // One conditional-aggregate query instead of four per-status counts.
+                $roomAgg = \DB::table('hotel_rooms')
+                    ->selectRaw("SUM(CASE WHEN status = 'occupied' THEN 1 ELSE 0 END) as occupied, "
+                        ."SUM(CASE WHEN status = 'available' THEN 1 ELSE 0 END) as available, "
+                        ."SUM(CASE WHEN status = 'cleaning' THEN 1 ELSE 0 END) as cleaning, "
+                        .'COUNT(*) as total')
+                    ->first();
                 return [
-                    'rooms_occupied' => (int) \DB::table('hotel_rooms')->where('status', 'occupied')->count(),
-                    'rooms_available' => (int) \DB::table('hotel_rooms')->where('status', 'available')->count(),
-                    'rooms_cleaning' => (int) \DB::table('hotel_rooms')->where('status', 'cleaning')->count(),
-                    'rooms_total' => (int) \DB::table('hotel_rooms')->count(),
-                    'checkins_today' => HotelReservation::whereDate('check_in', $today)
+                    'rooms_occupied' => (int) $roomAgg->occupied,
+                    'rooms_available' => (int) $roomAgg->available,
+                    'rooms_cleaning' => (int) $roomAgg->cleaning,
+                    'rooms_total' => (int) $roomAgg->total,
+                    'checkins_today' => HotelReservation::where('check_in', $today->toDateString())
                         ->where('status', 'checked_in')->count(),
-                    'checkouts_today' => HotelReservation::whereDate('check_out', $today)
+                    'checkouts_today' => HotelReservation::where('check_out', $today->toDateString())
                         ->where('status', 'checked_out')->count(),
                     'reservations_upcoming' => HotelReservation::where('status', 'reserved')
                         ->where('check_in', '>=', $today)->count(),

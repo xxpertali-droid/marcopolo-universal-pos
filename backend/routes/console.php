@@ -38,3 +38,7 @@ Schedule::command('reminders:overdue')->hourly();
 Schedule::command('alerts:vertical')->dailyAt('08:00')->timezone('Asia/Karachi');
 // End-of-day closing summary for admins (paid sales, expenses, net, per-branch).
 Schedule::command('closing:daily')->dailyAt('22:00')->timezone('Asia/Karachi');
+// Recurring-invoice generation (GENERAL vertical). Idempotent: a schedule only
+// generates once per period (next_run_date is advanced on success), so running
+// it frequently never double-bills. Run with `php artisan schedule:run`.
+Schedule::command('recurring:run')->hourly();

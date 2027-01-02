@@ -4,7 +4,7 @@ import { Card, inputCls, labelCls, ErrorBanner } from '../ui.jsx'
 import { useLocale } from '../../i18n/LocaleContext.jsx'
 import { useBusiness } from '../../context/BusinessContext.jsx'
 import {
-  MODULE_LABELS, modulesForBusinessType, businessTypeLabel, normalizeBusinessType,
+  moduleLabel, modulesForBusinessType, businessTypeLabel, normalizeBusinessType,
 } from '../../utils/business.js'
 
 // Human-readable labels for the vertical module flags.
@@ -99,7 +99,7 @@ export default function BusinessTypeSelector({ className = '' }) {
       <div className="flex items-center justify-between gap-3">
         <h3 className="text-base font-bold text-slate-900">{t('settings.businessType')}</h3>
         <span className="rounded-full bg-emerald-50 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wide text-emerald-700">
-          {businessTypeLabel(current)}
+          {businessTypeLabel(current, t)}
         </span>
       </div>
       <p className="text-sm text-slate-500 mt-0.5">
@@ -119,7 +119,7 @@ export default function BusinessTypeSelector({ className = '' }) {
           </select>
         ) : (
           <div className="flex h-10 items-center gap-2 rounded-lg border border-slate-200 bg-slate-50 px-3 text-sm font-medium text-slate-700">
-            {businessTypeLabel(current)}
+            {businessTypeLabel(current, t)}
             <span className="text-xs text-slate-400">— {t('bizType.notEditable')}</span>
           </div>
         )}
@@ -131,11 +131,11 @@ export default function BusinessTypeSelector({ className = '' }) {
         <div className="mt-4 rounded-xl border border-amber-200 bg-amber-50 p-4">
           <h4 className="text-sm font-bold text-amber-900">{t('bizType.changeTitle')}</h4>
           <p className="text-xs text-amber-800 mt-1">
-            {t('bizType.changeBody', { prev: businessTypeLabel(confirm.prev), next: businessTypeLabel(confirm.value) })}
+            {t('bizType.changeBody', { prev: businessTypeLabel(confirm.prev, t), next: businessTypeLabel(confirm.value, t) })}
           </p>
           {losingModules.length > 0 && (
             <p className="text-xs text-amber-800 mt-2">
-              {t('bizType.losingModules', { modules: losingModules.map((k) => MODULE_LABELS[k] || k).join(', ') })}
+              {t('bizType.losingModules', { modules: losingModules.map((k) => moduleLabel(t, k)).join(', ') })}
             </p>
           )}
           <p className="text-xs text-amber-800 mt-2">
@@ -173,7 +173,7 @@ export default function BusinessTypeSelector({ className = '' }) {
                 }`}
               >
                 <span className={`h-1.5 w-1.5 rounded-full ${on ? 'bg-emerald-500' : 'bg-slate-300'}`} />
-                {MODULE_LABELS[key] || key}
+                {moduleLabel(t, key)}
               </span>
             ))}
           </div>

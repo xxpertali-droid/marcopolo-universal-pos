@@ -64,7 +64,16 @@ class BackupService
 
     public function dir(): string
     {
-        return storage_path('app/backups');
+        // `backup.dir` lets the test suite (and deployments) keep backups in
+        // their own directory. BackupTest used to share storage/app/backups,
+        // and its tearDown() deletes that directory — a second test process
+        // running at the same time had its zip work directory wiped and failed
+        // in ZipArchive::close().
+        $configured = config('backup.dir');
+
+        return is_string($configured) && $configured !== ''
+            ? rtrim($configured, '/\\')
+            : storage_path('app/backups');
     }
 
     /* ------------------------------ settings ------------------------------ */
@@ -697,6 +706,17 @@ class BackupService
 
     private function bin(string $name): string
     {
+        // Optional deployment override (MYSQL_BIN_DIR) for hosts whose PHP PATH
+        // does not contain mysqldump/mysql.
+        $dir = config('backup.mysql_bin_dir');
+        if (is_string($dir) && $dir !== '') {
+            $exe = DIRECTORY_SEPARATOR === '\\' ? $name.'.exe' : $name;
+            $candidate = rtrim($dir, '/\\').DIRECTORY_SEPARATOR.$exe;
+            if (is_file($candidate)) {
+                return $candidate;
+            }
+        }
+
         $default = 'C:/Program Files/MySQL/MySQL Server 8.4/bin/'.$name.'.exe';
         if (is_file($default)) {
             return $default;

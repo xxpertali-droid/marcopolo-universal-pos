@@ -27,8 +27,8 @@ export default function GuestsTab() {
   return (
     <div className="space-y-6">
       <div className="flex items-center justify-between flex-wrap gap-3">
-        <p className="text-sm text-slate-500">{meta.total} guest{meta.total === 1 ? '' : 's'}</p>
-        <input value={q} onChange={(e) => { setQ(e.target.value); setPage(1) }} placeholder="Search name or phone…" className={`${inputCls} !w-64`} />
+        <p className="text-sm text-slate-500">{t(meta.total === 1 ? 'guests.countOne' : 'guests.countMany', { count: meta.total })}</p>
+        <input value={q} onChange={(e) => { setQ(e.target.value); setPage(1) }} placeholder={t('guests.searchPlaceholder')} className={`${inputCls} !w-64`} />
       </div>
       {error && <ErrorBanner message={error} />}
       {loading ? (

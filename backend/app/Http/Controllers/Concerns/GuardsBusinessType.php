@@ -142,4 +142,80 @@ trait GuardsBusinessType
 
         return $this->belongsToActiveBusiness($type);
     }
+
+    /**
+     * Reject a request whose line items reference products owned by another
+     * business type (order / menu template / package / bundle / pricing lines).
+     * Missing or empty product ids are skipped — the caller's validation rule
+     * already decides whether the reference is required.
+     */
+    protected function assertItemsProductsInActiveBusiness(array $items, string $key = 'product_id'): void
+    {
+        foreach ($items as $item) {
+            $productId = is_array($item) ? ($item[$key] ?? null) : null;
+            if ($productId !== null && $productId !== '') {
+                $this->assertProductIdInActiveBusiness((int) $productId);
+            }
+        }
+    }
+
+    /**
+     * Reject a variant reference whose owning product belongs to another
+     * business type (product_variants carries no business_type column).
+     */
+    protected function assertProductVariantInActiveBusiness(int $variantId): void
+    {
+        $productId = \App\Models\ProductVariant::whereKey($variantId)->value('product_id');
+        if ($productId !== null) {
+            $this->assertProductIdInActiveBusiness((int) $productId);
+        }
+    }
+
+    /**
+     * Reject a customer id explicitly tagged with another business type.
+     * A null id is skipped (the reference is optional).
+     */
+    protected function assertCustomerIdInActiveBusiness(?int $customerId): void
+    {
+        if ($customerId === null) {
+            return;
+        }
+
+        $customer = Customer::find($customerId);
+        if ($customer) {
+            $this->assertCustomerInActiveBusiness($customer);
+        }
+    }
+
+    /**
+     * Reject a supplier id explicitly tagged with another business type.
+     * A null id is skipped (the reference is optional).
+     */
+    protected function assertSupplierIdInActiveBusiness(?int $supplierId): void
+    {
+        if ($supplierId === null) {
+            return;
+        }
+
+        $type = \App\Models\Supplier::whereKey($supplierId)->value('business_type');
+        if (! $this->belongsToActiveBusiness($type)) {
+            abort(403, 'This supplier belongs to another business type.');
+        }
+    }
+
+    /**
+     * Reject a category id explicitly tagged with another business type.
+     * A null id is skipped (the reference is optional).
+     */
+    protected function assertCategoryIdInActiveBusiness(?int $categoryId): void
+    {
+        if ($categoryId === null) {
+            return;
+        }
+
+        $type = \App\Models\Category::whereKey($categoryId)->value('business_type');
+        if (! $this->belongsToActiveBusiness($type)) {
+            abort(403, 'This category belongs to another business type.');
+        }
+    }
 }

@@ -35,8 +35,8 @@ export default function PaymentsPage() {
             <th className={thCls}>{t('payments.type')}</th>
             <th className={thCls}>{t('payments.party')}</th>
             <th className={thCls}>{t('payments.reference')}</th>
-            <th className={`${thCls} text-right`}>{t('common.amount')}</th>
-            <th className={`${thCls} text-right`}>{t('payments.balanceAfter')}</th>
+            <th className={`${thCls} text-end`}>{t('common.amount')}</th>
+            <th className={`${thCls} text-end`}>{t('payments.balanceAfter')}</th>
           </tr>
         </thead>
         <tbody className="divide-y divide-slate-100">
@@ -50,8 +50,8 @@ export default function PaymentsPage() {
               </td>
               <td className={`${tdCls} font-medium text-slate-900`}>{p.party}</td>
               <td className={`${tdCls} text-slate-500`}>{p.reference || '—'}</td>
-              <td className={`${tdCls} text-right font-semibold text-emerald-600`}>{fmt(p.amount)}</td>
-              <td className={`${tdCls} text-right text-slate-500`}>{fmt(p.balance_after)}</td>
+              <td className={`${tdCls} text-end font-semibold text-emerald-600`}>{fmt(p.amount)}</td>
+              <td className={`${tdCls} text-end text-slate-500`}>{fmt(p.balance_after)}</td>
             </tr>
           ))}
         </tbody>

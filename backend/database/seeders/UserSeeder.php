@@ -3,14 +3,17 @@
 namespace Database\Seeders;
 
 use App\Models\User;
+use Database\Seeders\Concerns\ResolvesSeederCredential;
 use Illuminate\Database\Seeder;
 use Illuminate\Support\Facades\Hash;
 
 class UserSeeder extends Seeder
 {
+    use ResolvesSeederCredential;
+
     /**
-     * Create the default admin and cashier accounts. Credentials are
-     * overridable via .env so they are never hardcoded in production.
+     * Create the default admin and cashier accounts. Credentials come from
+     * .env; production refuses to run with a missing or weak password.
      */
     public function run(): void
     {
@@ -19,7 +22,7 @@ class UserSeeder extends Seeder
             [
                 'name' => 'Store Admin',
                 'phone' => env('ADMIN_PHONE', '+15550000001'),
-                'password' => Hash::make(env('ADMIN_PASSWORD', 'MarcoPolo#Admin1')),
+                'password' => Hash::make($this->seededCredential('ADMIN_PASSWORD', 'MarcoPolo#Admin1')),
                 'role' => 'admin',
                 'status' => 'active',
             ]
@@ -30,14 +33,14 @@ class UserSeeder extends Seeder
             [
                 'name' => 'Maya Johnson',
                 'phone' => env('CASHIER_PHONE', '+15550000002'),
-                'password' => Hash::make(env('CASHIER_PASSWORD', 'MarcoPolo#Cash1')),
+                'password' => Hash::make($this->seededCredential('CASHIER_PASSWORD', 'MarcoPolo#Cash1')),
                 'role' => 'cashier',
                 'status' => 'active',
             ]
         );
 
-        $this->command->info('Admin: '.$admin->email.' / '.env('ADMIN_PASSWORD', 'MarcoPolo#Admin1'));
-        $this->command->info('Cashier: '.$cashier->email.' / '.env('CASHIER_PASSWORD', 'MarcoPolo#Cash1'));
-        $this->command->warn('Change these passwords in production.');
+        // Never print passwords: deployment logs/terminal scrollback are often retained.
+        $this->command?->info('Admin: '.$admin->email);
+        $this->command?->info('Cashier: '.$cashier->email);
     }
 }

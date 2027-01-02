@@ -141,44 +141,44 @@ export default function FolioModal({ reservation, onClose, onSettled }) {
             <div className="overflow-x-auto">
               <table className="w-full text-sm">
                 <thead>
-                  <tr className="bg-slate-50 text-left text-xs uppercase tracking-wide text-slate-500">
+                  <tr className="bg-slate-50 text-start text-xs uppercase tracking-wide text-slate-500">
                     <th className="px-4 py-2.5">{t('common.product')}</th>
                     <th className="px-4 py-2.5">{t('common.category')}</th>
-                    <th className="px-4 py-2.5 text-right">{t('common.qty')}</th>
-                    <th className="px-4 py-2.5 text-right">{t('common.rate')}</th>
-                    <th className="px-4 py-2.5 text-right">{t('common.amount')}</th>
+                    <th className="px-4 py-2.5 text-end">{t('common.qty')}</th>
+                    <th className="px-4 py-2.5 text-end">{t('common.rate')}</th>
+                    <th className="px-4 py-2.5 text-end">{t('common.amount')}</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
                   <tr className="bg-slate-50/50">
                     <td className="px-4 py-2.5 font-medium text-slate-700">{t("folio.roomCharge")} ({folio.nights} × {fmt(folio.rate)})</td>
                     <td className="px-4 py-2.5 text-slate-500">{t('folio.room')}</td>
-                    <td className="px-4 py-2.5 text-right text-slate-500">{folio.nights}</td>
-                    <td className="px-4 py-2.5 text-right text-slate-500">{fmt(folio.rate)}</td>
-                    <td className="px-4 py-2.5 text-right font-semibold text-slate-800">{fmt(folio.room_charge)}</td>
+                    <td className="px-4 py-2.5 text-end text-slate-500">{folio.nights}</td>
+                    <td className="px-4 py-2.5 text-end text-slate-500">{fmt(folio.rate)}</td>
+                    <td className="px-4 py-2.5 text-end font-semibold text-slate-800">{fmt(folio.room_charge)}</td>
                   </tr>
                   {(folio.items || []).map((it) => (
                     <tr key={it.id}>
                       <td className="px-4 py-2.5 text-slate-700">{it.description}</td>
                       <td className="px-4 py-2.5 text-slate-500">{CATEGORY_KEYS[it.category] ? t(CATEGORY_KEYS[it.category]) : it.category}</td>
-                      <td className="px-4 py-2.5 text-right text-slate-500">{Number(it.quantity)}</td>
-                      <td className="px-4 py-2.5 text-right text-slate-500">{fmt(it.rate)}</td>
-                      <td className="px-4 py-2.5 text-right font-semibold text-slate-800">{fmt(it.amount)}</td>
+                      <td className="px-4 py-2.5 text-end text-slate-500">{Number(it.quantity)}</td>
+                      <td className="px-4 py-2.5 text-end text-slate-500">{fmt(it.rate)}</td>
+                      <td className="px-4 py-2.5 text-end font-semibold text-slate-800">{fmt(it.amount)}</td>
                     </tr>
                   ))}
                 </tbody>
                 <tfoot>
                   <tr className="border-t border-slate-200">
-                    <td colSpan="4" className="px-4 py-2.5 text-right font-semibold text-slate-600">{t("folio.grandTotal")}</td>
-                    <td className="px-4 py-2.5 text-right font-bold text-slate-900">{fmt(folio.grand_total)}</td>
+                    <td colSpan="4" className="px-4 py-2.5 text-end font-semibold text-slate-600">{t("folio.grandTotal")}</td>
+                    <td className="px-4 py-2.5 text-end font-bold text-slate-900">{fmt(folio.grand_total)}</td>
                   </tr>
                   <tr>
-                    <td colSpan="4" className="px-4 py-2 text-right text-slate-500">{t("folio.advancePaid")}</td>
-                    <td className="px-4 py-2 text-right text-slate-600">−{fmt(folio.advance_paid)}</td>
+                    <td colSpan="4" className="px-4 py-2 text-end text-slate-500">{t("folio.advancePaid")}</td>
+                    <td className="px-4 py-2 text-end text-slate-600">−{fmt(folio.advance_paid)}</td>
                   </tr>
                   <tr>
-                    <td colSpan="4" className="px-4 py-2 text-right font-semibold text-slate-700">{folio.status === 'paid' ? t('folio.paid') : t("folio.balanceDue")}</td>
-                    <td className="px-4 py-2 text-right font-bold text-navy">{fmt(folio.balance_due)}</td>
+                    <td colSpan="4" className="px-4 py-2 text-end font-semibold text-slate-700">{folio.status === 'paid' ? t('folio.paid') : t("folio.balanceDue")}</td>
+                    <td className="px-4 py-2 text-end font-bold text-navy">{fmt(folio.balance_due)}</td>
                   </tr>
                 </tfoot>
               </table>

@@ -55,7 +55,7 @@ function SortHeader({ label, k, sort, onSort, align = 'left' }) {
   const active = sort.key === k
   const dir = active ? sort.dir : 'asc'
   return (
-    <th className={`px-5 py-3 text-xs font-semibold uppercase tracking-wider text-slate-500 ${align === 'right' ? 'text-right' : 'text-left'}`} aria-sort={active ? (dir === 'asc' ? 'ascending' : 'descending') : 'none'}>
+    <th className={`px-5 py-3 text-xs font-semibold uppercase tracking-wider text-slate-500 ${align === 'right' ? 'text-end' : 'text-start'}`} aria-sort={active ? (dir === 'asc' ? 'ascending' : 'descending') : 'none'}>
       <button
         type="button"
         onClick={() => onSort(k)}
@@ -284,32 +284,32 @@ export default function RestaurantReportsPage() {
       { key: 'units_sold', label: qty },
       { key: 'revenue', label: rev, format: 'money' },
       { key: 'margin_percent', label: t('restReports.margin') },
-      { key: 'classification', label: 'Class' },
+      { key: 'classification', label: t('restReports.classification') },
     ]
     if (tab === 'prepTime') return [
-      { key: 'station_name', label: 'Station' },
-      { key: 'tickets', label: 'Tickets' },
-      { key: 'avg_prep_minutes', label: 'Avg prep' },
-      { key: 'max_prep_minutes', label: 'Max prep' },
+      { key: 'station_name', label: t('restReports.station') },
+      { key: 'tickets', label: t('restReports.tickets') },
+      { key: 'avg_prep_minutes', label: t('restReports.avgPrep') },
+      { key: 'max_prep_minutes', label: t('restReports.maxPrep') },
     ]
     if (tab === 'ingredients') return [
-      { key: 'product_name', label: 'Ingredient' },
-      { key: 'quantity_consumed', label: 'Consumed' },
-      { key: 'estimated_cost', label: 'Est. cost', format: 'money' },
+      { key: 'product_name', label: t('restReports.ingredient') },
+      { key: 'quantity_consumed', label: t('restReports.consumed') },
+      { key: 'estimated_cost', label: t('restReports.estimatedCost'), format: 'money' },
     ]
     if (tab === 'wastage') return [
       { key: 'product_name', label: item },
       { key: 'quantity', label: qty },
-      { key: 'reason', label: 'Reason' },
-      { key: 'value', label: 'Value', format: 'money' },
+      { key: 'reason', label: t('restReports.reason') },
+      { key: 'value', label: t('restReports.value'), format: 'money' },
       { key: 'entry_date', label: t('restReports.date') },
     ]
     if (tab === 'dailyClosing') return [
-      { key: 'method', label: 'Method' },
-      { key: 'amount', label: 'Amount', format: 'money' },
+      { key: 'method', label: t('restReports.method') },
+      { key: 'amount', label: t('restReports.amount'), format: 'money' },
     ]
     if (tab === 'branchPerf') return [
-      { key: 'branch_name', label: 'Branch' },
+      { key: 'branch_name', label: t('restReports.branch') },
       { key: 'orders_count', label: t('restReports.orders') },
       { key: 'sales', label: t('restReports.sales'), format: 'money' },
       { key: 'gross_profit', label: profit, format: 'money' },
@@ -413,15 +413,15 @@ export default function RestaurantReportsPage() {
             {/* Item-sales toolbar */}
             <div className="flex flex-wrap items-center gap-3 border-b border-slate-100 px-5 py-3">
               <div className="relative w-64">
-                <Icon name="search" className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
-                <input value={q} onChange={(e) => setQ(e.target.value)} placeholder={t('restReports.searchItems')} className={inputCls + ' pl-9'} />
+                <Icon name="search" className="absolute start-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+                <input value={q} onChange={(e) => setQ(e.target.value)} placeholder={t('restReports.searchItems')} className={inputCls + ' ps-9'} />
               </div>
               <p className="text-xs text-slate-400">{filteredItems.length} / {items.length}</p>
             </div>
             <div className="overflow-x-auto">
               <table className="w-full text-sm">
                 <thead>
-                  <tr className="bg-slate-50 text-left text-xs uppercase tracking-wide text-slate-500">
+                  <tr className="bg-slate-50 text-start text-xs uppercase tracking-wide text-slate-500">
                     <SortHeader label={t('restReports.item')} k="product_name" sort={sort} onSort={onSort} />
                     <SortHeader label={t('restReports.qty')} k="units_sold" sort={sort} onSort={onSort} align="right" />
                     <SortHeader label={t("restReports.revenue")} k="revenue" sort={sort} onSort={onSort} align="right" />
@@ -500,13 +500,13 @@ export default function RestaurantReportsPage() {
               <div className="overflow-x-auto">
                 <table className="w-full text-sm">
                   <thead>
-                    <tr className="bg-slate-50 text-left text-xs uppercase tracking-wide text-slate-500">
+                    <tr className="bg-slate-50 text-start text-xs uppercase tracking-wide text-slate-500">
                       <th className="px-5 py-3">{t('restReports.date')}</th>
-                      <th className="px-5 py-3 text-right">{t('restReports.orders')}</th>
-                      <th className="px-5 py-3 text-right">{t('restReports.sales')}</th>
-                      <th className="px-5 py-3 text-right">{t("restReports.foodCost")}</th>
-                      <th className="px-5 py-3 text-right">{t("restReports.profit")}</th>
-                      <th className="px-5 py-3 text-right">{t('restReports.margin')}</th>
+                      <th className="px-5 py-3 text-end">{t('restReports.orders')}</th>
+                      <th className="px-5 py-3 text-end">{t('restReports.sales')}</th>
+                      <th className="px-5 py-3 text-end">{t("restReports.foodCost")}</th>
+                      <th className="px-5 py-3 text-end">{t("restReports.profit")}</th>
+                      <th className="px-5 py-3 text-end">{t('restReports.margin')}</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
@@ -547,13 +547,13 @@ export default function RestaurantReportsPage() {
             <div className="overflow-x-auto">
               <table className="w-full text-sm">
                 <thead>
-                  <tr className="bg-slate-50 text-left text-xs uppercase tracking-wide text-slate-500">
+                  <tr className="bg-slate-50 text-start text-xs uppercase tracking-wide text-slate-500">
                     <th className="px-5 py-3">{t('restReports.rank')}</th>
                     <th className="px-5 py-3">{t('restReports.waiter')}</th>
-                    <th className="px-5 py-3 text-right">{t('restReports.orders')}</th>
-                    <th className="px-5 py-3 text-right">{t('restReports.sales')}</th>
-                    <th className="px-5 py-3 text-right">{t('restReports.avgOrderValue')}</th>
-                    <th className="px-5 py-3 text-right">{t('restReports.guestsServed')}</th>
+                    <th className="px-5 py-3 text-end">{t('restReports.orders')}</th>
+                    <th className="px-5 py-3 text-end">{t('restReports.sales')}</th>
+                    <th className="px-5 py-3 text-end">{t('restReports.avgOrderValue')}</th>
+                    <th className="px-5 py-3 text-end">{t('restReports.guestsServed')}</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
@@ -583,13 +583,13 @@ export default function RestaurantReportsPage() {
             <div className="overflow-x-auto">
               <table className="w-full text-sm">
                 <thead>
-                  <tr className="bg-slate-50 text-left text-xs uppercase tracking-wide text-slate-500">
+                  <tr className="bg-slate-50 text-start text-xs uppercase tracking-wide text-slate-500">
                     <th className="px-5 py-3">{t('restReports.table')}</th>
-                    <th className="px-5 py-3 text-right">{t('restReports.capacity')}</th>
-                    <th className="px-5 py-3 text-right">{t('restReports.turns')}</th>
-                    <th className="px-5 py-3 text-right">{t('restReports.revenue')}</th>
-                    <th className="px-5 py-3 text-right">{t('restReports.avgGuests')}</th>
-                    <th className="px-5 py-3 text-right">{t('restReports.avgOccupancyMin')}</th>
+                    <th className="px-5 py-3 text-end">{t('restReports.capacity')}</th>
+                    <th className="px-5 py-3 text-end">{t('restReports.turns')}</th>
+                    <th className="px-5 py-3 text-end">{t('restReports.revenue')}</th>
+                    <th className="px-5 py-3 text-end">{t('restReports.avgGuests')}</th>
+                    <th className="px-5 py-3 text-end">{t('restReports.avgOccupancyMin')}</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
@@ -600,7 +600,7 @@ export default function RestaurantReportsPage() {
                       <td className={moduleTdRight}><span className="font-semibold text-navy">{num(tb.turns)}</span></td>
                       <td className={moduleTdRight}>{money(tb.revenue)}</td>
                       <td className={moduleTdRight}>{num(tb.avg_guests)}</td>
-                      <td className={moduleTdRight}>{tb.avg_occupancy_minutes == null ? '—' : `${num(tb.avg_occupancy_minutes)} min`}</td>
+                      <td className={moduleTdRight}>{tb.avg_occupancy_minutes == null ? '—' : `${num(tb.avg_occupancy_minutes)} ${t('restReports.min')}`}</td>
                     </tr>
                   ))}
                 </tbody>
@@ -616,12 +616,12 @@ export default function RestaurantReportsPage() {
             <div className="overflow-x-auto">
               <table className="w-full text-sm">
                 <thead>
-                  <tr className="bg-slate-50 text-left text-xs uppercase tracking-wide text-slate-500">
+                  <tr className="bg-slate-50 text-start text-xs uppercase tracking-wide text-slate-500">
                     <th className="px-5 py-3">{t('restReports.category')}</th>
-                    <th className="px-5 py-3 text-right">{t('restReports.qty')}</th>
-                    <th className="px-5 py-3 text-right">{t('restReports.revenue')}</th>
-                    <th className="px-5 py-3 text-right">{t('restReports.foodCost')}</th>
-                    <th className="px-5 py-3 text-right">{t('restReports.profit')}</th>
+                    <th className="px-5 py-3 text-end">{t('restReports.qty')}</th>
+                    <th className="px-5 py-3 text-end">{t('restReports.revenue')}</th>
+                    <th className="px-5 py-3 text-end">{t('restReports.foodCost')}</th>
+                    <th className="px-5 py-3 text-end">{t('restReports.profit')}</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
@@ -642,7 +642,7 @@ export default function RestaurantReportsPage() {
       ) : tab === 'menuEng' && menuEng ? (
         <div className="space-y-4">
           <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">
-            {[['star', 'Star', 'emerald'], ['plough_horse', 'Plough-horse', 'navy'], ['puzzle', 'Puzzle', 'amber'], ['dog', 'Dog', 'crimson']].map(([k, label, tone]) => (
+            {[['star', t('restReports.star'), 'emerald'], ['plough_horse', t('restReports.ploughHorse'), 'navy'], ['puzzle', t('restReports.puzzle'), 'amber'], ['dog', t('restReports.dog'), 'crimson']].map(([k, label, tone]) => (
               <StatCard key={k} label={label} value={num(menuEng.summary?.[k])} tone={tone === 'emerald' ? 'emerald' : tone === 'crimson' ? 'crimson' : 'navy'} icon="grid" />
             ))}
           </div>
@@ -651,12 +651,12 @@ export default function RestaurantReportsPage() {
               <div className="overflow-x-auto">
                 <table className="w-full text-sm">
                   <thead>
-                    <tr className="bg-slate-50 text-left text-xs uppercase tracking-wide text-slate-500">
+                    <tr className="bg-slate-50 text-start text-xs uppercase tracking-wide text-slate-500">
                       <th className="px-5 py-3">{t('restReports.item')}</th>
-                      <th className="px-5 py-3 text-right">{t('restReports.qty')}</th>
-                      <th className="px-5 py-3 text-right">{t('restReports.revenue')}</th>
-                      <th className="px-5 py-3 text-right">{t('restReports.margin')}</th>
-                      <th className="px-5 py-3">Class</th>
+                      <th className="px-5 py-3 text-end">{t('restReports.qty')}</th>
+                      <th className="px-5 py-3 text-end">{t('restReports.revenue')}</th>
+                      <th className="px-5 py-3 text-end">{t('restReports.margin')}</th>
+                      <th className="px-5 py-3">{t('restReports.classification')}</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
@@ -680,20 +680,20 @@ export default function RestaurantReportsPage() {
           <div className="overflow-x-auto">
             <table className="w-full text-sm">
               <thead>
-                <tr className="bg-slate-50 text-left text-xs uppercase tracking-wide text-slate-500">
-                  <th className="px-5 py-3">Station</th>
-                  <th className="px-5 py-3 text-right">Tickets</th>
-                  <th className="px-5 py-3 text-right">Avg prep</th>
-                  <th className="px-5 py-3 text-right">Max prep</th>
+                <tr className="bg-slate-50 text-start text-xs uppercase tracking-wide text-slate-500">
+                  <th className="px-5 py-3">{t('restReports.station')}</th>
+                  <th className="px-5 py-3 text-end">{t('restReports.tickets')}</th>
+                  <th className="px-5 py-3 text-end">{t('restReports.avgPrep')}</th>
+                  <th className="px-5 py-3 text-end">{t('restReports.maxPrep')}</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
                 {toList(prepTime.stations).map((s) => (
                   <tr key={s.station_id ?? s.station_name} className="hover:bg-slate-50">
-                    <td className={moduleTd}><p className="font-medium">{s.station_name || 'Unassigned'}</p></td>
+                    <td className={moduleTd}><p className="font-medium">{s.station_name || t('restReports.unassigned')}</p></td>
                     <td className={moduleTdRight}>{num(s.tickets)}</td>
-                    <td className={moduleTdRight}>{s.avg_prep_minutes == null ? '—' : `${num(s.avg_prep_minutes)} min`}</td>
-                    <td className={moduleTdRight}>{s.max_prep_minutes == null ? '—' : `${num(s.max_prep_minutes)} min`}</td>
+                    <td className={moduleTdRight}>{s.avg_prep_minutes == null ? '—' : `${num(s.avg_prep_minutes)} ${t('restReports.min')}`}</td>
+                    <td className={moduleTdRight}>{s.max_prep_minutes == null ? '—' : `${num(s.max_prep_minutes)} ${t('restReports.min')}`}</td>
                   </tr>
                 ))}
               </tbody>
@@ -705,10 +705,10 @@ export default function RestaurantReportsPage() {
           <div className="overflow-x-auto">
             <table className="w-full text-sm">
               <thead>
-                <tr className="bg-slate-50 text-left text-xs uppercase tracking-wide text-slate-500">
-                  <th className="px-5 py-3">Ingredient</th>
-                  <th className="px-5 py-3 text-right">Consumed</th>
-                  <th className="px-5 py-3 text-right">Est. cost</th>
+                <tr className="bg-slate-50 text-start text-xs uppercase tracking-wide text-slate-500">
+                  <th className="px-5 py-3">{t('restReports.ingredient')}</th>
+                  <th className="px-5 py-3 text-end">{t('restReports.consumed')}</th>
+                  <th className="px-5 py-3 text-end">{t('restReports.estimatedCost')}</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
@@ -734,12 +734,12 @@ export default function RestaurantReportsPage() {
               <div className="overflow-x-auto">
                 <table className="w-full text-sm">
                   <thead>
-                    <tr className="bg-slate-50 text-left text-xs uppercase tracking-wide text-slate-500">
-                      <th className="px-5 py-3">Product</th>
-                      <th className="px-5 py-3 text-right">Qty</th>
-                      <th className="px-5 py-3">Reason</th>
-                      <th className="px-5 py-3 text-right">Value</th>
-                      <th className="px-5 py-3">Date</th>
+                    <tr className="bg-slate-50 text-start text-xs uppercase tracking-wide text-slate-500">
+                      <th className="px-5 py-3">{t('restReports.product')}</th>
+                      <th className="px-5 py-3 text-end">{t('restReports.qty')}</th>
+                      <th className="px-5 py-3">{t('restReports.reason')}</th>
+                      <th className="px-5 py-3 text-end">{t('restReports.value')}</th>
+                      <th className="px-5 py-3">{t('restReports.date')}</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
@@ -761,19 +761,19 @@ export default function RestaurantReportsPage() {
       ) : tab === 'dailyClosing' && dailyClosing ? (
         <div className="space-y-4">
           <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-5">
-            <StatCard label="Sales" value={money(dailyClosing.sales)} icon="finance" />
-            <StatCard label="Food cost" value={money(dailyClosing.food_cost)} tone="crimson" icon="purchase" />
-            <StatCard label="Gross profit" value={money(dailyClosing.gross_profit)} tone="emerald" icon="reports" />
-            <StatCard label="Tips" value={money(dailyClosing.tips)} icon="users" />
-            <StatCard label="Service charge" value={money(dailyClosing.service_charge)} icon="finance" />
+            <StatCard label={t('restReports.sales')} value={money(dailyClosing.sales)} icon="finance" />
+            <StatCard label={t('restReports.foodCost')} value={money(dailyClosing.food_cost)} tone="crimson" icon="purchase" />
+            <StatCard label={t('restReports.grossProfit')} value={money(dailyClosing.gross_profit)} tone="emerald" icon="reports" />
+            <StatCard label={t('restReports.tips')} value={money(dailyClosing.tips)} icon="users" />
+            <StatCard label={t('restReports.serviceCharge')} value={money(dailyClosing.service_charge)} icon="finance" />
           </div>
           <Card className="overflow-hidden">
             <div className="overflow-x-auto">
               <table className="w-full text-sm">
                 <thead>
-                  <tr className="bg-slate-50 text-left text-xs uppercase tracking-wide text-slate-500">
-                    <th className="px-5 py-3">Method</th>
-                    <th className="px-5 py-3 text-right">Amount</th>
+                  <tr className="bg-slate-50 text-start text-xs uppercase tracking-wide text-slate-500">
+                    <th className="px-5 py-3">{t('restReports.method')}</th>
+                    <th className="px-5 py-3 text-end">{t('restReports.amount')}</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
@@ -796,11 +796,11 @@ export default function RestaurantReportsPage() {
             <div className="overflow-x-auto">
               <table className="w-full text-sm">
                 <thead>
-                  <tr className="bg-slate-50 text-left text-xs uppercase tracking-wide text-slate-500">
-                    <th className="px-5 py-3">Branch</th>
-                    <th className="px-5 py-3 text-right">Orders</th>
-                    <th className="px-5 py-3 text-right">Sales</th>
-                    <th className="px-5 py-3 text-right">Gross profit</th>
+                  <tr className="bg-slate-50 text-start text-xs uppercase tracking-wide text-slate-500">
+                    <th className="px-5 py-3">{t('restReports.branch')}</th>
+                    <th className="px-5 py-3 text-end">{t('restReports.orders')}</th>
+                    <th className="px-5 py-3 text-end">{t('restReports.sales')}</th>
+                    <th className="px-5 py-3 text-end">{t('restReports.grossProfit')}</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
@@ -826,7 +826,7 @@ export default function RestaurantReportsPage() {
             <StatCard label={t('restReports.cancelled')} value={num(deliveryTotals.cancelled)} tone="crimson" icon="x" />
             <StatCard label={t('restReports.deliveryCharge')} value={money(deliveryTotals.delivery_charge)} icon="finance" />
             <StatCard label={t('restReports.riderFee')} value={money(deliveryTotals.rider_fee)} icon="users" />
-            <StatCard label={t('restReports.avgDeliveryMin')} value={deliveryTotals.avg_delivery_minutes == null ? '—' : `${num(deliveryTotals.avg_delivery_minutes)} min`} icon="history" />
+            <StatCard label={t('restReports.avgDeliveryMin')} value={deliveryTotals.avg_delivery_minutes == null ? '—' : `${num(deliveryTotals.avg_delivery_minutes)} ${t('restReports.min')}`} icon="history" />
           </div>
 
           {/* Status breakdown */}
@@ -845,13 +845,13 @@ export default function RestaurantReportsPage() {
               <div className="overflow-x-auto">
                 <table className="w-full text-sm">
                   <thead>
-                    <tr className="bg-slate-50 text-left text-xs uppercase tracking-wide text-slate-500">
+                    <tr className="bg-slate-50 text-start text-xs uppercase tracking-wide text-slate-500">
                       <th className="px-5 py-3">{t('restReports.rider')}</th>
-                      <th className="px-5 py-3 text-right">{t('restReports.deliveries')}</th>
-                      <th className="px-5 py-3 text-right">{t('restReports.delivered')}</th>
-                      <th className="px-5 py-3 text-right">{t('restReports.deliveryCharge')}</th>
-                      <th className="px-5 py-3 text-right">{t('restReports.riderFee')}</th>
-                      <th className="px-5 py-3 text-right">{t('restReports.avgDeliveryMin')}</th>
+                      <th className="px-5 py-3 text-end">{t('restReports.deliveries')}</th>
+                      <th className="px-5 py-3 text-end">{t('restReports.delivered')}</th>
+                      <th className="px-5 py-3 text-end">{t('restReports.deliveryCharge')}</th>
+                      <th className="px-5 py-3 text-end">{t('restReports.riderFee')}</th>
+                      <th className="px-5 py-3 text-end">{t('restReports.avgDeliveryMin')}</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
@@ -862,7 +862,7 @@ export default function RestaurantReportsPage() {
                         <td className={moduleTdRight}><span className="font-semibold text-emerald-600">{num(r.delivered_count)}</span></td>
                         <td className={moduleTdRight}>{money(r.delivery_charge)}</td>
                         <td className={moduleTdRight}>{money(r.rider_fee)}</td>
-                        <td className={moduleTdRight}>{r.avg_delivery_minutes == null ? '—' : `${num(r.avg_delivery_minutes)} min`}</td>
+                        <td className={moduleTdRight}>{r.avg_delivery_minutes == null ? '—' : `${num(r.avg_delivery_minutes)} ${t('restReports.min')}`}</td>
                       </tr>
                     ))}
                   </tbody>

@@ -14,13 +14,17 @@ class ProductVariant extends Model
 
     protected $fillable = [
         'product_id',
+        'device_model_id',
         'name',
         'size',
         'color',
+        'ram',
+        'storage',
         'sku',
         'barcode',
         'price',
         'purchase_price',
+        'discount_percent',
         'stock_quantity',
         'is_active',
     ];
@@ -28,6 +32,7 @@ class ProductVariant extends Model
     protected $casts = [
         'price' => 'decimal:2',
         'purchase_price' => 'decimal:2',
+        'discount_percent' => 'decimal:2',
         'stock_quantity' => 'integer',
         'is_active' => 'boolean',
     ];

@@ -241,7 +241,7 @@ export default function QuotationsPage() {
               {t(a.tk)}
             </button>
           ))}
-          <button type="button" onClick={() => setBulkStatus('')} className="ml-auto text-xs text-slate-400 hover:text-slate-600">{t('common.cancel')}</button>
+          <button type="button" onClick={() => setBulkStatus('')} className="ms-auto text-xs text-slate-400 hover:text-slate-600">{t('common.cancel')}</button>
         </div>
       )}
 
@@ -252,11 +252,11 @@ export default function QuotationsPage() {
             <th className={thCls}>{t('quotations.no')}</th>
             <th className={thCls}>{t('quotations.customer')}</th>
             <th className={thCls}>{t('common.date')}</th>
-            <th className={`${thCls} text-right`}>{t('orders.items')}</th>
-            <th className={`${thCls} text-right`}>{t('common.total')}</th>
+            <th className={`${thCls} text-end`}>{t('orders.items')}</th>
+            <th className={`${thCls} text-end`}>{t('common.total')}</th>
             <th className={thCls}>{t('quotations.validUntil')}</th>
             <th className={thCls}>{t('common.status')}</th>
-            <th className={`${thCls} text-right`}>{t('common.actions')}</th>
+            <th className={`${thCls} text-end`}>{t('common.actions')}</th>
           </tr>
         </thead>
         <tbody className="divide-y divide-slate-100">
@@ -266,25 +266,25 @@ export default function QuotationsPage() {
               <td className={`${tdCls} font-semibold text-navy`}>{q.quotation_number}</td>
               <td className={`${tdCls} font-medium text-slate-900`}>{q.customer || t('quotations.walkIn')}</td>
               <td className={`${tdCls} text-slate-500`}>{dt(q.created_at)}</td>
-              <td className={`${tdCls} text-right`}>{q.items_count}</td>
-              <td className={`${tdCls} text-right font-bold`}>{fmt(q.total)}</td>
+              <td className={`${tdCls} text-end`}>{q.items_count}</td>
+              <td className={`${tdCls} text-end font-bold`}>{fmt(q.total)}</td>
               <td className={`${tdCls} text-slate-500`}>{q.valid_until ? dt(q.valid_until) : '—'}</td>
               <td className={tdCls}><StatusBadge value={q.status} /></td>
-              <td className={`${tdCls} text-right whitespace-nowrap`}>
-                <button onClick={() => setDetail(q)} className="text-xs font-semibold text-navy hover:underline mr-3">{t('common.view')}</button>
-                {q.status !== 'converted' && <button onClick={() => openEdit(q)} className="text-xs font-semibold text-navy hover:underline mr-3">{t('common.edit')}</button>}
+              <td className={`${tdCls} text-end whitespace-nowrap`}>
+                <button onClick={() => setDetail(q)} className="text-xs font-semibold text-navy hover:underline me-3">{t('common.view')}</button>
+                {q.status !== 'converted' && <button onClick={() => openEdit(q)} className="text-xs font-semibold text-navy hover:underline me-3">{t('common.edit')}</button>}
                 {q.status !== 'converted' && (
-                  <select value="" onChange={(e) => { if (e.target.value) setStatus(q.id, e.target.value) }} className="mr-3 rounded-lg border border-slate-200 px-1.5 py-1 text-xs">
+                  <select value="" onChange={(e) => { if (e.target.value) setStatus(q.id, e.target.value) }} className="me-3 rounded-lg border border-slate-200 px-1.5 py-1 text-xs">
                     <option value="">{t('quotations.statusSelect')}</option>
                     {STATUS_ACTIONS.map((a) => <option key={a.value} value={a.value}>{t(a.tk)}</option>)}
                   </select>
                 )}
                 {q.status !== 'converted' && (
-                  <button onClick={() => setConverting(q)} className="text-xs font-semibold text-emerald-700 hover:underline mr-3">{t('quotations.convert')}</button>
+                  <button onClick={() => setConverting(q)} className="text-xs font-semibold text-emerald-700 hover:underline me-3">{t('quotations.convert')}</button>
                 )}
                 {q.status !== 'converted' && (confirmDelete === q.id ? (
                   <>
-                    <button onClick={() => destroy(q.id)} disabled={busy} className="text-xs font-semibold text-crimson-600 mr-2">{t('common.confirm')}</button>
+                    <button onClick={() => destroy(q.id)} disabled={busy} className="text-xs font-semibold text-crimson-600 me-2">{t('common.confirm')}</button>
                     <button onClick={() => setConfirmDelete(null)} className="text-xs text-slate-500">{t('common.cancel')}</button>
                   </>
                 ) : (
@@ -350,7 +350,7 @@ export default function QuotationsPage() {
                   </select>
                   <input type="number" step="0.01" min="0" value={l.unit_price} onChange={(e) => setLine(l.key, { unit_price: e.target.value })} className={`${inputCls} col-span-2`} placeholder={t('common.price')} />
                   <input type="number" min="1" step="1" value={l.quantity} onChange={(e) => setLine(l.key, { quantity: e.target.value })} className={`${inputCls} col-span-2`} placeholder={t('held.qty')} />
-                  <span className="col-span-1 text-right text-sm font-semibold">{fmt((Number(l.quantity) || 0) * (Number(l.unit_price) || 0))}</span>
+                  <span className="col-span-1 text-end text-sm font-semibold">{fmt((Number(l.quantity) || 0) * (Number(l.unit_price) || 0))}</span>
                   <button type="button" onClick={() => removeLine(l.key)} disabled={lines.length === 1} className="col-span-1 text-slate-300 hover:text-crimson-600"><Icon name="trash" className="h-4 w-4" /></button>
                 </div>
               ))}
@@ -386,16 +386,16 @@ export default function QuotationsPage() {
             <TableShell>
               <thead>
                 <tr className="border-b border-slate-100 bg-slate-50/60">
-                  <th className={thCls}>{t('common.product')}</th><th className={`${thCls} text-right`}>{t('held.qty')}</th><th className={`${thCls} text-right`}>{t('common.price')}</th><th className={`${thCls} text-right`}>{t('held.line')}</th>
+                  <th className={thCls}>{t('common.product')}</th><th className={`${thCls} text-end`}>{t('held.qty')}</th><th className={`${thCls} text-end`}>{t('common.price')}</th><th className={`${thCls} text-end`}>{t('held.line')}</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
                 {(detail.items || []).map((it, i) => (
                   <tr key={i}>
                     <td className={`${tdCls} font-medium text-slate-800`}>{it.name || `#${it.product_id}`}</td>
-                    <td className={`${tdCls} text-right`}>{it.quantity}</td>
-                    <td className={`${tdCls} text-right`}>{fmt(it.unit_price)}</td>
-                    <td className={`${tdCls} text-right font-semibold`}>{fmt(it.line_total)}</td>
+                    <td className={`${tdCls} text-end`}>{it.quantity}</td>
+                    <td className={`${tdCls} text-end`}>{fmt(it.unit_price)}</td>
+                    <td className={`${tdCls} text-end font-semibold`}>{fmt(it.line_total)}</td>
                   </tr>
                 ))}
               </tbody>

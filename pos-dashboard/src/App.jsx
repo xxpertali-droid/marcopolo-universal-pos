@@ -9,7 +9,9 @@ import ProtectedRoute from './components/ProtectedRoute.jsx'
 import RequireModule from './components/RequireModule.jsx'
 import HomeRedirect from './components/HomeRedirect.jsx'
 import Login from './components/Login.jsx'
+import { ForgotPassword, ResetPassword } from './components/PasswordReset.jsx'
 import AppErrorBoundary from './components/AppErrorBoundary.jsx'
+import NoAccessPage from './pages/NoAccessPage.jsx'
 
 // Admin console shell (kept static — the frame is needed on first paint; the
 // pages it renders are code-split below).
@@ -75,11 +77,18 @@ const CateringLayout = lazy(() => import('./pages/admin/catering/CateringLayout.
 const CateringDashboard = lazy(() => import('./pages/admin/catering/CateringDashboard.jsx'))
 const EnquiriesPage = lazy(() => import('./pages/admin/catering/EnquiriesPage.jsx'))
 const MenuTemplatesPage = lazy(() => import('./pages/admin/catering/MenuTemplatesPage.jsx'))
+const CateringCalendarPage = lazy(() => import('./pages/admin/catering/CateringCalendarPage.jsx'))
+const CateringSetupPage = lazy(() => import('./pages/admin/catering/CateringSetupPage.jsx'))
+const CateringCostingPage = lazy(() => import('./pages/admin/catering/CateringCostingPage.jsx'))
+const CateringProductionPage = lazy(() => import('./pages/admin/catering/CateringProductionPage.jsx'))
+const CateringBillingPage = lazy(() => import('./pages/admin/catering/CateringBillingPage.jsx'))
+const CateringReportsPage = lazy(() => import('./pages/admin/catering/CateringReportsPage.jsx'))
 const GroceryPage = lazy(() => import('./pages/admin/GroceryPage.jsx'))
 const RetailPage = lazy(() => import('./pages/admin/RetailPage.jsx'))
 const ElectronicsPage = lazy(() => import('./pages/admin/ElectronicsPage.jsx'))
 const WholesalePage = lazy(() => import('./pages/admin/WholesalePage.jsx'))
 const GarmentsPage = lazy(() => import('./pages/admin/GarmentsPage.jsx'))
+const GeneralPage = lazy(() => import('./pages/admin/GeneralPage.jsx'))
 const BackupRestorePage = lazy(() => import('./pages/admin/BackupRestorePage.jsx'))
 const AuditLogsPage = lazy(() => import('./pages/admin/AuditLogsPage.jsx'))
 const SetupWizardPage = lazy(() => import('./pages/admin/SetupWizardPage.jsx'))
@@ -106,6 +115,9 @@ export default function App() {
         <Suspense fallback={<PageLoader />}>
         <Routes>
           <Route path="/login" element={<Login />} />
+          <Route path="/forgot-password" element={<ForgotPassword />} />
+          <Route path="/reset-password" element={<ResetPassword />} />
+          <Route path="/no-access" element={<NoAccessPage />} />
           <Route path="/" element={<HomeRedirect />} />
 
           {/* Dedicated cashier POS — accessible to cashiers and admins */}
@@ -143,18 +155,25 @@ export default function App() {
               <Route path="bakery" element={<RequireModule module="cake_orders"><BakeryPage /></RequireModule>} />
               <Route path="medical" element={<RequireModule module="prescriptions"><MedicalPage /></RequireModule>} />
               <Route path="hotel" element={<RequireModule module="rooms"><HotelPage /></RequireModule>} />
-              <Route path="catering" element={<RequireModule module="events"><CateringLayout /></RequireModule>}>
+              <Route path="catering" element={<RequireModule module="bulk_menus"><CateringLayout /></RequireModule>}>
                 <Route index element={<Navigate to="dashboard" replace />} />
                 <Route path="dashboard" element={<CateringDashboard />} />
                 <Route path="enquiries" element={<EnquiriesPage />} />
                 <Route path="events" element={<CateringPage />} />
+                <Route path="calendar" element={<CateringCalendarPage />} />
+                <Route path="setup" element={<CateringSetupPage />} />
+                <Route path="costing" element={<CateringCostingPage />} />
+                <Route path="production" element={<CateringProductionPage />} />
+                <Route path="billing" element={<CateringBillingPage />} />
+                <Route path="reports" element={<CateringReportsPage />} />
                 <Route path="menu-templates" element={<RequireModule module="bulk_menus"><MenuTemplatesPage /></RequireModule>} />
               </Route>
               <Route path="grocery" element={<RequireModule module="grocery_store"><GroceryPage /></RequireModule>} />
               <Route path="retail" element={<RequireModule module="retail_store"><RetailPage /></RequireModule>} />
               <Route path="electronics" element={<RequireModule module="electronics_store"><ElectronicsPage /></RequireModule>} />
               <Route path="wholesale" element={<RequireModule module="wholesale_store"><WholesalePage /></RequireModule>} />
-              <Route path="garments" element={<RequireModule module="variant_matrix"><GarmentsPage /></RequireModule>} />
+              <Route path="garments" element={<RequireModule module="garments_store"><GarmentsPage /></RequireModule>} />
+              <Route path="general" element={<RequireModule module="service_orders"><GeneralPage /></RequireModule>} />
 
               {/* Inventory */}
               <Route path="products" element={<ProductsPage />} />

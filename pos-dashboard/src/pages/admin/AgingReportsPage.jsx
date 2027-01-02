@@ -23,14 +23,14 @@ function AgingTable({ title, total, rows, columns, emptyLabel, tone }) {
         <div className="overflow-x-auto">
           <table className="w-full text-sm">
             <thead>
-              <tr className="bg-slate-50 text-left text-xs uppercase tracking-wide text-slate-500">
+              <tr className="bg-slate-50 text-start text-xs uppercase tracking-wide text-slate-500">
                 <th className="px-5 py-3">{t('aging.party')}</th>
                 <th className="px-5 py-3">{t('aging.phone')}</th>
-                <th className="px-5 py-3 text-right">{t('aging.current')}</th>
-                <th className="px-5 py-3 text-right">31–60 {t('aging.days')}</th>
-                <th className="px-5 py-3 text-right">61–90 {t('aging.days')}</th>
-                <th className="px-5 py-3 text-right">90+ {t('aging.days')}</th>
-                <th className="px-5 py-3 text-right">{t('aging.total')}</th>
+                <th className="px-5 py-3 text-end">{t('aging.current')}</th>
+                <th className="px-5 py-3 text-end">31–60 {t('aging.days')}</th>
+                <th className="px-5 py-3 text-end">61–90 {t('aging.days')}</th>
+                <th className="px-5 py-3 text-end">90+ {t('aging.days')}</th>
+                <th className="px-5 py-3 text-end">{t('aging.total')}</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
@@ -38,11 +38,11 @@ function AgingTable({ title, total, rows, columns, emptyLabel, tone }) {
                 <tr key={r.id}>
                   <td className="px-5 py-3 font-medium">{r.name}</td>
                   <td className="px-5 py-3 text-slate-500">{r.phone || '—'}</td>
-                  <td className="px-5 py-3 text-right">{fmt(r.current)}</td>
-                  <td className="px-5 py-3 text-right">{fmt(r.days_31_60)}</td>
-                  <td className="px-5 py-3 text-right">{fmt(r.days_61_90)}</td>
-                  <td className="px-5 py-3 text-right">{fmt(r.days_90_plus)}</td>
-                  <td className="px-5 py-3 text-right font-semibold">{fmt(r.total)}</td>
+                  <td className="px-5 py-3 text-end">{fmt(r.current)}</td>
+                  <td className="px-5 py-3 text-end">{fmt(r.days_31_60)}</td>
+                  <td className="px-5 py-3 text-end">{fmt(r.days_61_90)}</td>
+                  <td className="px-5 py-3 text-end">{fmt(r.days_90_plus)}</td>
+                  <td className="px-5 py-3 text-end font-semibold">{fmt(r.total)}</td>
                 </tr>
               ))}
             </tbody>

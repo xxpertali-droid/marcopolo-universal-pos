@@ -167,7 +167,9 @@ class PharmacyReportController extends Controller
             ->join('products as p', 'p.id', '=', 'pi.product_id')
             ->join('suppliers as s', 's.id', '=', 'pu.supplier_id')
             ->where('p.business_type', $type)
-            ->where('pu.business_type', $type)
+            // Purchases have no business_type column — scope via the supplier
+            // (untagged legacy suppliers stay shared, matching activeBusinessScope).
+            ->where(fn ($q) => $q->where('s.business_type', $type)->orWhereNull('s.business_type'))
             ->whereBetween('pu.purchase_date', [$from->toDateString(), $to->toDateString()])
             ->groupBy('s.id', 's.name')
             ->selectRaw('s.id, s.name,
@@ -198,7 +200,8 @@ class PharmacyReportController extends Controller
         $type = Setting::activeBusinessType();
 
         $rows = DB::table('purchases as pu')
-            ->where('pu.business_type', $type)
+            // Purchases have no business_type column; the whereExists below
+            // scopes each purchase by its items' product business_type.
             ->whereBetween('pu.purchase_date', [$from->toDateString(), $to->toDateString()])
             ->whereExists(function ($q) use ($type) {
                 $q->select(DB::raw(1))
@@ -397,6 +400,209 @@ class PharmacyReportController extends Controller
             ]);
 
         return $this->ok(['from' => $from, 'to' => $to, 'rows' => $rows], 'Controlled drug register');
+    }
+
+    /**
+     * Salt-wise report: current inventory and sales grouped by the active
+     * ingredient (generic_name). A salt with no current stock but recent sales
+     * still appears (sales-only row); a salt with stock but no sales shows zero
+     * movement. Uncategorised products (no generic_name) group under
+     * "Uncategorised".
+     */
+    public function saltWise(Request $request)
+    {
+        [$from, $to] = $this->range($request);
+        $type = Setting::activeBusinessType();
+        $days = min(max((int) $request->input('near_days', 30), 1), 365);
+        $today = now()->startOfDay();
+
+        // Current inventory grouped by salt.
+        $inventory = ProductBatch::query()
+            ->whereHas('product', fn ($q) => $q->where('business_type', $type))
+            ->where('quantity', '>', 0)
+            ->with('product:id,name,generic_name,purchase_price')
+            ->get()
+            ->groupBy(fn ($b) => ($b->product?->generic_name ?: '') !== '' ? $b->product->generic_name : 'Uncategorised')
+            ->map(function ($batches) use ($today, $days) {
+                return [
+                    'salt' => $batches->first()->product?->generic_name ?: 'Uncategorised',
+                    'products' => $batches->pluck('product_id')->unique()->count(),
+                    'batches' => $batches->count(),
+                    'quantity' => round((float) $batches->sum('quantity'), 3),
+                    'stock_value' => round((float) $batches->sum(
+                        fn ($b) => (float) $b->quantity * (float) ($b->cost_price ?? $b->product?->purchase_price ?? 0)
+                    ), 2),
+                    'near_expiry_batches' => $batches->filter(fn ($b) => $b->expiry_date && $b->expiry_date->between($today, $today->copy()->addDays($days)))->count(),
+                    'expired_batches' => $batches->filter(fn ($b) => $b->expiry_date && $b->expiry_date->lt($today))->count(),
+                ];
+            })->values();
+
+        // Sales grouped by salt in the window (paid orders only, business-scoped).
+        $sales = DB::table('pos_order_items as oi')
+            ->join('pos_orders as o', 'o.id', '=', 'oi.pos_order_id')
+            ->join('products as p', 'p.id', '=', 'oi.product_id')
+            ->where('o.status', 'paid')
+            ->where('o.business_type', $type)
+            ->where('p.business_type', $type)
+            ->whereBetween('o.created_at', [$from, $to])
+            ->groupBy(DB::raw("COALESCE(NULLIF(p.generic_name, ''), 'Uncategorised')"))
+            ->selectRaw("COALESCE(NULLIF(p.generic_name, ''), 'Uncategorised') as salt, SUM(oi.quantity) as units_sold, SUM(oi.line_total) as revenue")
+            ->get()
+            ->mapWithKeys(fn ($r) => [$r->salt => [
+                'units_sold' => round((float) $r->units_sold, 3),
+                'sales_revenue' => round((float) $r->revenue, 2),
+            ]]);
+
+        $rows = $inventory->map(function ($row) use ($sales) {
+            $s = $sales->get($row['salt'], null);
+
+            return array_merge($row, [
+                'units_sold' => $s['units_sold'] ?? 0,
+                'sales_revenue' => $s['sales_revenue'] ?? 0,
+            ]);
+        });
+
+        // Salts with only sales (no current stock) still appear.
+        $seen = $rows->pluck('salt')->all();
+        foreach ($sales as $salt => $s) {
+            if (! in_array($salt, $seen, true)) {
+                $rows->push([
+                    'salt' => $salt, 'products' => 0, 'batches' => 0, 'quantity' => 0,
+                    'stock_value' => 0, 'near_expiry_batches' => 0, 'expired_batches' => 0,
+                    'units_sold' => $s['units_sold'], 'sales_revenue' => $s['sales_revenue'],
+                ]);
+            }
+        }
+
+        $rows = $rows->sortByDesc('stock_value')->values();
+
+        return $this->ok([
+            'from' => $from,
+            'to' => $to,
+            'near_days' => $days,
+            'rows' => $rows,
+            'totals' => [
+                'stock_value' => round((float) $rows->sum('stock_value'), 2),
+                'sales_revenue' => round((float) $rows->sum('sales_revenue'), 2),
+                'units_sold' => round((float) $rows->sum('units_sold'), 3),
+            ],
+        ], 'Salt-wise report');
+    }
+
+    /**
+     * Tiered expiry report: splits expiring stock into actionable bands so a
+     * pharmacist can prioritise — expired, critical (0-7 days), warning
+     * (8-30 days) and upcoming (31-90 days). Each band carries its own units
+     * and stock value.
+     */
+    public function tieredExpiry(Request $request)
+    {
+        $today = now()->startOfDay();
+        $type = Setting::activeBusinessType();
+
+        $base = ProductBatch::query()
+            ->whereHas('product', fn ($q) => $q->where('business_type', $type))
+            ->where('quantity', '>', 0)
+            ->whereNotNull('expiry_date')
+            ->with('product:id,name,generic_name,purchase_price,selling_price')
+            ->orderBy('expiry_date');
+
+        $expired = (clone $base)->where('expiry_date', '<', $today)->get()->map(fn ($b) => $this->batchRow($b));
+        $critical = (clone $base)->whereBetween('expiry_date', [$today, $today->copy()->addDays(7)])->get()->map(fn ($b) => $this->batchRow($b));
+        $warning = (clone $base)->whereBetween('expiry_date', [$today->copy()->addDays(8), $today->copy()->addDays(30)])->get()->map(fn ($b) => $this->batchRow($b));
+        $upcoming = (clone $base)->whereBetween('expiry_date', [$today->copy()->addDays(31), $today->copy()->addDays(90)])->get()->map(fn ($b) => $this->batchRow($b));
+
+        $tiers = [
+            'expired' => ['label' => 'Expired', 'batches' => $expired],
+            'critical' => ['label' => '0-7 days', 'batches' => $critical],
+            'warning' => ['label' => '8-30 days', 'batches' => $warning],
+            'upcoming' => ['label' => '31-90 days', 'batches' => $upcoming],
+        ];
+
+        foreach ($tiers as $key => &$tier) {
+            $tier['units'] = round((float) $tier['batches']->sum('quantity'), 3);
+            $tier['value'] = round((float) $tier['batches']->sum('valuation'), 2);
+        }
+        unset($tier);
+
+        $totalUnits = round(array_sum(array_column($tiers, 'units')), 3);
+        $totalValue = round(array_sum(array_column($tiers, 'value')), 2);
+
+        return $this->ok([
+            'generated_at' => now()->toIso8601String(),
+            'tiers' => $tiers,
+            'totals' => ['units' => $totalUnits, 'value' => $totalValue],
+        ], 'Tiered expiry report');
+    }
+
+    /**
+     * DRAP-style regulatory summary (Drug Regulatory Authority of Pakistan).
+     *
+     * A single compliance snapshot: medicines by therapeutic category, batch
+     * and expiry position, controlled-substance exposure, supplier/purchase
+     * activity and inventory valuation — all scoped to the active business and
+     * computed from real records.
+     */
+    public function drapReport(Request $request)
+    {
+        $type = Setting::activeBusinessType();
+        $today = now()->startOfDay();
+        $nearDays = min(max((int) $request->input('near_days', 30), 1), 365);
+
+        // Medicines by category.
+        $products = Product::where('business_type', $type)->with('category:id,name')->get();
+        $byCategory = $products->groupBy(fn ($p) => $p->category?->name ?: 'Uncategorised')
+            ->map(fn ($rows) => [
+                'category' => $rows->first()->category?->name ?: 'Uncategorised',
+                'products' => $rows->count(),
+                'controlled' => $rows->where('is_controlled', true)->count(),
+            ])->values();
+
+        // Batch + expiry position.
+        $batches = ProductBatch::whereHas('product', fn ($q) => $q->where('business_type', $type))
+            ->with('product:id,purchase_price,is_controlled')
+            ->where('quantity', '>', 0)
+            ->get();
+        $stockValue = round((float) $batches->sum(fn ($b) => (float) $b->quantity * (float) ($b->cost_price ?? $b->product?->purchase_price ?? 0)), 2);
+        $expiredUnits = (float) $batches->where('expiry_date', '<', $today)->sum('quantity');
+        $nearExpiryUnits = (float) $batches->filter(fn ($b) => $b->expiry_date && $b->expiry_date->between($today, $today->copy()->addDays($nearDays)))->sum('quantity');
+        $controlledUnits = (float) $batches->where('product.is_controlled', true)->sum('quantity');
+
+        // Purchase / supplier activity — scoped through the supplier's vertical
+        // (purchases carries no business_type column; the supplier does).
+        $purchaseAgg = DB::table('purchases')
+            ->join('suppliers', 'suppliers.id', '=', 'purchases.supplier_id')
+            ->where('suppliers.business_type', $type)
+            ->selectRaw('COUNT(DISTINCT purchases.id) as purchase_count, COALESCE(SUM(purchases.total), 0) as purchase_value, COUNT(DISTINCT purchases.supplier_id) as supplier_count')
+            ->first();
+        $supplierCount = Supplier::where('business_type', $type)->count();
+
+        // Controlled-dispensing activity (real dispensed entries).
+        $dispensedCount = ControlledDrugEntry::whereHas('product', fn ($q) => $q->where('business_type', $type))->count();
+
+        return $this->ok([
+            'generated_at' => now()->toIso8601String(),
+            'business_type' => $type,
+            'near_days' => $nearDays,
+            'by_category' => $byCategory,
+            'inventory' => [
+                'product_count' => $products->count(),
+                'batch_count' => $batches->count(),
+                'stock_units' => round((float) $batches->sum('quantity'), 3),
+                'stock_value' => $stockValue,
+                'expired_units' => round($expiredUnits, 3),
+                'near_expiry_units' => round($nearExpiryUnits, 3),
+                'controlled_products' => $products->where('is_controlled', true)->count(),
+                'controlled_units' => round($controlledUnits, 3),
+            ],
+            'purchases' => [
+                'count' => (int) $purchaseAgg->purchase_count,
+                'value' => round((float) $purchaseAgg->purchase_value, 2),
+                'supplier_count' => (int) $purchaseAgg->supplier_count,
+            ],
+            'suppliers_registered' => $supplierCount,
+            'controlled_dispensed_entries' => $dispensedCount,
+        ], 'DRAP-style report');
     }
 
     // ------------------------------------------------------------------

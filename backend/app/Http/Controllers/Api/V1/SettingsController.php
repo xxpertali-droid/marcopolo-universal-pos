@@ -203,6 +203,17 @@ class SettingsController extends Controller
             'module_overrides.*' => 'boolean',
         ]);
 
+        // Changing the global business type is a system-level operation — only
+        // the super owner may do it (server-side enforcement, not just the UI gate).
+        // Checked BEFORE any write so a rejected request persists nothing.
+        if (array_key_exists('business_type', $data)
+            && ! \App\Support\RoleHierarchy::satisfies($request->user()->role, 'super_owner')) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Only the super owner can change the business type.',
+            ], 403);
+        }
+
         if (array_key_exists('module_overrides', $data)) {
             // Validate the override keys: only known module keys may be toggled,
             // so a typo'd or invented module can never be persisted (it would
@@ -225,16 +236,6 @@ class SettingsController extends Controller
                 array_map('boolval', $data['module_overrides'])
             );
             Setting::set('module_overrides', json_encode($current));
-        }
-
-        // Changing the global business type is a system-level operation — only
-        // the super owner may do it (server-side enforcement, not just the UI gate).
-        if (array_key_exists('business_type', $data)
-            && ! \App\Support\RoleHierarchy::satisfies($request->user()->role, 'super_owner')) {
-            return response()->json([
-                'success' => false,
-                'message' => 'Only the super owner can change the business type.',
-            ], 403);
         }
 
         // An explicit currency choice that DIFFERS from the stored one is a

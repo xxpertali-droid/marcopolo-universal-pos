@@ -76,6 +76,9 @@ class QuotationController extends Controller
             'notes' => 'nullable|string|max:1000',
         ]);
 
+        $this->assertItemsProductsInActiveBusiness($data['items'] ?? []);
+        $this->assertCustomerIdInActiveBusiness(isset($data['customer_id']) ? (int) $data['customer_id'] : null);
+
         try {
             [$subtotal, $discount, $tax, $total, $items] = $this->compute($data['items'], $data['discount'] ?? 0);
             $quotation = Quotation::create([
@@ -123,6 +126,9 @@ class QuotationController extends Controller
             'valid_until' => 'nullable|date',
             'notes' => 'nullable|string|max:1000',
         ]);
+
+        $this->assertItemsProductsInActiveBusiness($data['items'] ?? []);
+        $this->assertCustomerIdInActiveBusiness(isset($data['customer_id']) ? (int) $data['customer_id'] : null);
 
         try {
             [$subtotal, $discount, $tax, $total, $items] = $this->compute($data['items'], $data['discount'] ?? 0);

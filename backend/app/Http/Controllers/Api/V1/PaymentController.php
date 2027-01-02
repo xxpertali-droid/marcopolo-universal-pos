@@ -2,12 +2,14 @@
 
 namespace App\Http\Controllers\Api\V1;
 
+use App\Http\Controllers\Concerns\GuardsBusinessType;
 use App\Http\Controllers\Controller;
 use App\Models\Customer;
 use App\Models\CustomerLedgerEntry;
 use App\Models\Payment;
 use App\Models\PaymentMethod;
 use App\Models\PosOrder;
+use App\Models\Setting;
 use App\Models\Supplier;
 use App\Models\SupplierLedgerEntry;
 use App\Services\PaymentService;
@@ -16,6 +18,8 @@ use Illuminate\Support\Facades\DB;
 
 class PaymentController extends Controller
 {
+    use GuardsBusinessType;
+
     /**
      * Tender methods available to the POS (cash, card, bank transfer, mobile
      * wallet, credit...). Both roles.
@@ -42,6 +46,8 @@ class PaymentController extends Controller
      */
     public function store(Request $request, PosOrder $order)
     {
+        $this->assertInActiveBusiness($order);
+
         if (in_array($order->status, ['refunded', 'voided'], true)) {
             return response()->json([
                 'success' => false,
@@ -68,7 +74,8 @@ class PaymentController extends Controller
                     $order,
                     $data['payments'],
                     $register?->id,
-                    $request->user()->id
+                    $request->user()->id,
+                    postLedger: true
                 );
             });
         } catch (\Illuminate\Validation\ValidationException $e) {
@@ -91,6 +98,8 @@ class PaymentController extends Controller
      */
     public function forOrder(Request $request, PosOrder $order)
     {
+        $this->assertInActiveBusiness($order);
+
         return response()->json([
             'success' => true,
             'message' => 'Order payments retrieved',
@@ -105,6 +114,7 @@ class PaymentController extends Controller
     {
         $customerPayments = CustomerLedgerEntry::with('customer:id,name')
             ->where('type', 'payment')
+            ->whereHas('customer', fn ($q) => $q->where(Setting::activeBusinessScope()))
             ->latest()
             ->limit(50)
             ->get()
@@ -121,6 +131,7 @@ class PaymentController extends Controller
 
         $supplierPayments = SupplierLedgerEntry::with('supplier:id,name')
             ->where('type', 'payment')
+            ->whereHas('supplier', fn ($q) => $q->where(Setting::activeBusinessScope()))
             ->latest()
             ->limit(50)
             ->get()
@@ -153,7 +164,8 @@ class PaymentController extends Controller
      */
     public function customerUdhaar()
     {
-        $customers = Customer::withSum('orders', 'total')
+        $customers = Customer::inActiveBusiness()
+            ->withSum('orders', 'total')
             ->where('balance', '>', 0)
             ->orderByDesc('balance')
             ->limit(100)
@@ -179,7 +191,8 @@ class PaymentController extends Controller
      */
     public function supplierPayables()
     {
-        $suppliers = Supplier::where('payable', '>', 0)
+        $suppliers = Supplier::inActiveBusiness()
+            ->where('payable', '>', 0)
             ->orderByDesc('payable')
             ->limit(100)
             ->get();

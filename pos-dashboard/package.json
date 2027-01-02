@@ -11,7 +11,11 @@
     "test:watch": "vitest"
   },
   "dependencies": {
+    "arabic-persian-reshaper": "^1.1.2",
     "axios": "^1.21.1",
+    "jspdf": "^4.2.1",
+    "jspdf-autotable": "^5.0.9",
+    "noto-sans-arabic": "^1.0.2",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
     "react-router-dom": "^7.18.7"

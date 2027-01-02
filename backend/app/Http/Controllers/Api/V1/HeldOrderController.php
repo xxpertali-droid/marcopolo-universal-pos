@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Api\V1;
 
 use App\Http\Controllers\Concerns\GuardsBusinessType;
+use App\Http\Controllers\Concerns\HandlesBulkActions;
 use App\Http\Controllers\Controller;
 use App\Models\Customer;
 use App\Models\HeldOrder;
@@ -10,11 +11,13 @@ use App\Models\Product;
 use App\Models\Setting;
 use App\Services\SaleLineService;
 use Illuminate\Http\Request;
+use Illuminate\Support\Collection;
 use Illuminate\Validation\ValidationException;
 
 class HeldOrderController extends Controller
 {
     use GuardsBusinessType;
+    use HandlesBulkActions;
 
     /**
      * Held orders (not yet converted), newest first, with cashier + customer.
@@ -67,7 +70,11 @@ class HeldOrderController extends Controller
         $data = $request->validate([
             'items' => 'required|array|min:1',
             'items.*.product_id' => 'required|integer|exists:products,id',
-            'items.*.quantity' => 'required|integer|min:1',
+            'items.*.quantity' => 'nullable|numeric|gt:0|max:1000000',
+            'items.*.weight' => 'nullable|numeric|gt:0|max:1000000',
+            'items.*.weight_unit' => 'nullable|string|max:16',
+            'items.*.fixed_price' => 'nullable|numeric|min:0',
+            'items.*.product_unit_id' => 'nullable|integer|exists:product_units,id',
             // Restaurant: menu modifiers chosen on a held line (add-ons).
             'items.*.modifiers' => 'nullable|array',
             'items.*.modifiers.*.option_id' => 'required|integer|exists:modifier_options,id',
@@ -77,6 +84,9 @@ class HeldOrderController extends Controller
             'discount' => 'nullable|numeric|min:0',
             'notes' => 'nullable|string|max:500',
         ]);
+
+        $this->assertItemsProductsInActiveBusiness($data['items'] ?? []);
+        $this->assertCustomerIdInActiveBusiness(isset($data['customer_id']) ? (int) $data['customer_id'] : null);
 
         try {
             [$subtotal, $discount, $tax, $total, $items] = $this->compute($data['items'], $data['discount'] ?? 0);
@@ -113,7 +123,11 @@ class HeldOrderController extends Controller
         $data = $request->validate([
             'items' => 'required|array|min:1',
             'items.*.product_id' => 'required|integer|exists:products,id',
-            'items.*.quantity' => 'required|integer|min:1',
+            'items.*.quantity' => 'nullable|numeric|gt:0|max:1000000',
+            'items.*.weight' => 'nullable|numeric|gt:0|max:1000000',
+            'items.*.weight_unit' => 'nullable|string|max:16',
+            'items.*.fixed_price' => 'nullable|numeric|min:0',
+            'items.*.product_unit_id' => 'nullable|integer|exists:product_units,id',
             // Restaurant: menu modifiers chosen on a held line (add-ons).
             'items.*.modifiers' => 'nullable|array',
             'items.*.modifiers.*.option_id' => 'required|integer|exists:modifier_options,id',
@@ -123,6 +137,9 @@ class HeldOrderController extends Controller
             'discount' => 'nullable|numeric|min:0',
             'notes' => 'nullable|string|max:500',
         ]);
+
+        $this->assertItemsProductsInActiveBusiness($data['items'] ?? []);
+        $this->assertCustomerIdInActiveBusiness(isset($data['customer_id']) ? (int) $data['customer_id'] : null);
 
         try {
             [$subtotal, $discount, $tax, $total, $items] = $this->compute($data['items'], $data['discount'] ?? 0);
@@ -161,6 +178,18 @@ class HeldOrderController extends Controller
     }
 
     /**
+     * Bulk held-order actions (admin), scoped to the active business type.
+     * Held orders are not financial history — they are uncompleted carts, so
+     * deleting them is safe. Supported: delete.
+     */
+    public function bulk(Request $request)
+    {
+        return $this->bulkAction($request, HeldOrder::query(), [
+            'delete' => fn (Collection $rows) => $this->bulkDelete($rows),
+        ], 'held orders');
+    }
+
+    /**
      * Recompute totals from product prices and normalize line items.
      *
      * @return array{0:float,1:float,2:float,3:float,4:array}
@@ -187,7 +216,11 @@ class HeldOrderController extends Controller
                     'items' => "Product \"{$product->name}\" belongs to another business type.",
                 ]);
             }
-            $qty = (int) $line['quantity'];
+            // Resolve the line the same way the order flow does: weighable
+            // (weight / weight_unit / fixed_price) and multi-unit lines convert
+            // to the product's base unit and keep fractional quantities.
+            $pricing = app(SaleLineService::class)->linePricing($line, $product);
+            $qty = round((float) $pricing['quantity'], 3);
 
             // Resolve menu modifiers (restaurant add-ons) authoritatively — the
             // same rules the order path uses (required-group and selection caps).
@@ -195,7 +228,7 @@ class HeldOrderController extends Controller
             // snapshot is persisted so a resumed cart restores the same options.
             $resolved = app(SaleLineService::class)->resolveLineModifiers($line, $product);
             $extra = collect($resolved)->sum('extra_price');
-            $lineTotal = round($product->selling_price * $qty + $extra, 2);
+            $lineTotal = round($pricing['line_total'] + $extra, 2);
 
             $subtotal += $lineTotal;
             $items[] = [
@@ -203,9 +236,12 @@ class HeldOrderController extends Controller
                 'name' => $product->name,
                 'sku' => $product->sku,
                 'quantity' => $qty,
-                'unit_price' => $product->selling_price,
+                'unit_price' => $pricing['unit_price'],
                 'line_total' => $lineTotal,
                 'modifiers' => $resolved,
+                ...($pricing['weight_kg'] !== null ? ['weight_kg' => $pricing['weight_kg']] : []),
+                ...($pricing['weight_value'] !== null ? ['weight_value' => $pricing['weight_value'], 'weight_unit' => $pricing['weight_unit']] : []),
+                ...($pricing['product_unit_id'] !== null ? ['product_unit_id' => $pricing['product_unit_id'], 'unit_quantity' => $pricing['unit_quantity']] : []),
             ];
         }
 

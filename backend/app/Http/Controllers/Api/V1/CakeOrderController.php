@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Api\V1;
 
+use App\Http\Controllers\Concerns\GuardsBusinessType;
 use App\Http\Controllers\Controller;
 use App\Models\CakeOrder;
 use App\Models\CakeOrderPayment;
@@ -11,6 +12,7 @@ use Illuminate\Validation\ValidationException;
 
 class CakeOrderController extends Controller
 {
+    use GuardsBusinessType;
     /**
      * Cake orders (optionally filtered by status / date range — feeds the order
      * calendar and the list view).
@@ -44,6 +46,8 @@ class CakeOrderController extends Controller
 
     public function show(CakeOrder $cakeOrder)
     {
+        $this->assertInActiveBusiness($cakeOrder);
+
         return response()->json([
             'success' => true,
             'message' => 'Cake order retrieved',
@@ -54,6 +58,7 @@ class CakeOrderController extends Controller
     public function store(Request $request)
     {
         $data = $this->validateOrder($request);
+        $this->assertCustomerForOrder($data);
 
         $order = CakeOrder::create(array_merge($data, [
             'order_number' => $this->nextOrderNumber(),
@@ -71,9 +76,75 @@ class CakeOrderController extends Controller
         ], 201);
     }
 
+    /**
+     * Create a production order for a cake order (scheduling its bake).
+     * A cake order can only be scheduled once.
+     */
+    public function scheduleProduction(Request $request, CakeOrder $cakeOrder)
+    {
+        $this->assertInActiveBusiness($cakeOrder);
+
+        if ($cakeOrder->status === 'cancelled') {
+            throw ValidationException::withMessages(['order' => 'A cancelled cake order cannot be scheduled.']);
+        }
+        if ($cakeOrder->production_order_id) {
+            throw ValidationException::withMessages(['order' => 'This cake order already has a production order.']);
+        }
+
+        $data = $request->validate([
+            'recipe_id' => 'required|integer|exists:recipes,id',
+            'planned_qty' => 'nullable|numeric|gt:0',
+            'oven_id' => 'nullable|integer|exists:ovens,id',
+            'scheduled_date' => 'nullable|date',
+        ]);
+
+        $recipe = \App\Models\Recipe::with('ingredients', 'product')->findOrFail($data['recipe_id']);
+        if ($recipe->product !== null) {
+            $this->assertProductInActiveBusiness($recipe->product);
+        }
+        if (! empty($data['oven_id'])) {
+            $this->assertInActiveBusiness(\App\Models\Oven::findOrFail($data['oven_id']));
+        }
+
+        $order = app(\App\Services\ProductionEngineService::class)->createOrder(
+            $recipe,
+            (float) ($data['planned_qty'] ?? 1),
+            (int) $request->user()->id,
+            [
+                'oven_id' => $data['oven_id'] ?? null,
+                'scheduled_date' => $data['scheduled_date'] ?? $cakeOrder->delivery_date?->toDateString(),
+                'source_cake_order_id' => $cakeOrder->id,
+                'notes' => "For cake order {$cakeOrder->order_number}",
+            ]
+        );
+
+        $cakeOrder->update([
+            'production_order_id' => $order->id,
+            'status' => $cakeOrder->status === 'new' ? 'in_production' : $cakeOrder->status,
+        ]);
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Cake order scheduled for production',
+            'data' => [
+                'cake_order' => $this->present($cakeOrder->fresh('payments')),
+                'production_order' => [
+                    'id' => $order->id,
+                    'order_number' => $order->order_number,
+                    'status' => $order->status,
+                    'planned_qty' => (float) $order->planned_qty,
+                    'scheduled_date' => $order->scheduled_date?->toDateString(),
+                ],
+            ],
+        ], 201);
+    }
+
     public function update(Request $request, CakeOrder $cakeOrder)
     {
+        $this->assertInActiveBusiness($cakeOrder);
+
         $data = $this->validateOrder($request, $cakeOrder);
+        $this->assertCustomerForOrder($data);
 
         // A reference photo may be uploaded separately (see storePhoto); only a
         // plain string path is accepted here.
@@ -91,6 +162,8 @@ class CakeOrderController extends Controller
      */
     public function storePhoto(Request $request, CakeOrder $cakeOrder)
     {
+        $this->assertInActiveBusiness($cakeOrder);
+
         $request->validate([
             'reference_photo' => 'required|image|mimes:jpeg,png,jpg,webp|max:5120',
         ]);
@@ -114,6 +187,8 @@ class CakeOrderController extends Controller
      */
     public function addPayment(Request $request, CakeOrder $cakeOrder)
     {
+        $this->assertInActiveBusiness($cakeOrder);
+
         if ($cakeOrder->status === 'cancelled') {
             throw ValidationException::withMessages([
                 'order' => 'A cancelled order cannot receive a payment.',
@@ -160,6 +235,8 @@ class CakeOrderController extends Controller
      */
     public function status(Request $request, CakeOrder $cakeOrder)
     {
+        $this->assertInActiveBusiness($cakeOrder);
+
         $data = $request->validate([
             'status' => 'required|in:'.implode(',', CakeOrder::STATUSES),
         ]);
@@ -181,6 +258,7 @@ class CakeOrderController extends Controller
 
     public function destroy(CakeOrder $cakeOrder)
     {
+        $this->assertInActiveBusiness($cakeOrder);
         $cakeOrder->delete();
 
         return response()->json([
@@ -194,11 +272,29 @@ class CakeOrderController extends Controller
      */
     public function printSlip(CakeOrder $cakeOrder)
     {
+        $this->assertInActiveBusiness($cakeOrder);
+
         return response()->json([
             'success' => true,
             'message' => 'Order slip',
             'data' => $this->present($cakeOrder->load('payments.creator:id,name', 'customer:id,name,phone')),
         ]);
+    }
+
+    /**
+     * Reject linking the order to a customer explicitly owned by another
+     * business type (untagged customers belong everywhere — safe migration).
+     */
+    private function assertCustomerForOrder(array $data): void
+    {
+        if (empty($data['customer_id'])) {
+            return;
+        }
+
+        $customer = \App\Models\Customer::find($data['customer_id']);
+        if ($customer) {
+            $this->assertCustomerInActiveBusiness($customer);
+        }
     }
 
     private function validateOrder(Request $request, ?CakeOrder $order = null): array
@@ -208,6 +304,10 @@ class CakeOrderController extends Controller
             'customer_name' => 'required|string|max:150',
             'customer_phone' => 'nullable|string|max:30',
             'flavour' => 'required|string|max:150',
+            'size' => 'nullable|string|max:60',
+            'filling' => 'nullable|string|max:120',
+            'toppings' => 'nullable|string|max:2000',
+            'decoration_instructions' => 'nullable|string|max:2000',
             'weight_kg' => 'nullable|numeric|gt:0',
             'design_notes' => 'nullable|string|max:2000',
             'cake_message' => 'nullable|string|max:500',
@@ -216,6 +316,8 @@ class CakeOrderController extends Controller
             'delivery_date' => 'required|date',
             'delivery_time' => 'nullable|date_format:H:i',
             'delivery_address' => 'nullable|string|max:1000',
+            'scheduled_for' => 'nullable|date',
+            'is_wholesale' => 'nullable|boolean',
             'total_price' => 'nullable|numeric|min:0',
             'notes' => 'nullable|string|max:1000',
         ]);
@@ -241,6 +343,10 @@ class CakeOrderController extends Controller
             'customer_name' => $o->customer_name,
             'customer_phone' => $o->customer_phone,
             'flavour' => $o->flavour,
+            'size' => $o->size,
+            'filling' => $o->filling,
+            'toppings' => $o->toppings,
+            'decoration_instructions' => $o->decoration_instructions,
             'weight_kg' => $o->weight_kg,
             'design_notes' => $o->design_notes,
             'cake_message' => $o->cake_message,
@@ -250,6 +356,9 @@ class CakeOrderController extends Controller
             'delivery_date' => $o->delivery_date?->toDateString(),
             'delivery_time' => $o->delivery_time?->format('H:i'),
             'delivery_address' => $o->delivery_address,
+            'scheduled_for' => $o->scheduled_for,
+            'is_wholesale' => (bool) $o->is_wholesale,
+            'production_order_id' => $o->production_order_id,
             'status' => $o->status,
             'total_price' => $o->total_price,
             'advance_paid' => $o->advance_paid,

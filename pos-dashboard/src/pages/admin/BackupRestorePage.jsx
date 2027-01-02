@@ -1,11 +1,18 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import api from '../../api/client.js'
-import { Card, PageHeader, EmptyState, inputCls, labelCls, PrimaryBtn, GhostBtn, StatusBadge } from '../../components/ui.jsx'
+import { Card, PageHeader, EmptyState, inputCls, labelCls, PrimaryBtn, GhostBtn, StatusBadge, ErrorBanner, LoadingState } from '../../components/ui.jsx'
 import { Icon } from '../../icons.jsx'
 import { useBusiness } from '../../context/BusinessContext.jsx'
 import { formatDate, formatDateTime } from '../../utils/date.js'
+import { useLocale } from '../../i18n/LocaleContext.jsx'
+import { useSelectableTable } from '../../hooks/useSelectableTable.js'
+import { SelectionCheckbox } from '../../components/SelectionCheckbox.jsx'
+import { BulkSelectionToolbar } from '../../components/BulkSelectionToolbar.jsx'
+import { BulkConfirmModal } from '../../components/BulkConfirmModal.jsx'
+import { BulkResultModal } from '../../components/BulkResultModal.jsx'
+import { bulk } from '../../utils/bulkApi.js'
 
-// Backup & Restore module — real mysqldump + files ZIP, safety backup before
+// {t("backup.backupRestore")} module — real mysqldump + files ZIP, {t("backup.safetyBackup")} before
 // restore, scheduled + retention, history that doubles as the error log.
 // GET /backups · POST /backups {scope} · GET /backups/{id}/download
 // POST /backups/{id}/restore · DELETE /backups/{id} · PUT /backups/settings · POST /backups/cleanup
@@ -15,9 +22,9 @@ const SCOPES = ['full', 'database', 'files']
 // Per-kind automatic schedules (Asia/Karachi). Times are fixed by the product
 // spec; only enabled + retention are configurable.
 const SCHEDULE_META = [
-  { kind: 'daily', label: 'Daily', detail: 'Every day at' },
-  { kind: 'weekly', label: 'Weekly', detail: 'Sunday at' },
-  { kind: 'monthly', label: 'Monthly', detail: '1st of month at' },
+  { kind: 'daily', labelKey: 'backup.dailyLabel', detailKey: 'backup.dailyDetail' },
+  { kind: 'weekly', labelKey: 'backup.weeklyLabel', detailKey: 'backup.weeklyDetail' },
+  { kind: 'monthly', labelKey: 'backup.monthlyLabel', detailKey: 'backup.monthlyDetail' },
 ]
 const DEFAULT_SETTINGS = {
   schedules: {
@@ -53,6 +60,7 @@ export const normalizeSettings = (s) => {
 }
 
 export default function BackupRestorePage() {
+  const { t } = useLocale()
   const { canManageConfig } = useBusiness()
   const [items, setItems] = useState([])
   const [stats, setStats] = useState({})
@@ -68,6 +76,11 @@ export default function BackupRestorePage() {
   const [verifyResult, setVerifyResult] = useState(null)
   const [confirmUpload, setConfirmUpload] = useState(null) // pending uploaded file
   const uploadRef = useRef(null)
+  const [confirmBulk, setConfirmBulk] = useState(false)
+  const [bulkBusy, setBulkBusy] = useState(false)
+  const [bulkResult, setBulkResult] = useState(null)
+
+  const sel = useSelectableTable({ rows: items, getId: (r) => r.id })
 
   const load = useCallback(async () => {
     setLoading(true)
@@ -78,7 +91,7 @@ export default function BackupRestorePage() {
       setSettings(normalizeSettings(r.data?.data?.settings))
       setError('')
     } catch (e) {
-      setError(e.response?.data?.message || 'Could not load backups.')
+      setError(e.response?.data?.message || t("backup.couldNotLoadBackups"))
     } finally { setLoading(false) }
   }, [])
 
@@ -88,9 +101,9 @@ export default function BackupRestorePage() {
     setBusy(true); setError(''); setMessage('')
     try {
       const r = await api.post('/backups', { scope: createScope })
-      setMessage(r.data?.message || 'Backup created.')
+      setMessage(r.data?.message || t("backup.backupCreated"))
       await load()
-    } catch (e) { setError(backendError(e) || 'Could not create the backup.') } finally { setBusy(false) }
+    } catch (e) { setError(backendError(e) || t("backup.couldNotCreateBackup")) } finally { setBusy(false) }
   }
 
   // Patch one schedule kind's enabled/retention in the settings form state.
@@ -110,10 +123,10 @@ export default function BackupRestorePage() {
         monthly_retention: Number(settings.schedules.monthly.retention) || 12,
         scope: settings.scope,
       })
-      setMessage(r.data?.message || 'Settings saved.')
+      setMessage(r.data?.message || t("common.settingsSaved"))
       setSettings(normalizeSettings(r.data?.data))
       await load()
-    } catch (err) { setError(backendError(err) || 'Could not save settings.') } finally { setBusy(false) }
+    } catch (err) { setError(backendError(err) || t("common.couldNotSaveSettings")) } finally { setBusy(false) }
   }
 
   const download = async (row) => {
@@ -129,7 +142,7 @@ export default function BackupRestorePage() {
       a.remove()
       URL.revokeObjectURL(url)
     } catch (e) {
-      setError(e.response?.data?.message || 'Could not download the backup.')
+      setError(e.response?.data?.message || t("backup.couldNotDownloadBackup"))
     } finally { setBusy(false) }
   }
 
@@ -139,10 +152,10 @@ export default function BackupRestorePage() {
     try {
       const r = await api.post(`/backups/${confirmRestore.id}/restore`)
       setRestoreResult(r.data?.data || {})
-      setMessage(r.data?.message || 'Restore completed.')
+      setMessage(r.data?.message || t("backup.restoreCompleted"))
       setConfirmRestore(null)
       await load()
-    } catch (e) { setError(backendError(e) || 'Could not restore.') } finally { setBusy(false) }
+    } catch (e) { setError(backendError(e) || t("backup.couldNotRestore")) } finally { setBusy(false) }
   }
 
   const destroy = async (id) => {
@@ -151,16 +164,28 @@ export default function BackupRestorePage() {
       await api.delete(`/backups/${id}`)
       setConfirmDelete(null)
       await load()
-    } catch (e) { setError(e.response?.data?.message || 'Could not delete the backup.') } finally { setBusy(false) }
+    } catch (e) { setError(e.response?.data?.message || t("backup.couldNotDeleteBackup")) } finally { setBusy(false) }
+  }
+
+  const runBulk = async (action) => {
+    setBulkBusy(true); setError(''); setMessage('')
+    try {
+      const res = await bulk('backups', sel.selectedIds, action)
+      sel.clear(); setConfirmBulk(false)
+      setBulkResult(res.data.data)
+      await load()
+    } catch (e) {
+      setError(backendError(e) || t('bulk.error')); setConfirmBulk(false)
+    } finally { setBulkBusy(false) }
   }
 
   const runCleanup = async () => {
     setBusy(true); setError(''); setMessage('')
     try {
       const r = await api.post('/backups/cleanup')
-      setMessage(r.data?.message || 'Cleanup done.')
+      setMessage(r.data?.message || t("backup.cleanupDone"))
       await load()
-    } catch (e) { setError(e.response?.data?.message || 'Could not run cleanup.') } finally { setBusy(false) }
+    } catch (e) { setError(e.response?.data?.message || t("backup.couldNotRunCleanup")) } finally { setBusy(false) }
   }
 
   // Integrity verification: the backend re-opens the archive and confirms the
@@ -170,10 +195,10 @@ export default function BackupRestorePage() {
     try {
       const r = await api.get(`/backups/${row.id}/verify`)
       setVerifyResult(r.data?.data || { id: row.id, verified: true })
-      setMessage(r.data?.message || 'Backup integrity verified.')
+      setMessage(r.data?.message || t("backup.backupIntegrityVerified"))
       await load()
     } catch (e) {
-      setError(backendError(e) || 'Could not verify the backup.')
+      setError(backendError(e) || t("backup.couldNotVerifyBackup"))
     } finally { setBusy(false) }
   }
 
@@ -190,71 +215,80 @@ export default function BackupRestorePage() {
       const fd = new FormData()
       fd.append('backup', confirmUpload)
       const r = await api.post('/backups/upload', fd)
-      setMessage(r.data?.message || 'Backup uploaded. It is now listed in the history and verified.')
+      setMessage(r.data?.message || t("backup.backupUploadedItNowListedHistoryVerified"))
       setConfirmUpload(null)
       await load()
     } catch (e) {
-      setError(backendError(e) || 'Could not upload the backup.')
+      setError(backendError(e) || t("backup.couldNotUploadBackup"))
     } finally { setBusy(false) }
   }
 
   return (
     <div className="space-y-6">
-      <PageHeader title="Backup & Restore" subtitle="Full database + files backups, safety restore and retention.">
+      <PageHeader title={t("backup.backupRestore")} subtitle={t("backup.subtitle")}>
         <div className="flex items-center gap-2">
           <select value={createScope} onChange={(e) => setCreateScope(e.target.value)} className={inputCls + ' !w-auto'}>
             {SCOPES.map((s) => <option key={s} value={s}>{s}</option>)}
           </select>
-          <PrimaryBtn onClick={createBackup} disabled={busy}>{busy ? 'Creating…' : '+ Create Backup'}</PrimaryBtn>
+          <PrimaryBtn onClick={createBackup} disabled={busy}>{busy ? t('backup.creating') : t('backup.createBackup')}</PrimaryBtn>
           {canManageConfig && (
             <>
               <input ref={uploadRef} type="file" accept=".zip,application/zip" className="hidden" onChange={pickUpload} />
-              <GhostBtn onClick={() => uploadRef.current?.click()} disabled={busy}>Upload &amp; Restore</GhostBtn>
+              <GhostBtn onClick={() => uploadRef.current?.click()} disabled={busy}>{t('backup.uploadRestore')}</GhostBtn>
             </>
           )}
         </div>
       </PageHeader>
 
-      {error && <div className="bg-crimson-50 text-crimson-700 rounded-xl px-4 py-3 text-sm">{error}</div>}
+      {error && <ErrorBanner message={error} />}
       {message && <div className="bg-emerald-50 text-emerald-700 rounded-xl px-4 py-3 text-sm">{message}</div>}
+
+      <BulkSelectionToolbar
+        {...sel.toolbarProps}
+        actions={canManageConfig ? [
+          { key: 'delete', label: t('bulk.delete'), icon: 'trash', tone: 'danger', onClick: () => setConfirmBulk(true) },
+        ] : []}
+      />
 
       {/* Stats */}
       <div className="grid grid-cols-2 lg:grid-cols-5 gap-4">
-        <Stat label="Total backups" value={stats.count ?? 0} />
-        <Stat label="Completed" value={stats.completed ?? 0} />
-        <Stat label="Failed" value={stats.failed ?? 0} />
-        <Stat label="Total size" value={fmtBytes(stats.total_bytes)} />
-        <Stat label="Last backup" value={stats.last_backup_at ? formatDate(stats.last_backup_at) : '—'} />
+        <Stat label={t("backup.totalBackups")} value={stats.count ?? 0} />
+        <Stat label={t('backup.completed')} value={stats.completed ?? 0} />
+        <Stat label={t('backup.failedLabel')} value={stats.failed ?? 0} />
+        <Stat label={t("backup.totalSize")} value={fmtBytes(stats.total_bytes)} />
+        <Stat label={t("backup.lastBackup")} value={stats.last_backup_at ? formatDate(stats.last_backup_at) : '—'} />
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         {/* History */}
         <Card className="lg:col-span-2 overflow-hidden">
           <div className="flex items-center justify-between px-5 py-4 border-b border-slate-100">
-            <h3 className="font-semibold text-slate-800">Backup History</h3>
-            <GhostBtn type="button" onClick={runCleanup} disabled={busy}>Run Retention Cleanup</GhostBtn>
+            <h3 className="font-semibold text-slate-800">{t("backup.backupHistory")}</h3>
+            <GhostBtn type="button" onClick={runCleanup} disabled={busy}>{t("backup.runRetentionCleanup")}</GhostBtn>
           </div>
           {loading ? (
-            <div className="grid place-items-center py-16 text-sm text-slate-400">Loading backups…</div>
+            <LoadingState label={t('backup.loading')} />
           ) : items.length === 0 ? (
-            <div className="py-10"><EmptyState label="No backups yet. Create your first backup to protect your data." /></div>
+            <div className="py-10"><EmptyState label={t("backup.noBackupsYetCreateYourFirstBackupProtectYourData")} /></div>
           ) : (
             <div className="overflow-x-auto">
               <table className="min-w-full divide-y divide-slate-100">
                 <thead>
                   <tr className="bg-slate-50 text-xs font-semibold uppercase tracking-wide text-slate-500">
-                    <th className="px-5 py-3 text-start">Filename</th>
-                    <th className="px-5 py-3 text-start">Type</th>
-                    <th className="px-5 py-3 text-start">Scope</th>
-                    <th className="px-5 py-3 text-start">Size</th>
-                    <th className="px-5 py-3 text-start">Status</th>
-                    <th className="px-5 py-3 text-start">Created</th>
-                    <th className="px-5 py-3 text-end">Actions</th>
+                    <th className="px-5 py-3 text-start w-10"><SelectionCheckbox {...sel.headerProps} label={t('bulk.selectAll')} /></th>
+                    <th className="px-5 py-3 text-start">{t('common.name')}</th>
+                    <th className="px-5 py-3 text-start">{t('common.type')}</th>
+                    <th className="px-5 py-3 text-start">{t('common.scope')}</th>
+                    <th className="px-5 py-3 text-start">{t('common.size')}</th>
+                    <th className="px-5 py-3 text-start">{t('common.status')}</th>
+                    <th className="px-5 py-3 text-start">{t('common.created')}</th>
+                    <th className="px-5 py-3 text-end">{t('common.actions')}</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
                   {items.map((row) => (
-                    <tr key={row.id} className="hover:bg-slate-50/60">
+                    <tr key={row.id} className={`hover:bg-slate-50/60 ${sel.isSelected(row.id) ? 'bg-navy-50/60' : ''}`}>
+                      <td className="px-5 py-3"><SelectionCheckbox checked={sel.isSelected(row.id)} onChange={() => sel.toggle(row.id)} /></td>
                       <td className="px-5 py-3 text-sm font-medium text-slate-700">{row.filename}</td>
                       <td className="px-5 py-3 text-sm text-slate-600">{row.type}</td>
                       <td className="px-5 py-3 text-sm text-slate-600">{row.scope}</td>
@@ -265,24 +299,24 @@ export default function BackupRestorePage() {
                         <div className="flex items-center justify-end gap-2">
                           {row.status === 'completed' && (
                             <>
-                              <button onClick={() => download(row)} disabled={busy} className="rounded-lg bg-white p-1.5 text-slate-500 ring-1 ring-slate-200 hover:text-navy" title="Download">
+                              <button onClick={() => download(row)} disabled={busy} className="rounded-lg bg-white p-1.5 text-slate-500 ring-1 ring-slate-200 hover:text-navy" title={t('common.download')}>
                                 <Icon name="download" className="h-4 w-4" />
                               </button>
-                              <button onClick={() => verify(row)} disabled={busy} className="rounded-lg bg-white p-1.5 text-slate-500 ring-1 ring-slate-200 hover:text-navy" title="Verify integrity">
+                              <button onClick={() => verify(row)} disabled={busy} className="rounded-lg bg-white p-1.5 text-slate-500 ring-1 ring-slate-200 hover:text-navy" title={t("backup.verifyIntegrity")}>
                                 <Icon name="check" className="h-4 w-4" />
                               </button>
                               {canManageConfig && (
-                                <button onClick={() => setConfirmRestore(row)} disabled={busy} className="rounded-lg bg-amber-100 px-2.5 py-1.5 text-xs font-semibold text-amber-800 hover:bg-amber-200">Restore</button>
+                                <button onClick={() => setConfirmRestore(row)} disabled={busy} className="rounded-lg bg-amber-100 px-2.5 py-1.5 text-xs font-semibold text-amber-800 hover:bg-amber-200">{t('common.restore')}</button>
                               )}
                             </>
                           )}
                           {canManageConfig && (confirmDelete === row.id ? (
                             <>
-                              <button onClick={() => destroy(row.id)} disabled={busy} className="rounded-lg bg-crimson-600 px-2 py-1.5 text-xs font-semibold text-white">Confirm</button>
-                              <button onClick={() => setConfirmDelete(null)} className="rounded-lg bg-white px-2 py-1.5 text-xs text-slate-500 ring-1 ring-slate-200">Cancel</button>
+                              <button onClick={() => destroy(row.id)} disabled={busy} className="rounded-lg bg-crimson-600 px-2 py-1.5 text-xs font-semibold text-white">{t('common.confirm')}</button>
+                              <button onClick={() => setConfirmDelete(null)} className="rounded-lg bg-white px-2 py-1.5 text-xs text-slate-500 ring-1 ring-slate-200">{t('common.cancel')}</button>
                             </>
                           ) : (
-                            <button onClick={() => setConfirmDelete(row.id)} className="rounded-lg bg-white p-1.5 text-slate-400 ring-1 ring-slate-200 hover:text-crimson-600" title="Delete">
+                            <button onClick={() => setConfirmDelete(row.id)} className="rounded-lg bg-white p-1.5 text-slate-400 ring-1 ring-slate-200 hover:text-crimson-600" title={t('common.delete')}>
                               <Icon name="trash" className="h-4 w-4" />
                             </button>
                           ))}
@@ -298,18 +332,18 @@ export default function BackupRestorePage() {
 
         {/* Settings */}
         <Card>
-          <h3 className="font-semibold text-slate-800 px-5 pt-4 pb-3 border-b border-slate-100">Backup Settings</h3>
+          <h3 className="font-semibold text-slate-800 px-5 pt-4 pb-3 border-b border-slate-100">{t("backup.backupSettings")}</h3>
           <form onSubmit={saveSettings} className="p-5 space-y-4">
             <div className="space-y-3">
-              {SCHEDULE_META.map(({ kind, label, detail }) => {
+              {SCHEDULE_META.map(({ kind, labelKey, detailKey }) => {
                 const s = settings.schedules[kind]
                 return (
                   <div key={kind} className={`rounded-xl border p-3 ${s.enabled ? 'border-navy/40 bg-navy-50/40' : 'border-slate-200'}`}>
                     <div className="flex items-center justify-between gap-3">
                       <div>
-                        <p className="text-sm font-semibold text-slate-800">{label}</p>
+                        <p className="text-sm font-semibold text-slate-800">{t(labelKey)}</p>
                         <p className="text-[11px] text-slate-400">
-                          {detail} <span className="font-medium text-slate-500">{s.time}</span> · {s.retention} kept
+                          {t(detailKey)} <span className="font-medium text-slate-500">{s.time}</span> · {s.retention} {t('backup.kept')}
                         </p>
                       </div>
                       <label className="flex items-center gap-2 text-xs text-slate-600">
@@ -319,19 +353,19 @@ export default function BackupRestorePage() {
                           onChange={(e) => setSchedule(kind, { enabled: e.target.checked })}
                           className="h-4 w-4 rounded"
                         />
-                        Enabled
+                        {t("common.enabled")}
                       </label>
                     </div>
                     {s.enabled && (
                       <div className="mt-3 flex items-center gap-2">
-                        <label className="text-xs text-slate-500 shrink-0">Retain</label>
+                        <label className="text-xs text-slate-500 shrink-0">{t('backup.retain')}</label>
                         <input
                           type="number" min="1" max="365"
                           value={s.retention}
                           onChange={(e) => setSchedule(kind, { retention: e.target.value })}
                           className={inputCls + ' !w-24 !py-1.5'}
                         />
-                        <span className="text-xs text-slate-400">most recent successful backups</span>
+                        <span className="text-xs text-slate-400">{t("backup.mostRecentSuccessfulBackups")}</span>
                       </div>
                     )}
                   </div>
@@ -339,19 +373,17 @@ export default function BackupRestorePage() {
               })}
             </div>
             <p className="text-xs text-slate-400">
-              Automatic backups run in the <span className="font-medium text-slate-500">{settings.timezone}</span> timezone and
-              require a cron entry running <code>php artisan schedule:run</code> every minute.
+              {t("backup.autoBackupNoteFull", { timezone: settings.timezone, cmd: t("backup.cronCmd", { cmd: t("backup.phpArtisanScheduleRun") }) })}
             </p>
             <div>
-              <label className={labelCls}>Default scope</label>
+              <label className={labelCls}>{t("backup.defaultScope")}</label>
               <select value={settings.scope} onChange={(e) => setSettings((s) => ({ ...s, scope: e.target.value }))} className={inputCls}>
                 {SCOPES.map((s) => <option key={s} value={s}>{s}</option>)}
               </select>
             </div>
-            <PrimaryBtn type="submit" disabled={busy}>{busy ? 'Saving…' : 'Save Settings'}</PrimaryBtn>
+            <PrimaryBtn type="submit" disabled={busy}>{busy ? 'Saving…' : t("common.saveSettings")}</PrimaryBtn>
             <p className="text-[11px] text-slate-400 leading-relaxed">
-              Manual and safety backups are <strong>never</strong> deleted automatically. Retention only prunes an enabled
-              schedule's own routine backups beyond its count, and the most recent successful backup is always kept.
+              {t("backup.manualSafetyNote")}
             </p>
           </form>
         </Card>
@@ -362,26 +394,25 @@ export default function BackupRestorePage() {
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
           <div className="absolute inset-0 bg-slate-900/50" onClick={() => setConfirmRestore(null)} />
           <div className="relative w-full max-w-sm rounded-2xl bg-white p-6 shadow-2xl">
-            <h2 className="text-lg font-bold">Restore this backup?</h2>
+            <h2 className="text-lg font-bold">{t("backup.restoreConfirmTitle")}</h2>
             <div className="mt-2 rounded-xl border border-slate-200 p-3 text-sm space-y-1.5">
               <p className="text-slate-700 font-medium break-all">{confirmRestore.filename}</p>
               <p className="text-xs text-slate-500">
-                Type <span className="font-medium text-slate-600">{confirmRestore.type}</span> · Scope{' '}
+                {t("backup.type")} <span className="font-medium text-slate-600">{confirmRestore.type}</span> · {t("backup.scope")}{' '}
                 <span className="font-medium text-slate-600">{confirmRestore.scope}</span> ·{' '}
                 {fmtBytes(confirmRestore.size_bytes)}
               </p>
               <p className="text-xs text-slate-500">
-                Created {formatDateTime(confirmRestore.created_at)}
+                {t("backup.created")} {formatDateTime(confirmRestore.created_at)}
               </p>
             </div>
             <div className="mt-3 rounded-xl bg-amber-50 px-4 py-3 text-sm text-amber-800">
-              Integrity is verified, then a fresh <strong>safety backup</strong> of the current state is created
-              and validated automatically first. If any step fails, the restore is aborted.
+              {t("backup.integritySafetyNote", { safety: t("backup.safetyBackup") })}
             </div>
-            {error && <p className="text-sm text-crimson-600 bg-crimson-50 rounded-lg px-3 py-2 mt-3">{error}</p>}
+            {error && <ErrorBanner message={error} className="mt-3" />}
             <div className="flex justify-end gap-2 mt-5">
-              <GhostBtn type="button" onClick={() => setConfirmRestore(null)}>Cancel</GhostBtn>
-              <PrimaryBtn type="button" onClick={runRestore} disabled={busy}>{busy ? 'Restoring…' : 'Restore'}</PrimaryBtn>
+              <GhostBtn type="button" onClick={() => setConfirmRestore(null)}>{t('common.cancel')}</GhostBtn>
+              <PrimaryBtn type="button" onClick={runRestore} disabled={busy}>{busy ? t('common.restoring') : t('common.restore')}</PrimaryBtn>
             </div>
           </div>
         </div>
@@ -393,15 +424,15 @@ export default function BackupRestorePage() {
           <div className="absolute inset-0 bg-slate-900/50" onClick={() => setRestoreResult(null)} />
           <div className="relative w-full max-w-sm rounded-2xl bg-white p-6 shadow-2xl">
             <div className="flex items-center justify-between mb-3">
-              <h2 className="text-lg font-bold">Restore Complete</h2>
+              <h2 className="text-lg font-bold">{t("backup.restoreComplete")}</h2>
               <button type="button" onClick={() => setRestoreResult(null)} className="text-slate-400 hover:text-slate-600"><Icon name="x" className="h-5 w-5" /></button>
             </div>
             <ul className="space-y-2 text-sm">
-              <li className="flex items-center justify-between"><span className="text-slate-500">Database restored</span><span className="font-semibold">{restoreResult.restored_database ? 'Yes' : 'No'}</span></li>
-              <li className="flex items-center justify-between"><span className="text-slate-500">Files restored</span><span className="font-semibold">{restoreResult.restored_files ? 'Yes' : 'No'}</span></li>
-              <li className="flex items-center justify-between"><span className="text-slate-500">Safety backup #</span><span className="font-semibold">{restoreResult.safety_backup_id ?? '—'}</span></li>
+              <li className="flex items-center justify-between"><span className="text-slate-500">{t("backup.databaseRestored")}</span><span className="font-semibold">{restoreResult.restored_database ? t('common.yes') : t('common.no')}</span></li>
+              <li className="flex items-center justify-between"><span className="text-slate-500">{t("backup.filesRestored")}</span><span className="font-semibold">{restoreResult.restored_files ? t('common.yes') : t('common.no')}</span></li>
+              <li className="flex items-center justify-between"><span className="text-slate-500">{t("backup.safetyBackupNum")}</span><span className="font-semibold">{restoreResult.safety_backup_id ?? '—'}</span></li>
             </ul>
-            <div className="flex justify-end mt-5"><PrimaryBtn type="button" onClick={() => setRestoreResult(null)}>Done</PrimaryBtn></div>
+            <div className="flex justify-end mt-5"><PrimaryBtn type="button" onClick={() => setRestoreResult(null)}>{t('common.done')}</PrimaryBtn></div>
           </div>
         </div>
       )}
@@ -411,18 +442,17 @@ export default function BackupRestorePage() {
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
           <div className="absolute inset-0 bg-slate-900/50" onClick={() => setConfirmUpload(null)} />
           <div className="relative w-full max-w-sm rounded-2xl bg-white p-6 shadow-2xl">
-            <h2 className="text-lg font-bold">Restore from uploaded backup?</h2>
+            <h2 className="text-lg font-bold">{t("backup.uploadRestoreConfirmTitle")}</h2>
             <p className="text-sm text-slate-500 mt-1">
               <span className="font-medium text-slate-700">{confirmUpload.name}</span> ({fmtBytes(confirmUpload.size)})
             </p>
             <div className="mt-3 rounded-xl bg-amber-50 px-4 py-3 text-sm text-amber-800">
-              The archive is validated, its integrity verified and its compatibility checked before anything is written.
-              A fresh safety backup of the current state is created automatically first. If any step fails, the restore is aborted.
+              {t("backup.uploadIntegritySafetyNote", { safety: t("backup.safetyBackup") })}
             </div>
-            {error && <p className="text-sm text-crimson-600 bg-crimson-50 rounded-lg px-3 py-2 mt-3">{error}</p>}
+            {error && <ErrorBanner message={error} className="mt-3" />}
             <div className="flex justify-end gap-2 mt-5">
-              <GhostBtn type="button" onClick={() => setConfirmUpload(null)} disabled={busy}>Cancel</GhostBtn>
-              <PrimaryBtn type="button" onClick={runUpload} disabled={busy}>{busy ? 'Uploading…' : 'Upload & Restore'}</PrimaryBtn>
+              <GhostBtn type="button" onClick={() => setConfirmUpload(null)} disabled={busy}>{t('common.cancel')}</GhostBtn>
+              <PrimaryBtn type="button" onClick={runUpload} disabled={busy}>{busy ? t('common.uploading') : t("backup.uploadRestore")}</PrimaryBtn>
             </div>
           </div>
         </div>
@@ -434,22 +464,32 @@ export default function BackupRestorePage() {
           <div className="absolute inset-0 bg-slate-900/50" onClick={() => setVerifyResult(null)} />
           <div className="relative w-full max-w-sm rounded-2xl bg-white p-6 shadow-2xl">
             <div className="flex items-center justify-between mb-3">
-              <h2 className="text-lg font-bold">Backup Verification</h2>
+              <h2 className="text-lg font-bold">{t("backup.backupVerification")}</h2>
               <button type="button" onClick={() => setVerifyResult(null)} className="text-slate-400 hover:text-slate-600"><Icon name="x" className="h-5 w-5" /></button>
             </div>
             <ul className="space-y-2 text-sm">
-              <li className="flex items-center justify-between"><span className="text-slate-500">Archive valid</span><span className="font-semibold">{verifyResult.verified ? 'Yes' : 'No'}</span></li>
-              <li className="flex items-center justify-between"><span className="text-slate-500">Manifest / checksums</span><span className="font-semibold">{verifyResult.checksum_ok ? 'OK' : (verifyResult.checksum_ok === false ? 'Failed' : '—')}</span></li>
-              <li className="flex items-center justify-between"><span className="text-slate-500">Database dump</span><span className="font-semibold">{verifyResult.database_ok ? 'OK' : (verifyResult.database_ok === false ? 'Failed' : '—')}</span></li>
-              <li className="flex items-center justify-between"><span className="text-slate-500">Files archive</span><span className="font-semibold">{verifyResult.files_ok ? 'OK' : (verifyResult.files_ok === false ? 'Failed' : '—')}</span></li>
+              <li className="flex items-center justify-between"><span className="text-slate-500">{t("backup.archiveValid")}</span><span className="font-semibold">{verifyResult.verified ? t('common.yes') : t('common.no')}</span></li>
+              <li className="flex items-center justify-between"><span className="text-slate-500">{t("backup.manifestChecksums")}</span><span className="font-semibold">{verifyResult.checksum_ok ? t('common.ok') : (verifyResult.checksum_ok === false ? t('common.failed') : '—')}</span></li>
+              <li className="flex items-center justify-between"><span className="text-slate-500">{t("backup.databaseDump")}</span><span className="font-semibold">{verifyResult.database_ok ? t('common.ok') : (verifyResult.database_ok === false ? t('common.failed') : '—')}</span></li>
+              <li className="flex items-center justify-between"><span className="text-slate-500">{t("backup.filesArchive")}</span><span className="font-semibold">{verifyResult.files_ok ? t('common.ok') : (verifyResult.files_ok === false ? t('common.failed') : '—')}</span></li>
               {verifyResult.issues?.length > 0 && (
                 <li className="text-xs text-crimson-600">{verifyResult.issues.join(' · ')}</li>
               )}
             </ul>
-            <div className="flex justify-end mt-5"><PrimaryBtn type="button" onClick={() => setVerifyResult(null)}>Done</PrimaryBtn></div>
+            <div className="flex justify-end mt-5"><PrimaryBtn type="button" onClick={() => setVerifyResult(null)}>{t('common.done')}</PrimaryBtn></div>
           </div>
         </div>
       )}
+
+      <BulkConfirmModal
+        open={confirmBulk}
+        count={sel.selectedCount}
+        message={t('bulk.confirmDelete').replace('{count}', sel.selectedCount)}
+        busy={bulkBusy}
+        onCancel={() => setConfirmBulk(false)}
+        onConfirm={() => runBulk('delete')}
+      />
+      <BulkResultModal result={bulkResult} onClose={() => setBulkResult(null)} />
     </div>
   )
 }

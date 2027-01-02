@@ -8,6 +8,7 @@ use App\Models\CustomerLedgerEntry;
 use App\Models\PosOrder;
 use App\Models\PosOrderItem;
 use App\Models\Product;
+use App\Models\Setting;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Hash;
@@ -163,6 +164,30 @@ class CustomerReportTest extends TestCase
         $this->assertEquals('Alice', $history['customer']['name']);
         $this->assertCount(1, $history['orders']);
         $this->assertEquals('20.75', (string) $history['orders'][0]['total']);
+    }
+
+    public function test_customer_reports_are_scoped_to_the_active_business(): void
+    {
+        Setting::set('business_type', 'restaurant');
+        Sanctum::actingAs($this->admin());
+
+        Customer::create(['name' => 'Mine Cust', 'phone' => '+1'.substr(md5(uniqid('', true)), 0, 16), 'balance' => 100, 'business_type' => 'restaurant']);
+        Customer::create(['name' => 'Theirs Cust', 'phone' => '+1'.substr(md5(uniqid('', true)), 0, 16), 'balance' => 900, 'business_type' => 'grocery']);
+
+        // Overview only counts the active business's customer and balance.
+        $this->getJson('/api/v1/reports/customers/overview')
+            ->assertOk()
+            ->assertJsonPath('data.total_customers', 1)
+            ->assertJsonPath('data.outstanding_udhaar', 100);
+
+        // Outstanding list excludes the other business's customer.
+        $outstanding = $this->getJson('/api/v1/reports/customers/outstanding')->json('data');
+        $this->assertCount(1, $outstanding);
+        $this->assertEquals('Mine Cust', $outstanding[0]['name']);
+
+        // Top list excludes the other business's customer.
+        $top = $this->getJson('/api/v1/reports/customers/top')->json('data');
+        $this->assertEquals(['Mine Cust'], collect($top)->pluck('name')->all());
     }
 
     public function test_cashier_cannot_access_customer_reports(): void

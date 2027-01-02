@@ -1,7 +1,12 @@
 import { describe, it, expect, beforeEach } from 'vitest'
 import { render, screen } from '@testing-library/react'
 import { applyCurrencyConfig } from '../utils/currency.js'
+import { LocaleProvider } from '../i18n/LocaleContext.jsx'
 import SalesChart from '../components/SalesChart.jsx'
+
+// SalesChart uses useLocale(); wrap so the hook resolves (a missing provider
+// makes useLocale() return null and crash the render).
+const wrap = (ui) => render(<LocaleProvider>{ui}</LocaleProvider>)
 
 beforeEach(() => {
   applyCurrencyConfig({ code: 'USD', symbol: '$', base_currency: 'USD', exchange_rates: {} })
@@ -9,12 +14,12 @@ beforeEach(() => {
 
 describe('SalesChart', () => {
   it('renders the empty state when there is no sales data', () => {
-    render(<SalesChart data={[]} />)
+    wrap(<SalesChart data={[]} />)
     expect(screen.getByText(/no sales yet/i)).toBeInTheDocument()
   })
 
   it('renders a single data point with finite coordinates (regression: division-by-zero -> NaN)', () => {
-    const { container } = render(<SalesChart data={[{ day: 'Mon', value: 100 }]} />)
+    const { container } = wrap(<SalesChart data={[{ day: 'Mon', value: 100 }]} />)
     // The data-point circle must have finite numeric coordinates, not "NaN".
     const circle = container.querySelector('circle')
     expect(circle).toBeTruthy()
@@ -31,7 +36,7 @@ describe('SalesChart', () => {
   })
 
   it('renders multiple points without NaN', () => {
-    const { container } = render(
+    const { container } = wrap(
       <SalesChart data={[
         { day: 'Mon', value: 0 },
         { day: 'Tue', value: 50 },

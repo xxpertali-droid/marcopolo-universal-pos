@@ -15,12 +15,14 @@ class CateringDelivery extends Model
 
     protected $fillable = [
         'catering_event_id', 'vehicle', 'driver_name', 'driver_phone',
-        'setup_time', 'delivered_at', 'notes',
+        'setup_time', 'scheduled_at', 'delivered_at', 'cost', 'status', 'notes',
     ];
 
     protected $casts = [
         'setup_time' => 'datetime',
+        'scheduled_at' => 'datetime',
         'delivered_at' => 'datetime',
+        'cost' => 'decimal:2',
     ];
 
     public function event(): BelongsTo

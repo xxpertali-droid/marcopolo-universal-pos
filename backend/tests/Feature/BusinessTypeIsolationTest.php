@@ -295,6 +295,33 @@ class BusinessTypeIsolationTest extends TestCase
     }
 
     /**
+     * Minimum order quantity is a grocery requirement (as well as wholesale/
+     * general) but must stay isolated from verticals that do not support it.
+     */
+    public function test_grocery_accepts_min_order_qty_but_medical_does_not(): void
+    {
+        Sanctum::actingAs($this->admin());
+
+        $this->setBusiness('grocery');
+        $groceryCat = $this->category('Grocery Cat', 'grocery');
+        $ok = $this->postJson('/api/v1/products', [
+            'category_id' => $groceryCat->id, 'name' => 'Bulk Rice', 'purchase_price' => 5,
+            'selling_price' => 9, 'stock_quantity' => 10, 'min_order_qty' => 3,
+        ]);
+        $ok->assertStatus(201, 'grocery should accept min_order_qty: '.$ok->json('message'));
+        $this->assertSame(3, (int) $ok->json('data.min_order_qty'));
+
+        $this->setBusiness('medical');
+        $medicalCat = $this->category('Medical Cat', 'medical');
+        $rejected = $this->postJson('/api/v1/products', [
+            'category_id' => $medicalCat->id, 'name' => 'Bad Med', 'purchase_price' => 5,
+            'selling_price' => 9, 'stock_quantity' => 10, 'min_order_qty' => 3,
+        ]);
+        $rejected->assertStatus(422);
+        $this->assertStringContainsString('min_order_qty', $rejected->json('message'));
+    }
+
+    /**
      * A product created with attributes relevant to the active business succeeds.
      */
     public function test_product_creation_accepts_attributes_relevant_to_active_business(): void
@@ -338,6 +365,159 @@ class BusinessTypeIsolationTest extends TestCase
         $this->assertNull($p->wholesale_price);
         $this->assertNull($p->generic_name);
         $this->assertSame(0, (int) $p->min_order_qty);
+    }
+
+    /**
+     * The general business type is universal: it accepts wholesale pricing,
+     * minimum order quantity, weighing, perishable/expiry tracking and loyalty
+     * points — every non-pharmacy business attribute.
+     */
+    public function test_general_business_accepts_universal_product_attributes(): void
+    {
+        Sanctum::actingAs($this->admin());
+        $this->setBusiness('general');
+        $cat = $this->category('General Cat', 'general');
+
+        $r = $this->postJson('/api/v1/products', [
+            'category_id' => $cat->id, 'name' => 'Universal', 'purchase_price' => 5,
+            'selling_price' => 9, 'stock_quantity' => 10,
+            'wholesale_price' => 7, 'min_order_qty' => 3,
+            'is_weighable' => true, 'weight_value' => 2.5,
+            'perishable' => true, 'expiry_date' => '2027-12-31',
+            'loyalty_points' => 4, 'discount_percent' => 5,
+        ]);
+        $r->assertStatus(201);
+        $d = $r->json('data');
+        $this->assertSame(7.0, (float) $d['wholesale_price']);
+        $this->assertSame(3, (int) $d['min_order_qty']);
+        $this->assertTrue($d['is_weighable']);
+        $this->assertSame(2.5, (float) $d['weight_value']);
+        $this->assertTrue($d['perishable']);
+        $this->assertNotNull($d['expiry_date']);
+        $this->assertSame(4, (int) $d['loyalty_points']);
+        $this->assertSame(5.0, (float) $d['discount_percent']);
+    }
+
+    /**
+     * The general business type still rejects pharmacy-only fields (generic_name
+     * / dosage_strength stay isolated to the medical vertical).
+     */
+    public function test_general_business_rejects_pharmacy_only_fields(): void
+    {
+        Sanctum::actingAs($this->admin());
+        $this->setBusiness('general');
+        $cat = $this->category('General Cat', 'general');
+
+        $r = $this->postJson('/api/v1/products', [
+            'category_id' => $cat->id, 'name' => 'Pharma', 'purchase_price' => 5,
+            'selling_price' => 9, 'stock_quantity' => 0, 'generic_name' => 'Para',
+        ]);
+        $r->assertStatus(422);
+        $this->assertStringContainsString('generic_name', $r->json('message'));
+    }
+
+    /**
+     * Empty / null / default-valued optional fields must NEVER trip a
+     * per-vertical validation error, even for a business type that does not
+     * support them (regression: the form sends its full default state).
+     */
+    public function test_empty_optional_fields_do_not_trip_per_vertical_errors(): void
+    {
+        Sanctum::actingAs($this->admin());
+        // Hotel supports no business-specific attributes at all — the strictest case.
+        $this->setBusiness('hotel');
+        $cat = $this->category('Hotel Cat', 'hotel');
+
+        $r = $this->postJson('/api/v1/products', [
+            'category_id' => $cat->id, 'name' => 'Room Night', 'purchase_price' => 5,
+            'selling_price' => 9, 'stock_quantity' => 0,
+            // The exact default-state fields ProductForm.jsx used to send.
+            'wholesale_price' => null, 'min_order_qty' => 0, 'is_weighable' => false,
+            'weight_value' => '', 'perishable' => false, 'generic_name' => '',
+            'dosage_strength' => '', 'loyalty_points' => 0,
+        ]);
+        $r->assertStatus(201);
+        $this->assertTrue($r->json('data')['id'] > 0);
+    }
+
+    /**
+     * An explicitly-set non-empty value for an unsupported attribute is still
+     * rejected (isolation is not weakened by the empty-value relaxation).
+     */
+    public function test_non_empty_unsupported_attribute_is_still_rejected(): void
+    {
+        Sanctum::actingAs($this->admin());
+        $this->setBusiness('hotel');
+        $cat = $this->category('Hotel Cat', 'hotel');
+
+        $r = $this->postJson('/api/v1/products', [
+            'category_id' => $cat->id, 'name' => 'Room', 'purchase_price' => 5,
+            'selling_price' => 9, 'stock_quantity' => 0, 'wholesale_price' => 50,
+        ]);
+        $r->assertStatus(422);
+        $this->assertStringContainsString('wholesale_price', $r->json('message'));
+    }
+
+    /**
+     * Editing a general-business product with universal attributes succeeds and
+     * persists them (regression: the edit path used the same StoreProductRequest).
+     */
+    public function test_general_business_editing_accepts_universal_attributes(): void
+    {
+        Sanctum::actingAs($this->admin());
+        $this->setBusiness('general');
+        $cat = $this->category('General Cat', 'general');
+        $p = $this->product('Editable', 'general', $cat->id);
+
+        $r = $this->putJson("/api/v1/products/{$p->id}", [
+            'category_id' => $cat->id, 'name' => 'Editable 2', 'purchase_price' => 6,
+            'selling_price' => 12, 'stock_quantity' => 10,
+            'wholesale_price' => 9, 'min_order_qty' => 2,
+            'is_weighable' => true, 'weight_value' => 1.25,
+            'perishable' => false, 'expiry_date' => '2028-06-30',
+            'loyalty_points' => 3, 'discount_percent' => 4,
+        ]);
+        $r->assertStatus(200);
+        $d = $r->json('data');
+        $this->assertSame('Editable 2', $d['name']);
+        $this->assertSame(9.0, (float) $d['wholesale_price']);
+        $this->assertSame(2, (int) $d['min_order_qty']);
+        $this->assertTrue($d['is_weighable']);
+        $this->assertSame(1.25, (float) $d['weight_value']);
+        $this->assertSame(3, (int) $d['loyalty_points']);
+        $this->assertSame(4.0, (float) $d['discount_percent']);
+        $this->assertNotNull($d['expiry_date']);
+    }
+
+    /**
+     * Field availability across the required verticals: retail, grocery,
+     * pharmacy (medical) and restaurant each accept ONLY their own attributes,
+     * and general accepts the universal set (wholesale / min order / weighing /
+     * expiry / loyalty) but never pharmacy-only fields.
+     */
+    public function test_field_availability_is_consistent_across_required_verticals(): void
+    {
+        $cases = [
+            'retail' => ['wholesale_price' => 5, 'discount_percent' => 3, 'loyalty_points' => 1],
+            'grocery' => ['is_weighable' => true, 'weight_value' => 1.0, 'perishable' => true, 'expiry_date' => '2027-06-01', 'min_order_qty' => 2],
+            'medical' => ['generic_name' => 'Para', 'dosage_strength' => '500mg', 'perishable' => true, 'expiry_date' => '2027-06-01'],
+            'restaurant' => ['discount_percent' => 2],
+            'general' => ['wholesale_price' => 6, 'min_order_qty' => 4, 'is_weighable' => false, 'weight_value' => 0.5, 'perishable' => true, 'expiry_date' => '2027-09-01', 'loyalty_points' => 2, 'discount_percent' => 1],
+        ];
+
+        Sanctum::actingAs($this->admin());
+
+        foreach ($cases as $type => $attrs) {
+            $this->setBusiness($type);
+            $cat = $this->category('Cat-'.$type, $type);
+
+            $r = $this->postJson('/api/v1/products', array_merge([
+                'category_id' => $cat->id, 'name' => 'Item-'.$type,
+                'purchase_price' => 5, 'selling_price' => 9, 'stock_quantity' => 3,
+            ], $attrs));
+            $r->assertStatus(201, "[{$type}] failed: ".$r->json('message'));
+            $this->assertSame($type, $r->json('data.business_type'), "[{$type}] wrong business_type");
+        }
     }
 
     /**

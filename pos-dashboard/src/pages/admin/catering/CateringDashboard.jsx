@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useState } from 'react'
 import api from '../../../api/client.js'
-import { Card, EmptyState, StatusBadge, fmt } from '../../../components/ui.jsx'
+import { Card, EmptyState, StatusBadge, fmt, LoadingState } from '../../../components/ui.jsx'
 import { useLocale } from '../../../i18n/LocaleContext.jsx'
+import { useCurrency } from '../../../utils/currency.js'
 
 // Live, database-driven Catering dashboard. Every figure comes from
 // GET /catering-events/stats — no hardcoded or placeholder numbers.
@@ -15,6 +16,7 @@ function Stat({ label, value, accent = 'text-slate-900' }) {
 }
 
 export default function CateringDashboard() {
+  useCurrency()
   const { t } = useLocale()
   const [stats, setStats] = useState(null)
   const [loading, setLoading] = useState(true)
@@ -36,7 +38,7 @@ export default function CateringDashboard() {
   useEffect(() => { load() }, [load])
 
   if (loading) {
-    return <Card className="grid place-items-center py-16 text-sm text-slate-400">{t('common.loading')}…</Card>
+    return <Card><LoadingState /></Card>
   }
   if (error) {
     return <div className="bg-crimson-50 text-crimson-700 rounded-xl px-4 py-3 text-sm">{error}</div>

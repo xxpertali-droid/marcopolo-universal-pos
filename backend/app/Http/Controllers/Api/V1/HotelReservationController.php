@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Api\V1;
 
+use App\Http\Controllers\Concerns\HandlesBulkActions;
 use App\Http\Controllers\Controller;
 use App\Models\HotelFolio;
 use App\Models\HotelGuest;
@@ -9,18 +10,23 @@ use App\Models\HotelHousekeepingTask;
 use App\Models\HotelReservation;
 use App\Models\HotelRoom;
 use Illuminate\Http\Request;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Facades\URL;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 
 class HotelReservationController extends Controller
 {
+    use HandlesBulkActions;
     public function index(Request $request)
     {
         $per = min(max((int) $request->input('per_page', 20), 1), 100);
 
-        $paginator = HotelReservation::with('room:id,number', 'guest:id,name,phone')
+        $paginator = HotelReservation::with('room:id,number', 'guest:id,name,phone', 'corporateAccount:id,name')
             ->when($request->filled('status'), fn ($q) => $q->where('status', $request->input('status')))
+            ->when($request->filled('booking_channel'), fn ($q) => $q->where('booking_channel', $request->input('booking_channel')))
             ->when($request->filled('from'), fn ($q) => $q->whereDate('check_in', '>=', $request->input('from')))
             ->when($request->filled('to'), fn ($q) => $q->whereDate('check_in', '<=', $request->input('to')))
             ->latest()
@@ -61,9 +67,29 @@ class HotelReservationController extends Controller
             $room = HotelRoom::whereKey($data['room_id'])->lockForUpdate()->firstOrFail();
             $this->assertNoDoubleBooking($room->id, $data['check_in'], $data['check_out'], $data['status'] ?? 'reserved');
 
+            // Rate resolution order: explicit rate → package price → seasonal/
+            // dynamic rule engine → room base rate.
+            $nights = max(1, (int) \Carbon\Carbon::parse($data['check_in'])->diffInDays(
+                $data['check_out'] ? \Carbon\Carbon::parse($data['check_out']) : now()
+            ));
+            $package = isset($data['package_id'])
+                ? \App\Models\HotelPackage::find($data['package_id'])
+                : null;
+            if (isset($data['rate']) && $data['rate'] !== null) {
+                $rate = (float) $data['rate'];
+            } elseif ($package) {
+                $rate = $package->nightlyRate($nights);
+            } else {
+                $rate = app(\App\Services\HotelRateService::class)
+                    ->reservationRate($room, $data['check_in'], null);
+            }
+
             $reservation = HotelReservation::create([
                 'room_id' => $room->id,
                 'guest_id' => $data['guest_id'] ?? null,
+                'corporate_account_id' => $data['corporate_account_id'] ?? null,
+                'booking_channel' => $data['booking_channel'] ?? 'direct',
+                'package_id' => $data['package_id'] ?? null,
                 'guest_name' => $data['guest_name'],
                 'guest_phone' => $data['guest_phone'] ?? null,
                 'cnic_number' => $data['cnic_number'] ?? null,
@@ -71,7 +97,7 @@ class HotelReservationController extends Controller
                 'extra_beds' => $data['extra_beds'] ?? 0,
                 'check_in' => $data['check_in'],
                 'check_out' => $data['check_out'],
-                'rate' => $data['rate'] ?? $room->rate_per_night,
+                'rate' => $rate,
                 'advance_paid' => $data['advance_paid'] ?? 0,
                 'balance_due' => 0,
                 'status' => $data['status'] ?? 'reserved',
@@ -89,7 +115,7 @@ class HotelReservationController extends Controller
         return response()->json([
             'success' => true,
             'message' => 'Reservation created successfully',
-            'data' => $this->present($reservation->load('room:id,number')),
+            'data' => $this->present($reservation->load('room:id,number', 'corporateAccount:id,name')),
         ], 201);
     }
 
@@ -139,6 +165,54 @@ class HotelReservationController extends Controller
     }
 
     /**
+     * Bulk reservation actions (admin, module-gated). Reservations are
+     * platform-level rows with no business_type column.
+     * Supported: delete (frees the held room, like the single delete), cancel
+     * (only reserved/checked_in rows are cancelled).
+     */
+    public function bulk(Request $request)
+    {
+        return $this->bulkAction($request, HotelReservation::query(), [
+            'delete' => function (Collection $rows) {
+                $deleted = 0;
+                DB::transaction(function () use ($rows, &$deleted) {
+                    foreach ($rows as $row) {
+                        $roomId = $row->room_id;
+                        $wasLive = in_array($row->status, ['reserved', 'checked_in'], true);
+                        $row->delete();
+                        if ($wasLive && $roomId) {
+                            $this->syncRoomStatus(HotelRoom::find($roomId));
+                        }
+                        $deleted++;
+                    }
+                });
+
+                return ['processed' => $deleted];
+            },
+            'cancel' => function (Collection $rows) {
+                $cancelled = 0;
+                $skipped = [];
+                foreach ($rows as $row) {
+                    if (! in_array($row->status, ['reserved', 'checked_in'], true)) {
+                        $skipped[] = $row->id;
+                        continue;
+                    }
+                    $row->update([
+                        'status' => 'cancelled',
+                        'cancelled_at' => now(),
+                        'cancelled_by' => $this->currentUserId(),
+                        'cancel_reason' => 'Bulk cancel',
+                    ]);
+                    $this->syncRoomStatus(HotelRoom::find($row->room_id));
+                    $cancelled++;
+                }
+
+                return ['processed' => $cancelled, 'skipped' => $skipped];
+            },
+        ], 'reservations', null);
+    }
+
+    /**
      * Record an advance / final / refund payment on the reservation.
      */
     public function advance(Request $request, HotelReservation $hotelReservation)
@@ -168,6 +242,42 @@ class HotelReservationController extends Controller
         return response()->json([
             'success' => true,
             'message' => 'Payment recorded',
+            'data' => $this->present($hotelReservation->fresh()->load('room:id,number')),
+        ]);
+    }
+
+    /**
+     * Cancel a reservation under its cancellation policy. Records who cancelled,
+     * when, why and any cancellation fee. A cancelled booking frees the room.
+     */
+    public function cancel(Request $request, HotelReservation $hotelReservation)
+    {
+        $data = $request->validate([
+            'reason' => 'nullable|string|max:200',
+            'fee' => 'nullable|numeric|min:0',
+        ]);
+
+        DB::transaction(function () use ($data, $hotelReservation, $request) {
+            $locked = HotelReservation::whereKey($hotelReservation->id)->lockForUpdate()->firstOrFail();
+
+            if ($locked->status === 'cancelled') {
+                throw ValidationException::withMessages(['reason' => 'This reservation is already cancelled.']);
+            }
+
+            $locked->update([
+                'status' => 'cancelled',
+                'cancelled_at' => now(),
+                'cancelled_by' => $request->user()->id,
+                'cancel_reason' => $data['reason'] ?? null,
+                'cancellation_fee' => isset($data['fee']) ? round((float) $data['fee'], 2) : null,
+            ]);
+            $locked->recomputeBalance();
+            $this->syncRoomStatus($locked->room);
+        });
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Reservation cancelled',
             'data' => $this->present($hotelReservation->fresh()->load('room:id,number')),
         ]);
     }
@@ -251,16 +361,21 @@ class HotelReservationController extends Controller
     }
 
     /**
-     * Upload the guest's ID image.
+     * Upload the guest's ID image. The image is sensitive PII, so it is kept
+     * on the PRIVATE disk and served only through a short-lived signed URL
+     * (see guestIdImage()).
      */
     public function uploadGuestId(Request $request, HotelReservation $hotelReservation)
     {
         $request->validate(['id_image' => 'required|image|mimes:jpeg,png,jpg,webp|max:5120']);
 
         if ($hotelReservation->id_image) {
-            \Storage::disk('public')->delete($hotelReservation->id_image);
+            // Remove the previous file from either disk (legacy uploads were
+            // stored on the public disk).
+            Storage::disk('local')->delete($hotelReservation->id_image);
+            Storage::disk('public')->delete($hotelReservation->id_image);
         }
-        $path = $request->file('id_image')->store('hotel-guests', 'public');
+        $path = $request->file('id_image')->store('hotel-guests', 'local');
         $hotelReservation->update(['id_image' => $path]);
 
         if ($hotelReservation->guest_id) {
@@ -270,8 +385,48 @@ class HotelReservationController extends Controller
         return response()->json([
             'success' => true,
             'message' => 'ID image uploaded',
-            'data' => ['id_image' => $hotelReservation->id_image, 'url' => asset('storage/'.$path)],
+            'data' => ['id_image' => $hotelReservation->id_image, 'url' => $this->guestIdUrl($hotelReservation)],
         ]);
+    }
+
+    /**
+     * Serve the guest's ID image via a short-lived signed URL (PII is never
+     * exposed on the public disk). Falls back to the legacy public-disk path
+     * for images uploaded before the move to private storage.
+     */
+    public function guestIdImage(Request $request, int $hotelReservation)
+    {
+        $reservation = HotelReservation::findOrFail($hotelReservation);
+        $path = $reservation->id_image;
+        abort_unless($path, 404);
+
+        $disk = Storage::disk('local');
+        if (! $disk->exists($path)) {
+            $disk = Storage::disk('public');
+            abort_unless($disk->exists($path), 404);
+        }
+
+        return $disk->response($path, null, [
+            'Cache-Control' => 'private, no-store, max-age=0',
+            'X-Content-Type-Options' => 'nosniff',
+        ]);
+    }
+
+    /**
+     * A 15-minute signed URL for the guest ID image (the <img> tag cannot send
+     * a bearer token, so the signature is the authorisation).
+     */
+    private function guestIdUrl(HotelReservation $reservation): ?string
+    {
+        if (! $reservation->id_image) {
+            return null;
+        }
+
+        return URL::temporarySignedRoute(
+            'hotel.guest.id.image',
+            now()->addMinutes(15),
+            ['hotelReservation' => $reservation->id]
+        );
     }
 
     /**
@@ -365,6 +520,8 @@ class HotelReservationController extends Controller
         return $request->validate([
             'room_id' => 'required|exists:hotel_rooms,id',
             'guest_id' => 'nullable|integer|exists:hotel_guests,id',
+            'corporate_account_id' => 'nullable|integer|exists:hotel_corporate_accounts,id',
+            'package_id' => 'nullable|integer|exists:hotel_packages,id',
             'guest_name' => 'required|string|max:150',
             'guest_phone' => 'nullable|string|max:40',
             'cnic_number' => 'nullable|string|max:40',
@@ -375,6 +532,7 @@ class HotelReservationController extends Controller
             'rate' => 'nullable|numeric|min:0',
             'advance_paid' => 'nullable|numeric|min:0',
             'status' => ['nullable', Rule::in(HotelReservation::STATUSES)],
+            'booking_channel' => ['nullable', Rule::in(HotelReservation::CHANNELS)],
         ]);
     }
 
@@ -447,6 +605,11 @@ class HotelReservationController extends Controller
         }
     }
 
+    private function currentUserId(): ?int
+    {
+        return request()->user()?->id;
+    }
+
     private function present(HotelReservation $r): array
     {
         return [
@@ -455,11 +618,16 @@ class HotelReservationController extends Controller
             'room' => $r->room ? ['id' => $r->room->id, 'number' => $r->room->number, 'floor' => $r->room->floor, 'type' => $r->room->type] : null,
             'guest_id' => $r->guest_id,
             'guest' => $r->relationLoaded('guest') && $r->guest ? ['id' => $r->guest->id, 'name' => $r->guest->name, 'phone' => $r->guest->phone, 'id_number' => $r->guest->id_number] : null,
+            'corporate_account_id' => $r->corporate_account_id,
+            'corporate_account' => $r->corporateAccount ? ['id' => $r->corporateAccount->id, 'name' => $r->corporateAccount->name] : null,
+            'booking_channel' => $r->booking_channel,
+            'package_id' => $r->package_id,
+            'package' => $r->package ? ['id' => $r->package->id, 'name' => $r->package->name] : null,
             'guest_name' => $r->guest_name,
             'guest_phone' => $r->guest_phone,
             'cnic_number' => $r->cnic_number,
             'id_image' => $r->id_image,
-            'id_image_url' => $r->id_image ? asset('storage/'.$r->id_image) : null,
+            'id_image_url' => $this->guestIdUrl($r),
             'guests_count' => $r->guests_count,
             'extra_beds' => $r->extra_beds,
             'check_in' => $r->check_in?->toDateString(),
@@ -469,6 +637,10 @@ class HotelReservationController extends Controller
             'advance_paid' => $r->advance_paid,
             'balance_due' => $r->balance_due,
             'status' => $r->status,
+            'cancelled_at' => $r->cancelled_at,
+            'cancelled_by' => $r->cancelled_by,
+            'cancel_reason' => $r->cancel_reason,
+            'cancellation_fee' => $r->cancellation_fee,
             'folio' => $r->relationLoaded('folio') && $r->folio ? [
                 'id' => $r->folio->id,
                 'nights' => $r->folio->nights,

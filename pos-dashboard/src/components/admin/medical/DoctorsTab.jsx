@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import api from '../../../api/client.js'
-import { Card, EmptyState, PrimaryBtn, GhostBtn, StatusBadge, inputCls, labelCls, fmtNum } from '../../ui.jsx'
+import { Card, EmptyState, PrimaryBtn, GhostBtn, StatusBadge, inputCls, labelCls, fmtNum, ErrorBanner, LoadingState } from '../../ui.jsx'
 import { ModuleTable } from '../ModuleShell.jsx'
 import { useLocale } from '../../../i18n/LocaleContext.jsx'
 
@@ -70,10 +70,10 @@ export default function DoctorsTab() {
         <PrimaryBtn onClick={openNew}>+ {t('medical.addDoctor')}</PrimaryBtn>
       </div>
 
-      {error && <div className="bg-crimson-50 text-crimson-700 rounded-xl px-4 py-3 text-sm">{error}</div>}
+      {error && <ErrorBanner message={error} />}
 
       {loading ? (
-        <Card className="grid place-items-center py-16 text-sm text-slate-400">{t('common.loading')}…</Card>
+        <Card><LoadingState /></Card>
       ) : rows.length === 0 ? (
         <Card><EmptyState label={t('medical.noDoctors')} /></Card>
       ) : (
@@ -130,12 +130,12 @@ export default function DoctorsTab() {
               <div><label className={labelCls}>{t('medical.email')}</label><input value={form.email} onChange={(e) => setF('email', e.target.value)} className={inputCls} /></div>
               <div><label className={labelCls}>{t('common.status')}</label>
                 <select value={form.status} onChange={(e) => setF('status', e.target.value)} className={inputCls}>
-                  <option value="active">Active</option><option value="inactive">Inactive</option>
+                  <option value="active">{t('common.active')}</option><option value="inactive">{t('common.inactive')}</option>
                 </select>
               </div>
               <div className="col-span-2"><label className={labelCls}>{t('medical.address')}</label><input value={form.address} onChange={(e) => setF('address', e.target.value)} className={inputCls} /></div>
             </div>
-            {error && <p className="text-sm text-crimson-600 bg-crimson-50 rounded-lg px-3 py-2 mt-3">{error}</p>}
+            {error && <ErrorBanner message={error} className="mt-3" />}
             <div className="flex justify-end gap-2 mt-5">
               <GhostBtn type="button" onClick={() => setEditing(null)}>{t('common.cancel')}</GhostBtn>
               <PrimaryBtn type="submit" disabled={busy}>{busy ? t('common.saving') : t('medical.saveDoctor')}</PrimaryBtn>

@@ -24,12 +24,17 @@ class KitchenTicket extends Model
         'reprinted_count',
         'last_reprinted_at',
         'notes',
+        'priority',
+        'started_at',
+        'ready_at',
     ];
 
     protected $casts = [
         'printed_at' => 'datetime',
         'last_reprinted_at' => 'datetime',
         'reprinted_count' => 'integer',
+        'started_at' => 'datetime',
+        'ready_at' => 'datetime',
     ];
 
     public function order(): BelongsTo

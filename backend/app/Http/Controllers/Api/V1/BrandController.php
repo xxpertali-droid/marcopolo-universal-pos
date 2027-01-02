@@ -2,12 +2,16 @@
 
 namespace App\Http\Controllers\Api\V1;
 
+use App\Http\Controllers\Concerns\HandlesBulkActions;
 use App\Http\Controllers\Controller;
 use App\Models\Brand;
 use Illuminate\Http\Request;
+use Illuminate\Support\Collection;
 
 class BrandController extends Controller
 {
+    use HandlesBulkActions;
+
     public function index()
     {
         return response()->json([
@@ -62,5 +66,30 @@ class BrandController extends Controller
             'success' => true,
             'message' => 'Brand deleted successfully',
         ]);
+    }
+
+    /**
+     * Bulk brand actions (admin only). Brands are platform-level (no business
+     * type), so the scope guard still applies but every brand is in scope.
+     * Supported actions: delete (only brands with no products).
+     */
+    public function bulk(Request $request)
+    {
+        return $this->bulkAction($request, Brand::query(), [
+            'delete' => function (Collection $rows) {
+                $deleted = 0;
+                $skipped = [];
+                foreach ($rows as $row) {
+                    if ($row->products()->exists()) {
+                        $skipped[] = $row->id;
+                        continue;
+                    }
+                    $row->delete();
+                    $deleted++;
+                }
+
+                return ['processed' => $deleted, 'skipped' => $skipped];
+            },
+        ], 'brands');
     }
 }

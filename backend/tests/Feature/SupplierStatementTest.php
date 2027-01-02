@@ -17,7 +17,7 @@ class SupplierStatementTest extends TestCase
     private function user(string $role): User
     {
         return User::create([
-            'name' => ucfirst($role), 'email' => $role.'-'.rand(1000, 9999).'@ss.local', 'phone' => '+1000'.rand(100000, 999999),
+            'name' => ucfirst($role), 'email' => $role.'-'.substr(md5(uniqid('', true)), 0, 16).'@ss.local', 'phone' => '+1'.substr(md5(uniqid('', true)), 0, 16),
             'password' => Hash::make('password123'), 'role' => $role, 'status' => 'active',
         ]);
     }
@@ -35,6 +35,19 @@ class SupplierStatementTest extends TestCase
     {
         Sanctum::actingAs($this->user('admin'));
         $this->postJson('/api/v1/supplier-groups', ['name' => 'Local', 'code' => 'local'])->assertStatus(201);
+    }
+
+    public function test_supplier_group_list_counts_members_via_group_id(): void
+    {
+        // Regression: suppliers FK is `group_id`, not the default
+        // `supplier_group_id`; withCount('suppliers') must not fail.
+        $group = SupplierGroup::create(['name' => 'Distributor', 'code' => 'distributor']);
+        Supplier::create(['name' => 'Fresh Co.', 'phone' => '+1000111222', 'group_id' => $group->id]);
+
+        Sanctum::actingAs($this->user('admin'));
+        $r = $this->getJson('/api/v1/supplier-groups')->assertOk();
+        $row = collect($r->json('data'))->firstWhere('id', $group->id);
+        $this->assertSame(1, (int) $row['suppliers_count']);
     }
 
     public function test_statement_returns_ledger_and_totals(): void

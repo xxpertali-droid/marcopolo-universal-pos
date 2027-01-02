@@ -1,10 +1,16 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import api from '../../api/client.js'
-import { Card, PageHeader, EmptyState, inputCls, labelCls, PrimaryBtn, GhostBtn, fmt } from '../../components/ui.jsx'
+import { Card, PageHeader, EmptyState, inputCls, labelCls, PrimaryBtn, GhostBtn, fmt, ErrorBanner, LoadingState } from '../../components/ui.jsx'
 import { Icon } from '../../icons.jsx'
 import { useLocale } from '../../i18n/LocaleContext.jsx'
 import { useCurrency } from '../../utils/currency.js'
 import { formatTime } from '../../utils/date.js'
+import { useSelectableTable } from '../../hooks/useSelectableTable.js'
+import { SelectionCheckbox } from '../../components/SelectionCheckbox.jsx'
+import { BulkSelectionToolbar } from '../../components/BulkSelectionToolbar.jsx'
+import { BulkConfirmModal } from '../../components/BulkConfirmModal.jsx'
+import { BulkResultModal } from '../../components/BulkResultModal.jsx'
+import { bulk } from '../../utils/bulkApi.js'
 
 const toList = (d) => (Array.isArray(d) ? d : (d?.items || []))
 const today = () => new Date().toISOString().slice(0, 10)
@@ -34,6 +40,12 @@ export default function StaffPage() {
   const [editingEmp, setEditingEmp] = useState(null)
   const [empForm, setEmpForm] = useState({})
 
+  // Bulk shift selection
+  const [confirmBulk, setConfirmBulk] = useState(null) // 'delete' | status value
+  const [bulkBusy, setBulkBusy] = useState(false)
+  const [bulkResult, setBulkResult] = useState(null)
+  const shiftSel = useSelectableTable({ rows: shifts, getId: (s) => s.id })
+
   const loadRoster = useCallback(async () => {
     const r = await api.get('/employees')
     setRoster(toList(r.data?.data))
@@ -60,7 +72,7 @@ export default function StaffPage() {
       setLoading(true); setError('')
       try {
         await Promise.all([loadRoster(), loadShifts(), loadAttendance(), loadCommission(), loadLookups()])
-      } catch (e) { setError(e.response?.data?.message || 'Could not load staff data.') } finally { setLoading(false) }
+      } catch (e) { setError(e.response?.data?.message || t('staff.couldNotLoadStaff')) } finally { setLoading(false) }
     })()
   }, [loadRoster, loadShifts, loadAttendance, loadCommission, loadLookups])
 
@@ -97,13 +109,25 @@ export default function StaffPage() {
   const setShiftStatus = async (s, status) => {
     setBusy(true); setError('')
     try { await api.patch(`/employee-shifts/${s.id}/status`, { status }); await loadShifts() }
-    catch (e) { setError(e.response?.data?.message || 'Could not update the shift.') } finally { setBusy(false) }
+    catch (e) { setError(e.response?.data?.message || t('staff.couldNotUpdateShift')) } finally { setBusy(false) }
   }
 
   const deleteShift = async (id) => {
     setBusy(true); setError('')
     try { await api.delete(`/employee-shifts/${id}`); setConfirmDeleteShift(null); await loadShifts() }
-    catch (e) { setError(e.response?.data?.message || 'Could not delete the shift.') } finally { setBusy(false) }
+    catch (e) { setError(e.response?.data?.message || t('staff.couldNotDeleteShift')) } finally { setBusy(false) }
+  }
+
+  const runShiftBulk = async (action, extra = {}) => {
+    setBulkBusy(true); setError('')
+    try {
+      const res = await bulk('employee-shifts', shiftSel.selectedIds, action, extra)
+      shiftSel.clear(); setConfirmBulk(null)
+      setBulkResult(res.data.data)
+      await loadShifts()
+    } catch (e) {
+      setError(e.response?.data?.message || t('bulk.error')); setConfirmBulk(null)
+    } finally { setBulkBusy(false) }
   }
 
   const openEditEmp = (u) => {
@@ -144,7 +168,7 @@ export default function StaffPage() {
   return (
     <div className="space-y-6">
       <PageHeader title={t('nav.staff')} subtitle={t('staff.subtitle')} />
-      {error && <div className="bg-crimson-50 text-crimson-700 rounded-xl px-4 py-3 text-sm">{error}</div>}
+      {error && <ErrorBanner message={error} />}
 
       <div className="flex gap-2 border-b border-slate-200">
         {tabs.map((x) => (
@@ -159,7 +183,7 @@ export default function StaffPage() {
       </div>
 
       {loading ? (
-        <Card className="grid place-items-center py-16 text-sm text-slate-400">Loading…</Card>
+        <Card><LoadingState /></Card>
       ) : tab === 'roster' ? (
         <Card className="overflow-hidden">
           <div className="overflow-x-auto">
@@ -168,15 +192,15 @@ export default function StaffPage() {
             ) : (
               <table className="w-full text-sm">
                 <thead>
-                  <tr className="bg-slate-50 text-left text-xs uppercase tracking-wide text-slate-500">
+                  <tr className="bg-slate-50 text-start text-xs uppercase tracking-wide text-slate-500">
                     <th className="px-5 py-3">{t('staff.employee')}</th>
                     <th className="px-5 py-3">{t('staff.code')}</th>
                     <th className="px-5 py-3">{t('staff.designation')}</th>
                     <th className="px-5 py-3">{t('staff.branch')}</th>
-                    <th className="px-5 py-3 text-right">{t('staff.baseSalary')}</th>
-                    <th className="px-5 py-3 text-right">{t('staff.commissionRate')}</th>
-                    <th className="px-5 py-3 text-right">{t('staff.sales')}</th>
-                    <th className="px-5 py-3 text-right">{t('staff.actions')}</th>
+                    <th className="px-5 py-3 text-end">{t('staff.baseSalary')}</th>
+                    <th className="px-5 py-3 text-end">{t('staff.commissionRate')}</th>
+                    <th className="px-5 py-3 text-end">{t('staff.sales')}</th>
+                    <th className="px-5 py-3 text-end">{t('staff.actions')}</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
@@ -189,10 +213,10 @@ export default function StaffPage() {
                       <td className="px-5 py-3">{u.employee_code || '—'}</td>
                       <td className="px-5 py-3">{u.designation || '—'}</td>
                       <td className="px-5 py-3">{u.branch || '—'}</td>
-                      <td className="px-5 py-3 text-right">{u.base_salary ? fmt(Number(u.base_salary)) : '—'}</td>
-                      <td className="px-5 py-3 text-right">{u.commission_rate ? `${u.commission_rate}%` : '—'}</td>
-                      <td className="px-5 py-3 text-right">{u.sales_count ?? 0}</td>
-                      <td className="px-5 py-3 text-right">
+                      <td className="px-5 py-3 text-end">{u.base_salary ? fmt(Number(u.base_salary)) : '—'}</td>
+                      <td className="px-5 py-3 text-end">{u.commission_rate ? `${u.commission_rate}%` : '—'}</td>
+                      <td className="px-5 py-3 text-end">{u.sales_count ?? 0}</td>
+                      <td className="px-5 py-3 text-end">
                         <button onClick={() => openEditEmp(u)} className="rounded-lg bg-white p-1.5 text-slate-500 ring-1 ring-slate-200 hover:text-navy" aria-label={t('common.edit')}>
                           <Icon name="edit" className="h-4 w-4" />
                         </button>
@@ -206,6 +230,14 @@ export default function StaffPage() {
         </Card>
       ) : tab === 'shifts' ? (
         <div className="space-y-4">
+          <BulkSelectionToolbar
+            {...shiftSel.toolbarProps}
+            actions={[
+              { key: 'complete', label: t('staff.markComplete'), icon: 'check', tone: 'default', onClick: () => runShiftBulk('status', { fields: { status: 'completed' } }) },
+              { key: 'cancel', label: t('common.cancel'), icon: 'x', tone: 'default', onClick: () => setConfirmBulk('cancelled') },
+              { key: 'delete', label: t('bulk.delete'), icon: 'trash', tone: 'danger', onClick: () => setConfirmBulk('delete') },
+            ]}
+          />
           <div className="flex justify-end">
             <PrimaryBtn onClick={openNewShift}>+ {t('staff.newShift')}</PrimaryBtn>
           </div>
@@ -216,19 +248,21 @@ export default function StaffPage() {
               ) : (
                 <table className="w-full text-sm">
                   <thead>
-                    <tr className="bg-slate-50 text-left text-xs uppercase tracking-wide text-slate-500">
+                    <tr className="bg-slate-50 text-start text-xs uppercase tracking-wide text-slate-500">
+                      <th className="px-5 py-3 w-10"><SelectionCheckbox {...shiftSel.headerProps} label={t('bulk.selectAll')} /></th>
                       <th className="px-5 py-3">{t('staff.date')}</th>
                       <th className="px-5 py-3">{t('staff.employee')}</th>
                       <th className="px-5 py-3">{t('staff.shiftTime')}</th>
                       <th className="px-5 py-3">{t('staff.break')}</th>
                       <th className="px-5 py-3">{t('staff.register')}</th>
                       <th className="px-5 py-3">{t('common.status')}</th>
-                      <th className="px-5 py-3 text-right">{t('staff.actions')}</th>
+                      <th className="px-5 py-3 text-end">{t('staff.actions')}</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
                     {shifts.map((s) => (
-                      <tr key={s.id}>
+                      <tr key={s.id} className={shiftSel.isSelected(s.id) ? 'bg-navy-50/60' : ''}>
+                        <td className="px-5 py-3"><SelectionCheckbox checked={shiftSel.isSelected(s.id)} onChange={() => shiftSel.toggle(s.id)} /></td>
                         <td className="px-5 py-3">{s.shift_date}</td>
                         <td className="px-5 py-3 font-medium">{s.employee?.name || '—'}</td>
                         <td className="px-5 py-3">{s.start_time} – {s.end_time}</td>
@@ -250,7 +284,7 @@ export default function StaffPage() {
                             </button>
                             {confirmDeleteShift === s.id ? (
                               <>
-                                <button onClick={() => deleteShift(s.id)} disabled={busy} className="rounded-lg bg-crimson-600 px-2 py-1.5 text-xs font-semibold text-white">OK</button>
+                                <button onClick={() => deleteShift(s.id)} disabled={busy} className="rounded-lg bg-crimson-600 px-2 py-1.5 text-xs font-semibold text-white">{t('common.ok')}</button>
                                 <button onClick={() => setConfirmDeleteShift(null)} className="rounded-lg bg-white px-2 py-1.5 text-xs text-slate-500 ring-1 ring-slate-200">✕</button>
                               </>
                             ) : (
@@ -276,7 +310,7 @@ export default function StaffPage() {
             ) : (
               <table className="w-full text-sm">
                 <thead>
-                  <tr className="bg-slate-50 text-left text-xs uppercase tracking-wide text-slate-500">
+                  <tr className="bg-slate-50 text-start text-xs uppercase tracking-wide text-slate-500">
                     <th className="px-5 py-3">{t('staff.date')}</th>
                     <th className="px-5 py-3">{t('staff.employee')}</th>
                     <th className="px-5 py-3">{t('staff.checkIn')}</th>
@@ -321,12 +355,12 @@ export default function StaffPage() {
             ) : (
               <table className="w-full text-sm">
                 <thead>
-                  <tr className="bg-slate-50 text-left text-xs uppercase tracking-wide text-slate-500">
+                  <tr className="bg-slate-50 text-start text-xs uppercase tracking-wide text-slate-500">
                     <th className="px-5 py-3">{t('staff.employee')}</th>
                     <th className="px-5 py-3">{t('staff.designation')}</th>
-                    <th className="px-5 py-3 text-right">{t('staff.sales')}</th>
-                    <th className="px-5 py-3 text-right">{t('staff.commissionRate')}</th>
-                    <th className="px-5 py-3 text-right">{t('staff.commission')}</th>
+                    <th className="px-5 py-3 text-end">{t('staff.sales')}</th>
+                    <th className="px-5 py-3 text-end">{t('staff.commissionRate')}</th>
+                    <th className="px-5 py-3 text-end">{t('staff.commission')}</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
@@ -334,9 +368,9 @@ export default function StaffPage() {
                     <tr key={c.id}>
                       <td className="px-5 py-3 font-medium">{c.name}</td>
                       <td className="px-5 py-3">{c.designation || '—'}</td>
-                      <td className="px-5 py-3 text-right">{c.sales_count}</td>
-                      <td className="px-5 py-3 text-right">{c.commission_rate}%</td>
-                      <td className="px-5 py-3 text-right font-semibold text-emerald-700">{fmt(Number(c.commission))}</td>
+                      <td className="px-5 py-3 text-end">{c.sales_count}</td>
+                      <td className="px-5 py-3 text-end">{c.commission_rate}%</td>
+                      <td className="px-5 py-3 text-end font-semibold text-emerald-700">{fmt(Number(c.commission))}</td>
                     </tr>
                   ))}
                 </tbody>
@@ -395,7 +429,7 @@ export default function StaffPage() {
                 <input value={shiftForm.notes} onChange={(e) => setF('notes', e.target.value)} className={inputCls} placeholder={t('staff.notesPlaceholder')} />
               </div>
             </div>
-            {error && <p className="text-sm text-crimson-600 bg-crimson-50 rounded-lg px-3 py-2 mt-3">{error}</p>}
+            {error && <ErrorBanner message={error} className="mt-3" />}
             <div className="flex justify-end gap-2 mt-5">
               <GhostBtn type="button" onClick={() => setEditingShift(null)}>{t('common.cancel')}</GhostBtn>
               <PrimaryBtn type="submit" disabled={busy}>{busy ? t('common.saving') : t('staff.saveShift')}</PrimaryBtn>
@@ -437,7 +471,7 @@ export default function StaffPage() {
                 <input type="number" min="0" max="100" step="0.01" value={empForm.commission_rate} onChange={(e) => setEmpForm((f) => ({ ...f, commission_rate: e.target.value }))} className={inputCls} />
               </div>
             </div>
-            {error && <p className="text-sm text-crimson-600 bg-crimson-50 rounded-lg px-3 py-2 mt-3">{error}</p>}
+            {error && <ErrorBanner message={error} className="mt-3" />}
             <div className="flex justify-end gap-2 mt-5">
               <GhostBtn type="button" onClick={() => setEditingEmp(null)}>{t('common.cancel')}</GhostBtn>
               <PrimaryBtn type="submit" disabled={busy}>{busy ? t('common.saving') : t('common.save')}</PrimaryBtn>
@@ -445,6 +479,21 @@ export default function StaffPage() {
           </div>
         </form>
       )}
+
+      <BulkConfirmModal
+        open={!!confirmBulk}
+        count={shiftSel.selectedCount}
+        title={confirmBulk === 'cancelled' ? t('common.cancel') : t('bulk.confirmTitle')}
+        message={confirmBulk === 'cancelled'
+          ? t('bulk.selected').replace('{count}', shiftSel.selectedCount)
+          : t('bulk.confirmDelete').replace('{count}', shiftSel.selectedCount)}
+        confirmLabel={confirmBulk === 'cancelled' ? t('common.cancel') : t('bulk.delete')}
+        tone={confirmBulk === 'cancelled' ? 'primary' : 'danger'}
+        busy={bulkBusy}
+        onCancel={() => setConfirmBulk(null)}
+        onConfirm={() => (confirmBulk === 'delete' ? runShiftBulk('delete') : runShiftBulk('status', { fields: { status: 'cancelled' } }))}
+      />
+      <BulkResultModal result={bulkResult} onClose={() => setBulkResult(null)} />
     </div>
   )
 }

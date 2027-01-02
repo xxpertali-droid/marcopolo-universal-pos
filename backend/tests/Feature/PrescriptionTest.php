@@ -96,4 +96,82 @@ class PrescriptionTest extends TestCase
             ->postJson('/api/v1/prescriptions', ['patient_name' => 'A', 'items' => []])
             ->assertStatus(422);
     }
+
+    public function test_prescription_is_tagged_with_active_business_type(): void
+    {
+        \App\Models\Setting::set('business_type', 'medical');
+        $drug = $this->drug('Tagged', 'TAG1', 10);
+
+        $this->actingAs($this->admin(), 'sanctum')
+            ->postJson('/api/v1/prescriptions', [
+                'patient_name' => 'Tagged Rx', 'items' => [['product_id' => $drug->id, 'quantity' => 1]],
+            ])->assertStatus(201);
+
+        $this->assertDatabaseHas('prescriptions', ['patient_name' => 'Tagged Rx', 'business_type' => 'medical']);
+    }
+
+    public function test_prescription_list_is_scoped_to_active_business(): void
+    {
+        // A prescription created under medical must never appear in another
+        // business's list. The foreign (grocery) row is created directly to
+        // simulate a record left in the shared table from another period.
+        $admin = $this->admin();
+        $this->setBusiness('medical');
+        $medDrug = $this->drug('Med Drug', 'MED1', 10);
+        $this->actingAs($admin, 'sanctum')
+            ->postJson('/api/v1/prescriptions', [
+                'patient_name' => 'Medical Patient', 'items' => [['product_id' => $medDrug->id, 'quantity' => 1]],
+            ])->assertStatus(201);
+
+        \App\Models\Prescription::create([
+            'patient_name' => 'Foreign Patient', 'status' => 'dispensed',
+            'items' => [['product_id' => $medDrug->id, 'quantity' => 1]],
+            'business_type' => 'grocery',
+        ]);
+
+        // Under medical, the foreign (grocery) prescription must not appear.
+        $r = $this->actingAs($admin, 'sanctum')->getJson('/api/v1/prescriptions?per_page=100');
+        $r->assertStatus(200);
+        $names = collect($r->json('data.items'))->pluck('patient_name')->all();
+        $this->assertContains('Medical Patient', $names);
+        $this->assertNotContains('Foreign Patient', $names);
+    }
+
+    public function test_medical_dashboard_scopes_prescriptions_to_active_business(): void
+    {
+        $admin = $this->admin();
+        $this->setBusiness('medical');
+        $medDrug = $this->drug('Med Drug', 'MED2', 10);
+        $this->actingAs($admin, 'sanctum')
+            ->postJson('/api/v1/prescriptions', [
+                'patient_name' => 'Medical Only', 'items' => [['product_id' => $medDrug->id, 'quantity' => 1]],
+            ])->assertStatus(201);
+
+        // A grocery-tagged prescription row (leftover from another period) must
+        // not leak into the medical dashboard.
+        \App\Models\Prescription::create([
+            'patient_name' => 'Grocery Only', 'status' => 'dispensed',
+            'items' => [['product_id' => $medDrug->id, 'quantity' => 1]],
+            'business_type' => 'grocery',
+        ]);
+
+        $r = $this->actingAs($admin, 'sanctum')->getJson('/api/v1/medical/dashboard');
+        $r->assertStatus(200);
+        $names = collect($r->json('data.recent_prescriptions'))->pluck('patient_name')->all();
+        $this->assertContains('Medical Only', $names);
+        $this->assertNotContains('Grocery Only', $names);
+    }
+
+    private function admin2(): User
+    {
+        return User::create([
+            'name' => 'Admin2', 'email' => 'admin-rx2@example.com', 'phone' => '+10000003002',
+            'password' => Hash::make('password'), 'role' => 'admin', 'status' => 'active',
+        ]);
+    }
+
+    private function setBusiness(string $type): void
+    {
+        \App\Models\Setting::set('business_type', $type);
+    }
 }

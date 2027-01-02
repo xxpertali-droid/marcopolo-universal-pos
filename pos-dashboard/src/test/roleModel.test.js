@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import {
   ROLE_LABELS, ROLE_ORDER, ADMIN_ASSIGNABLE_ROLES, isSuperOwner,
-  roleAtLeast, canAccessRoles,
+  roleAtLeast, canAccessRoles, canAccessAllBranches,
 } from '../utils/business.js'
 import { homePath } from '../utils/home.js'
 
@@ -58,6 +58,23 @@ describe('role model matches the backend hierarchy', () => {
     expect(homePath({ role: 'admin' })).toBe('/admin/dashboard')
     expect(homePath({ role: 'super_owner' })).toBe('/admin/dashboard')
     expect(homePath({ role: 'cashier' })).toBe('/pos')
+    expect(homePath({ role: 'staff' })).toBe('/pos')
+    expect(homePath({ role: 'manager' })).toBe('/pos')
     expect(homePath(null)).toBe('/login')
+  })
+
+  it('sends roles without POS/admin access to /no-access (no redirect loop)', () => {
+    for (const role of ['customer', 'rider', 'restaurant_owner']) {
+      expect(homePath({ role })).toBe('/no-access')
+    }
+  })
+
+  it('grants All Branches access only to the super owner or unassigned users', () => {
+    expect(canAccessAllBranches({ role: 'super_owner', branch_id: 3 })).toBe(true)
+    expect(canAccessAllBranches({ role: 'admin', branch_id: null })).toBe(true)
+    expect(canAccessAllBranches({ role: 'admin', branch_id: 3 })).toBe(false)
+    expect(canAccessAllBranches({ role: 'cashier', branch_id: 3 })).toBe(false)
+    expect(canAccessAllBranches({ role: 'cashier', branch_id: null })).toBe(true)
+    expect(canAccessAllBranches(null)).toBe(false)
   })
 })

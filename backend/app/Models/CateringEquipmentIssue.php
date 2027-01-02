@@ -19,7 +19,7 @@ class CateringEquipmentIssue extends Model
     protected $fillable = [
         'catering_event_id', 'catering_equipment_id',
         'quantity_issued', 'quantity_returned', 'quantity_missing', 'quantity_damaged',
-        'issued_at', 'returned_at', 'status', 'notes',
+        'rental_charge', 'issued_at', 'returned_at', 'status', 'notes',
     ];
 
     protected $casts = [
@@ -27,6 +27,7 @@ class CateringEquipmentIssue extends Model
         'quantity_returned' => 'integer',
         'quantity_missing' => 'integer',
         'quantity_damaged' => 'integer',
+        'rental_charge' => 'decimal:2',
         'issued_at' => 'datetime',
         'returned_at' => 'datetime',
     ];
@@ -42,10 +43,12 @@ class CateringEquipmentIssue extends Model
     }
 
     /**
-     * How much of the issued quantity is still out (not yet returned).
+     * How many issued units are still UNACCOUNTED for (not yet returned and not
+     * written off as missing/damaged). Zero means the issue is fully closed.
      */
     public function outstanding(): int
     {
-        return max(0, (int) $this->quantity_issued - (int) $this->quantity_returned);
+        return max(0, (int) $this->quantity_issued - (int) $this->quantity_returned
+            - (int) $this->quantity_missing - (int) $this->quantity_damaged);
     }
 }

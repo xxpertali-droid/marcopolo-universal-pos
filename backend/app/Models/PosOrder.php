@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Models\Concerns\ScopesToUserBranch;
 use App\Services\CurrencyService;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -11,6 +12,7 @@ use Illuminate\Database\Eloquent\Factories\HasFactory;
 class PosOrder extends Model
 {
     use HasFactory;
+    use ScopesToUserBranch;
 
     protected $table = 'pos_orders';
 
@@ -18,6 +20,8 @@ class PosOrder extends Model
         'order_number',
         'client_ref',
         'user_id',
+        'pharmacist_id',
+        'prescription_id',
         'customer_id',
         'cash_register_id',
         'branch_id',
@@ -53,6 +57,13 @@ class PosOrder extends Model
         'food_cost',
         'kot_printed_at',
         'kot_printed_by',
+        // Restaurant vertical — operational completion
+        'priority',
+        'scheduled_for',
+        'tip_amount',
+        'tip_waiter_id',
+        'channel',
+        'ready_at',
     ];
 
     protected $casts = [
@@ -73,6 +84,9 @@ class PosOrder extends Model
         'food_cost' => 'decimal:2',
         'guests_count' => 'integer',
         'kot_printed_at' => 'datetime',
+        'tip_amount' => 'decimal:2',
+        'scheduled_for' => 'datetime',
+        'ready_at' => 'datetime',
     ];
 
     protected $appends = ['display_total'];
@@ -151,6 +165,30 @@ class PosOrder extends Model
     }
 
     /**
+     * The branch this sale was rung up at (null for single-branch installs).
+     */
+    public function branch(): BelongsTo
+    {
+        return $this->belongsTo(Branch::class);
+    }
+
+    /**
+     * The waiter a tip on this order is attributed to.
+     */
+    public function tipWaiter(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'tip_waiter_id');
+    }
+
+    /**
+     * Customer feedback submitted for this order.
+     */
+    public function feedback(): HasMany
+    {
+        return $this->hasMany(CustomerFeedback::class, 'pos_order_id');
+    }
+
+    /**
      * The display currency recorded when this order was created (base currency
      * when the display currency had no rate at sale time).
      */
@@ -173,7 +211,7 @@ class PosOrder extends Model
         // DB (products.business_type). The direct pos_orders.business_type column
         // (added by the migration) is used when present for strict filtering;
         // falling back to the product path keeps pre-migration DBs working.
-        if (\Illuminate\Support\Facades\Schema::hasColumn('pos_orders', 'business_type')) {
+        if (\App\Models\Setting::tableHasColumn('pos_orders', 'business_type')) {
             return $query->where(\App\Models\Setting::activeBusinessScope());
         }
 

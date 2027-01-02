@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useState } from 'react'
 import api from '../../api/client.js'
-import { Card, inputCls, labelCls } from '../ui.jsx'
+import { Card, inputCls, labelCls, ErrorBanner } from '../ui.jsx'
 import { useLocale } from '../../i18n/LocaleContext.jsx'
 import { useBusiness } from '../../context/BusinessContext.jsx'
 import {
-  MODULE_LABELS, modulesForBusinessType, businessTypeLabel, normalizeBusinessType,
+  moduleLabel, modulesForBusinessType, businessTypeLabel, normalizeBusinessType,
 } from '../../utils/business.js'
 
 // Human-readable labels for the vertical module flags.
@@ -22,6 +22,7 @@ export default function BusinessTypeSelector({ className = '' }) {
   const [types, setTypes] = useState([])
   const [current, setCurrent] = useState('')
   const [modules, setModules] = useState({})
+  const [catalog, setCatalog] = useState({})
   const [loading, setLoading] = useState(true)
   const [busy, setBusy] = useState(false)
   const [msg, setMsg] = useState('')
@@ -29,11 +30,12 @@ export default function BusinessTypeSelector({ className = '' }) {
   const [confirm, setConfirm] = useState(null) // { value, prev } when a change is pending
   const [safety, setSafety] = useState('')
 
-  const apply = useCallback((bt, bts, am) => {
+  const apply = useCallback((bt, bts, am, cat) => {
     const map = bts || {}
     setTypes(Object.entries(map).map(([value]) => ({ value, label: t(`business.${normalizeBusinessType(value)}`) })))
     setCurrent(bt || '')
     setModules(am || {})
+    if (cat) setCatalog(cat)
   }, [t])
 
   // Seed from the shared context, then refresh the selectable list from /settings
@@ -43,11 +45,11 @@ export default function BusinessTypeSelector({ className = '' }) {
     try {
       const r = await api.get('/settings')
       const d = r.data?.data
-      apply(normalizeBusinessType(d?.business_type), d?.business_types, d?.active_modules)
+      apply(normalizeBusinessType(d?.business_type), d?.business_types, d?.active_modules, d?.module_catalog)
     } catch (e) {
-      setErr(e.response?.data?.message || 'Could not load the business type.')
+      setErr(e.response?.data?.message || t('bizType.couldNotLoad'))
     } finally { setLoading(false) }
-  }, [apply])
+  }, [apply, t])
 
   useEffect(() => { load() }, [load])
   useEffect(() => {
@@ -68,25 +70,28 @@ export default function BusinessTypeSelector({ className = '' }) {
       // 1. Automatic full safety backup before touching business config.
       const b = await api.post('/backups', { scope: 'full' })
       const backupId = b?.data?.data?.id || b?.data?.id
-      setSafety(backupId ? `Safety backup #${backupId} created.` : 'Safety backup created.')
+      setSafety(backupId ? t('bizType.safetyBackupId', { id: backupId }) : t('bizType.safetyBackup'))
       // 2. Persist the new business type.
       await api.put('/settings', { business_type: value })
       // 3. Reload settings for refreshed active_modules + business_types.
       const r = await api.get('/settings')
       const d = r.data?.data
-      apply(normalizeBusinessType(d?.business_type), d?.business_types, d?.active_modules)
+      apply(normalizeBusinessType(d?.business_type), d?.business_types, d?.active_modules, d?.module_catalog)
       await reload()
-      setMsg('Business type updated. The sidebar and POS show the new modules and product set after reload.')
+      setMsg(t('bizType.updated'))
       setConfirm(null)
     } catch (e2) {
-      setErr(e2.response?.data?.message || 'Could not update the business type. Your data was preserved.')
+      setErr(e2.response?.data?.message || t('bizType.couldNotUpdate'))
       setCurrent(prev)
     } finally { setBusy(false) }
   }
 
   const activeModuleList = Object.entries(modules).filter(([, on]) => !!on)
+  // Modules lost on switch — read from the backend's authoritative catalog when
+  // available, falling back to the mirrored static map.
+  const modsFor = (type) => catalog?.[type] || modulesForBusinessType(type)
   const losingModules = confirm
-    ? Object.keys(modulesForBusinessType(confirm.prev)).filter((k) => !modulesForBusinessType(confirm.value)[k])
+    ? Object.keys(modsFor(confirm.prev)).filter((k) => !modsFor(confirm.value)[k])
     : []
 
   return (
@@ -94,50 +99,47 @@ export default function BusinessTypeSelector({ className = '' }) {
       <div className="flex items-center justify-between gap-3">
         <h3 className="text-base font-bold text-slate-900">{t('settings.businessType')}</h3>
         <span className="rounded-full bg-emerald-50 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wide text-emerald-700">
-          {businessTypeLabel(current)}
+          {businessTypeLabel(current, t)}
         </span>
       </div>
       <p className="text-sm text-slate-500 mt-0.5">
-        The vertical this business operates as. You can change it at any time. Switching keeps all
-        existing products, categories and transactions — nothing is converted or deleted — and
-        reconfigures the sidebar, POS and product set.
+        {t('bizType.description')}
       </p>
 
       {msg && <div className="mt-3 bg-emerald-50 text-emerald-700 rounded-xl px-4 py-3 text-sm">{msg}</div>}
-      {err && <div className="mt-3 bg-crimson-50 text-crimson-700 rounded-xl px-4 py-3 text-sm">{err}</div>}
+      {err && <ErrorBanner message={err} className="mt-3" />}
 
       <div className="mt-4">
-        <label className={labelCls}>{t('settings.businessType')}</label>
+        <label htmlFor="business-type-select" className={labelCls}>{t('settings.businessType')}</label>
         {loading ? (
           <div className="h-10 rounded-lg bg-slate-100 animate-pulse" />
         ) : superOwner ? (
-          <select value={current} onChange={requestChange} disabled={busy || !!confirm} className={inputCls}>
+          <select id="business-type-select" value={current} onChange={requestChange} disabled={busy || !!confirm} className={inputCls}>
             {types.map((ty) => <option key={ty.value} value={ty.value}>{ty.label}</option>)}
           </select>
         ) : (
           <div className="flex h-10 items-center gap-2 rounded-lg border border-slate-200 bg-slate-50 px-3 text-sm font-medium text-slate-700">
-            {businessTypeLabel(current)}
-            <span className="text-xs text-slate-400">— not editable for this account</span>
+            {businessTypeLabel(current, t)}
+            <span className="text-xs text-slate-400">— {t('bizType.notEditable')}</span>
           </div>
         )}
-        {busy && <p className="text-xs text-slate-400 mt-1">Saving…</p>}
+        {busy && <p className="text-xs text-slate-400 mt-1">{t('bizType.saving')}</p>}
       </div>
 
       {/* Confirmation + safety backup step */}
       {confirm && (
         <div className="mt-4 rounded-xl border border-amber-200 bg-amber-50 p-4">
-          <h4 className="text-sm font-bold text-amber-900">Change business type?</h4>
+          <h4 className="text-sm font-bold text-amber-900">{t('bizType.changeTitle')}</h4>
           <p className="text-xs text-amber-800 mt-1">
-            Switching from <strong>{businessTypeLabel(confirm.prev)}</strong> to <strong>{businessTypeLabel(confirm.value)}</strong>.
-            Existing products and transactions are preserved — nothing is deleted.
+            {t('bizType.changeBody', { prev: businessTypeLabel(confirm.prev, t), next: businessTypeLabel(confirm.value, t) })}
           </p>
           {losingModules.length > 0 && (
             <p className="text-xs text-amber-800 mt-2">
-              These modules will become unavailable: <strong>{losingModules.map((k) => MODULE_LABELS[k] || k).join(', ')}</strong>.
+              {t('bizType.losingModules', { modules: losingModules.map((k) => moduleLabel(t, k)).join(', ') })}
             </p>
           )}
           <p className="text-xs text-amber-800 mt-2">
-            A full safety backup is created automatically first. If it fails, the change is aborted.
+            {t('bizType.safetyNote')}
           </p>
           {safety && <p className="text-xs font-semibold text-emerald-700 mt-2">{safety}</p>}
           <div className="flex gap-2 mt-3">
@@ -146,14 +148,14 @@ export default function BusinessTypeSelector({ className = '' }) {
               disabled={busy}
               className="rounded-lg bg-amber-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-amber-700 disabled:opacity-60"
             >
-              {busy ? 'Applying…' : 'Confirm & switch'}
+              {busy ? t('bizType.applying') : t('bizType.confirmSwitch')}
             </button>
             <button
               onClick={() => { setConfirm(null); setSafety('') }}
               disabled={busy}
               className="rounded-lg bg-white px-3 py-1.5 text-xs font-medium text-slate-600 ring-1 ring-slate-200"
             >
-              Cancel
+              {t('common.cancel')}
             </button>
           </div>
         </div>
@@ -161,7 +163,7 @@ export default function BusinessTypeSelector({ className = '' }) {
 
       {activeModuleList.length > 0 && (
         <div className="mt-4">
-          <p className="text-xs font-semibold uppercase tracking-wide text-slate-400 mb-2">Active modules</p>
+          <p className="text-xs font-semibold uppercase tracking-wide text-slate-400 mb-2">{t('bizType.activeModules')}</p>
           <div className="flex flex-wrap gap-2">
             {activeModuleList.map(([key, on]) => (
               <span
@@ -171,7 +173,7 @@ export default function BusinessTypeSelector({ className = '' }) {
                 }`}
               >
                 <span className={`h-1.5 w-1.5 rounded-full ${on ? 'bg-emerald-500' : 'bg-slate-300'}`} />
-                {MODULE_LABELS[key] || key}
+                {moduleLabel(t, key)}
               </span>
             ))}
           </div>

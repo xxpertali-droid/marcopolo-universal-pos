@@ -29,6 +29,17 @@ export const RES_COLORS = {
   no_show: 'bg-slate-200 text-slate-500',
 }
 
+// Folio charge categories → translation key. Resolved through t() at the call
+// site so the label follows the active locale instead of staying English.
+export const CATEGORY_KEYS = {
+  room_service: 'folio.roomService',
+  restaurant: 'common.restaurant',
+  laundry: 'folio.laundry',
+  minibar: 'folio.minibar',
+  extra: 'folio.extra',
+}
+
+// Back-compat alias: the English labels (no longer used in the UI).
 export const CATEGORY_LABELS = {
   room_service: 'Room Service',
   restaurant: 'Restaurant',
@@ -37,10 +48,14 @@ export const CATEGORY_LABELS = {
   extra: 'Extra',
 }
 
+// Extract the error message from an axios failure. Returns '' when the server
+// sent no message, so callers can fall back to their own translated string via
+// `backendError(e) || <translated default>` (every hotel tab already does this).
+// Returning an English default here would defeat that fallback.
 export const backendError = (err) =>
   err?.response?.data?.errors
     ? Object.values(err.response.data.errors).flat().join(' · ')
-    : (err?.response?.data?.message || 'Something went wrong')
+    : (err?.response?.data?.message || '')
 
 // Local ISO date (yyyy-mm-dd) — the value the backend expects for date fields.
 export const todayLocal = () => new Date().toISOString().slice(0, 10)

@@ -12,11 +12,14 @@ class RestaurantReservation extends Model
     protected $fillable = [
         'restaurant_table_id', 'guest_name', 'guest_phone', 'guests_count',
         'reserved_at', 'notes', 'status', 'created_by', 'business_type',
+        'deposit_amount', 'deposit_paid', 'deposit_method', 'deposit_ref',
     ];
 
     protected $casts = [
         'guests_count' => 'integer',
         'reserved_at' => 'datetime',
+        'deposit_amount' => 'decimal:2',
+        'deposit_paid' => 'boolean',
     ];
 
     public function table(): BelongsTo

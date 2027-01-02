@@ -15,8 +15,10 @@ class CakeOrder extends Model
 
     protected $fillable = [
         'order_number', 'customer_id', 'customer_name', 'customer_phone',
-        'flavour', 'weight_kg', 'design_notes', 'cake_message', 'reference_photo',
+        'flavour', 'size', 'filling', 'toppings', 'decoration_instructions',
+        'weight_kg', 'design_notes', 'cake_message', 'reference_photo',
         'fulfilment', 'delivery_date', 'delivery_time', 'delivery_address',
+        'scheduled_for', 'pickup_reminder_at', 'production_order_id', 'is_wholesale',
         'status', 'total_price', 'advance_paid', 'balance_due', 'notes',
         'business_type', 'created_by',
     ];
@@ -28,7 +30,15 @@ class CakeOrder extends Model
         'balance_due' => 'decimal:2',
         'delivery_date' => 'date',
         'delivery_time' => 'datetime:H:i',
+        'scheduled_for' => 'datetime',
+        'pickup_reminder_at' => 'datetime',
+        'is_wholesale' => 'boolean',
     ];
+
+    public function productionOrder(): BelongsTo
+    {
+        return $this->belongsTo(ProductionOrder::class, 'production_order_id');
+    }
 
     public function customer(): BelongsTo
     {

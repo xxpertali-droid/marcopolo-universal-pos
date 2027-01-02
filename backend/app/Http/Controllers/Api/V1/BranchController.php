@@ -3,18 +3,24 @@
 namespace App\Http\Controllers\Api\V1;
 
 use App\Http\Controllers\Controller;
+use App\Http\Controllers\Concerns\HandlesBulkActions;
 use App\Models\Branch;
 use App\Models\BranchStock;
 use App\Models\PosOrder;
 use App\Models\Product;
 use App\Models\Setting;
 use Illuminate\Http\Request;
+use Illuminate\Support\Collection;
 
 class BranchController extends Controller
 {
-    public function index()
+    use HandlesBulkActions;
+    public function index(Request $request)
     {
+        // A branch-restricted admin sees only their own branch; all-branches
+        // users (super owner / unassigned admins) see every branch.
         $branches = Branch::withCount('users', 'orders')
+            ->when($request->user()?->scopedBranchId(), fn ($q, $id) => $q->where('id', $id))
             ->orderBy('name')
             ->get();
 
@@ -27,11 +33,18 @@ class BranchController extends Controller
 
     public function store(Request $request)
     {
+        abort_if(
+            $request->user()?->scopedBranchId() !== null,
+            403,
+            'Only an all-branches administrator can create branches.'
+        );
+
         $data = $request->validate([
             'name' => 'required|string|max:150',
             'code' => 'nullable|string|max:20|unique:branches,code',
             'address' => 'nullable|string|max:300',
             'phone' => 'nullable|string|max:40',
+            'is_warehouse' => 'nullable|boolean',
             'is_active' => 'nullable|boolean',
         ]);
 
@@ -40,6 +53,7 @@ class BranchController extends Controller
             'code' => $data['code'] ?? null,
             'address' => $data['address'] ?? null,
             'phone' => $data['phone'] ?? null,
+            'is_warehouse' => $data['is_warehouse'] ?? false,
             'is_active' => $data['is_active'] ?? true,
         ]);
 
@@ -52,11 +66,18 @@ class BranchController extends Controller
 
     public function update(Request $request, Branch $branch)
     {
+        abort_unless(
+            $request->user()?->canAccessBranch($branch->id),
+            403,
+            'You can only manage your own branch.'
+        );
+
         $data = $request->validate([
             'name' => 'sometimes|string|max:150',
             'code' => 'sometimes|string|max:20|unique:branches,code,'.$branch->id,
             'address' => 'nullable|string|max:300',
             'phone' => 'nullable|string|max:40',
+            'is_warehouse' => 'sometimes|boolean',
             'is_active' => 'sometimes|boolean',
         ]);
 
@@ -65,6 +86,7 @@ class BranchController extends Controller
             'code' => $data['code'] ?? null,
             'address' => $data['address'] ?? null,
             'phone' => $data['phone'] ?? null,
+            'is_warehouse' => $data['is_warehouse'] ?? null,
             'is_active' => $data['is_active'] ?? null,
         ], fn ($v) => $v !== null));
 
@@ -75,8 +97,14 @@ class BranchController extends Controller
         ]);
     }
 
-    public function destroy(Branch $branch)
+    public function destroy(Request $request, Branch $branch)
     {
+        abort_if(
+            $request->user()?->scopedBranchId() !== null,
+            403,
+            'Only an all-branches administrator can delete branches.'
+        );
+
         if ($branch->users()->exists() || $branch->orders()->exists()) {
             return response()->json([
                 'success' => false,
@@ -90,34 +118,78 @@ class BranchController extends Controller
     }
 
     /**
+     * Bulk branch actions (admin only). Branches are platform-level (no business
+     * type), so the scope guard still applies but every branch is in scope.
+     * Supported actions: delete (only branches with no users/orders), activate,
+     * deactivate.
+     */
+    public function bulk(Request $request)
+    {
+        abort_if(
+            $request->user()?->scopedBranchId() !== null,
+            403,
+            'Only an all-branches administrator can run bulk branch actions.'
+        );
+
+        return $this->bulkAction($request, Branch::query(), [
+            'delete' => function (Collection $rows) {
+                $deleted = 0;
+                $skipped = [];
+                foreach ($rows as $row) {
+                    if ($row->users()->exists() || $row->orders()->exists()) {
+                        $skipped[] = $row->id;
+                        continue;
+                    }
+                    $row->delete();
+                    $deleted++;
+                }
+
+                return ['processed' => $deleted, 'skipped' => $skipped];
+            },
+            'activate' => fn (Collection $rows) => $rows->each->update(['is_active' => true])->count(),
+            'deactivate' => fn (Collection $rows) => $rows->each->update(['is_active' => false])->count(),
+        ], 'branches', null); // branches is platform-level: no business_type column
+    }
+
+    /**
      * Branch-wise sales summary (orders, revenue, by payment method).
      */
-    public function report()
+    public function report(Request $request)
     {
-        $branches = Branch::withCount('orders')->orderBy('name')->get()->map(function (Branch $b) {
-            $orders = PosOrder::where('branch_id', $b->id);
-            $cash = (clone $orders)->where('payment_method', 'cash')->sum('total');
-            $card = (clone $orders)->where('payment_method', 'card')->sum('total');
-            $mobile = (clone $orders)->where('payment_method', 'mobile')->sum('total');
+        $branches = Branch::withCount(['orders' => fn ($q) => $q->where(Setting::activeBusinessScope())])
+            ->when($request->user()?->scopedBranchId(), fn ($q, $id) => $q->where('id', $id))
+            ->orderBy('name')
+            ->get()
+            ->map(function (Branch $b) {
+                // Strict business-type isolation: a branch report aggregates only
+                // the ACTIVE business's orders, never another vertical's revenue.
+                $orders = PosOrder::where('branch_id', $b->id)->where(Setting::activeBusinessScope());
+                $cash = (clone $orders)->where('payment_method', 'cash')->sum('total');
+                $card = (clone $orders)->where('payment_method', 'card')->sum('total');
+                $mobile = (clone $orders)->where('payment_method', 'mobile')->sum('total');
 
-            $stock = BranchStock::where('branch_id', $b->id)->sum('quantity');
+                // Branch stock is only meaningful for products the active business owns.
+                $stock = BranchStock::where('branch_id', $b->id)
+                    ->whereIn('product_id', Product::select('id')->where(Setting::activeBusinessScope()))
+                    ->sum('quantity');
 
-            return [
-                'id' => $b->id,
-                'name' => $b->name,
-                'code' => $b->code,
-                'orders_count' => $b->orders_count,
-                'revenue' => round((float) (clone $orders)->sum('total'), 2),
-                'cash' => round((float) $cash, 2),
-                'card' => round((float) $card, 2),
-                'mobile' => round((float) $mobile, 2),
-                'users_count' => $b->users()->count(),
-                'stock_units' => (int) $stock,
-            ];
-        });
+                return [
+                    'id' => $b->id,
+                    'name' => $b->name,
+                    'code' => $b->code,
+                    'orders_count' => $b->orders_count,
+                    'revenue' => round((float) (clone $orders)->sum('total'), 2),
+                    'cash' => round((float) $cash, 2),
+                    'card' => round((float) $card, 2),
+                    'mobile' => round((float) $mobile, 2),
+                    'users_count' => $b->users()->count(),
+                    'stock_units' => (int) $stock,
+                ];
+            });
 
-        $all = PosOrder::all();
-        $totalRevenue = round((float) $all->sum('total'), 2);
+        // Totals are ALSO scoped to the active business (never another vertical).
+        $all = PosOrder::where(Setting::activeBusinessScope());
+        $totalRevenue = round((float) (clone $all)->sum('total'), 2);
 
         return response()->json([
             'success' => true,
@@ -125,7 +197,7 @@ class BranchController extends Controller
             'data' => [
                 'branches' => $branches,
                 'total_revenue' => $totalRevenue,
-                'total_orders' => $all->count(),
+                'total_orders' => (clone $all)->count(),
             ],
         ]);
     }
@@ -135,6 +207,12 @@ class BranchController extends Controller
      */
     public function stock(Request $request, Branch $branch)
     {
+        abort_unless(
+            $request->user()?->canAccessBranch($branch->id),
+            403,
+            'You can only view your own branch stock.'
+        );
+
         $per = min(max((int) $request->input('per_page', 25), 1), 100);
         $q = $request->string('q')->trim()->toString();
 

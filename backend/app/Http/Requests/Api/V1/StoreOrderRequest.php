@@ -17,8 +17,13 @@ class StoreOrderRequest extends FormRequest
             'items' => 'required|array|min:1',
             'items.*.product_id' => 'required|integer|exists:products,id',
             'items.*.variant_id' => 'nullable|integer|exists:product_variants,id',
-            'items.*.quantity' => 'required|integer|min:1',
-            'items.*.weight' => 'nullable|numeric|gt:0',
+            // M6 (security-reviewer, 2026-12-15): cap quantity/weight so a
+            // malformed client cannot post an absurd total that inflates loyalty,
+            // AR and stock deductions. 1,000,000 is far beyond any real sale.
+            'items.*.quantity' => 'nullable|numeric|gt:0|max:1000000',
+            'items.*.weight' => 'nullable|numeric|gt:0|max:1000000',
+            'items.*.weight_unit' => 'nullable|string|max:16',
+            'items.*.fixed_price' => 'nullable|numeric|min:0',
             'items.*.product_unit_id' => 'nullable|integer|exists:product_units,id',
             'items.*.serial_numbers' => 'nullable|array',
             'items.*.serial_numbers.*' => 'string|max:128',
@@ -35,7 +40,11 @@ class StoreOrderRequest extends FormRequest
             'patient_name' => 'nullable|string|max:150',
             'patient_phone' => 'nullable|string|max:40',
             'patient_age' => 'nullable|integer|min:0|max:150',
+            'patient_id_no' => 'nullable|string|max:64',
             'doctor_name' => 'nullable|string|max:150',
+            'pharmacist_id' => 'nullable|integer|exists:users,id',
+            'insurance_provider_id' => 'nullable|integer|exists:insurance_providers,id',
+            'policy_number' => 'nullable|string|max:80',
             'discount' => 'nullable|numeric|min:0',
             'redeem_points' => 'nullable|integer|min:0',
             'client_ref' => 'nullable|string|max:64',
@@ -62,6 +71,10 @@ class StoreOrderRequest extends FormRequest
             'deals' => 'nullable|array',
             'deals.*.deal_id' => 'required|integer|exists:deals,id',
             'deals.*.quantity' => 'nullable|numeric|gt:0',
+            // Grocery: fixed-price bundles sold on the order.
+            'bundles' => 'nullable|array',
+            'bundles.*.bundle_id' => 'required|integer|exists:grocery_bundles,id',
+            'bundles.*.quantity' => 'nullable|numeric|gt:0',
         ];
     }
 }

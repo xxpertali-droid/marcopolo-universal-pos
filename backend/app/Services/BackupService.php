@@ -6,6 +6,7 @@ use App\Models\Backup;
 use App\Models\Setting;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 use RuntimeException;
 use ZipArchive;
 
@@ -63,7 +64,16 @@ class BackupService
 
     public function dir(): string
     {
-        return storage_path('app/backups');
+        // `backup.dir` lets the test suite (and deployments) keep backups in
+        // their own directory. BackupTest used to share storage/app/backups,
+        // and its tearDown() deletes that directory — a second test process
+        // running at the same time had its zip work directory wiped and failed
+        // in ZipArchive::close().
+        $configured = config('backup.dir');
+
+        return is_string($configured) && $configured !== ''
+            ? rtrim($configured, '/\\')
+            : storage_path('app/backups');
     }
 
     /* ------------------------------ settings ------------------------------ */
@@ -696,6 +706,17 @@ class BackupService
 
     private function bin(string $name): string
     {
+        // Optional deployment override (MYSQL_BIN_DIR) for hosts whose PHP PATH
+        // does not contain mysqldump/mysql.
+        $dir = config('backup.mysql_bin_dir');
+        if (is_string($dir) && $dir !== '') {
+            $exe = DIRECTORY_SEPARATOR === '\\' ? $name.'.exe' : $name;
+            $candidate = rtrim($dir, '/\\').DIRECTORY_SEPARATOR.$exe;
+            if (is_file($candidate)) {
+                return $candidate;
+            }
+        }
+
         $default = 'C:/Program Files/MySQL/MySQL Server 8.4/bin/'.$name.'.exe';
         if (is_file($default)) {
             return $default;
@@ -771,18 +792,71 @@ class BackupService
         return ['exit' => $exit === -1 ? (int) $status['exitcode'] : $exit, 'output' => $output, 'error' => $error];
     }
 
+    /**
+     * Recursively delete a directory, tolerating transient Windows file locks.
+     *
+     * On Windows a handle can outlive its logical close (antivirus scanning, OS
+     * cache flushes, a just-closed ZipArchive), so unlink()/rmdir() may fail with
+     * "Directory not empty" even though the operation succeeded. Laravel turns a
+     * raw warning into an ErrorException, which would abort an otherwise
+     * successful, verified backup. We therefore:
+     *   - suppress the warning, so a transient lock never becomes fatal;
+     *   - retry a few times, re-listing each pass so an entry that appears
+     *     mid-removal (e.g. a scanner's temp file) is caught on the next pass;
+     *   - never throw from cleanup — a leftover tmp-* folder is logged, and is
+     *     far less harmful than aborting a completed backup/restore.
+     */
     private function rmrf(string $dir): void
     {
         if (!is_dir($dir)) {
             return;
         }
-        $items = new \RecursiveIteratorIterator(
-            new \RecursiveDirectoryIterator($dir, \FilesystemIterator::SKIP_DOTS),
-            \RecursiveIteratorIterator::CHILD_FIRST
-        );
-        foreach ($items as $item) {
-            $item->isDir() ? rmdir($item->getPathname()) : unlink($item->getPathname());
+
+        for ($attempt = 0; $attempt < 3; $attempt++) {
+            $this->removeTree($dir);
+            if (!is_dir($dir)) {
+                return; // fully removed
+            }
+            // Still there: an entry is locked or was (re)created. Wait briefly
+            // for the handle to be released, then re-scan on the next pass.
+            usleep(150_000);
         }
-        rmdir($dir);
+
+        if (is_dir($dir)) {
+            Log::warning('Backup temp directory could not be fully removed', ['dir' => $dir]);
+        }
+    }
+
+    /**
+     * Best-effort deletion of $dir's contents (never touches anything outside
+     * it). Warnings are suppressed and nothing is thrown; the caller retries.
+     * Re-listing every call means entries that appear during removal are
+     * candidates on the next pass.
+     */
+    private function removeTree(string $dir): void
+    {
+        try {
+            $items = new \RecursiveIteratorIterator(
+                new \RecursiveDirectoryIterator($dir, \FilesystemIterator::SKIP_DOTS),
+                \RecursiveIteratorIterator::CHILD_FIRST
+            );
+            foreach ($items as $item) {
+                $path = $item->getPathname();
+                if ($item->isDir()) {
+                    @rmdir($path);
+                } else {
+                    @unlink($path);
+                }
+            }
+        } catch (\Throwable $e) {
+            // A directory vanishing mid-iteration (or a permissions hiccup) is a
+            // cleanup-only problem; never escalate it into the caller.
+            Log::warning('Backup temp directory removal pass aborted', [
+                'dir' => $dir,
+                'error' => $e->getMessage(),
+            ]);
+        }
+
+        @rmdir($dir);
     }
 }

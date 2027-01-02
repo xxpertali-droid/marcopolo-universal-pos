@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react'
 import api from '../../../api/client.js'
-import { Card, EmptyState, StatusBadge, fmt } from '../../ui.jsx'
+import { Card, EmptyState, StatusBadge, fmt, LoadingState } from '../../ui.jsx'
 import { useLocale } from '../../../i18n/LocaleContext.jsx'
+import { useCurrency } from '../../../utils/currency.js'
 
 // Real-data Medical / Pharmacy dashboard. Every KPI is computed server-side
 // from actual records (GET /medical/dashboard). No hardcoded statistics.
@@ -9,6 +10,7 @@ import { useLocale } from '../../../i18n/LocaleContext.jsx'
 const toList = (d) => (Array.isArray(d) ? d : (d?.items || []))
 
 export default function MedicalDashboard() {
+  useCurrency()
   const { t } = useLocale()
   const [data, setData] = useState(null)
   const [loading, setLoading] = useState(true)
@@ -27,7 +29,7 @@ export default function MedicalDashboard() {
     return () => { alive = false }
   }, [t])
 
-  if (loading) return <Card className="grid place-items-center py-16 text-sm text-slate-400">{t('common.loading')}…</Card>
+  if (loading) return <Card><LoadingState /></Card>
   if (error) return <Card className="p-6 text-sm text-crimson-600">{error}</Card>
   if (!data) return <Card><EmptyState label={t('medical.empty')} /></Card>
 

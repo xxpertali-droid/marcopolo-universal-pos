@@ -51,6 +51,23 @@ class RoleHierarchy
     }
 
     /**
+     * Every role whose rank is at or above the given required role.
+     * e.g. rolesAtOrAbove('admin') => ['admin','super_owner'].
+     *
+     * The counterpart of satisfies(): it expands a minimum-role requirement into
+     * the concrete role set that satisfies it, so a query like
+     * `whereIn('role', RoleHierarchy::rolesAtOrAbove('admin'))` honours the same
+     * hierarchy that User::isAdmin()/middleware use — a super_owner is included
+     * wherever "admin or above" is intended.
+     */
+    public static function rolesAtOrAbove(string $required): array
+    {
+        $min = self::rank($required);
+
+        return array_keys(array_filter(self::RANKS, fn (int $r) => $r >= $min));
+    }
+
+    /**
      * The roles an acting user (identified by their own role) may assign to
      * others.
      *

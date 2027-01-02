@@ -51,6 +51,17 @@ class BackupTest extends TestCase
         ]);
     }
 
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        // Isolate the backup directory per test process. tearDown() deletes the
+        // directory, so a shared one makes concurrent suite runs wipe each
+        // other's zip work directory (the "BackupTest fails only in the full
+        // suite" failures at ZipArchive::close()).
+        config(['backup.dir' => storage_path('app/backups-test-'.getmypid())]);
+    }
+
     protected function tearDown(): void
     {
         $dir = (new BackupService())->dir();
@@ -175,6 +186,75 @@ class BackupTest extends TestCase
 
         $this->assertDatabaseMissing('backups', ['id' => $backup->id]);
         $this->assertFalse(is_file($backup->path));
+    }
+
+    public function test_admin_can_bulk_delete_backups(): void
+    {
+        $admin = $this->admin();
+        $a = $this->seedCompletedBackup();
+        $b = $this->seedCompletedBackup();
+        $keep = $this->seedCompletedBackup();
+
+        $res = $this->actingAs($admin, 'sanctum')
+            ->postJson('/api/v1/backups/bulk', [
+                'ids' => [$a->id, $b->id],
+                'action' => 'delete',
+            ])
+            ->assertOk()
+            ->assertJsonPath('success', true)
+            ->assertJsonPath('data.processed', 2)
+            ->assertJsonPath('data.failed', 0);
+
+        $this->assertDatabaseMissing('backups', ['id' => $a->id]);
+        $this->assertDatabaseMissing('backups', ['id' => $b->id]);
+        $this->assertDatabaseHas('backups', ['id' => $keep->id]);
+        $this->assertFalse(is_file($a->path));
+        $this->assertFalse(is_file($b->path));
+        $this->assertTrue(is_file($keep->path));
+    }
+
+    public function test_bulk_delete_rejects_unknown_backup_ids(): void
+    {
+        $admin = $this->admin();
+        $a = $this->seedCompletedBackup();
+
+        $this->actingAs($admin, 'sanctum')
+            ->postJson('/api/v1/backups/bulk', [
+                'ids' => [$a->id, 999999],
+                'action' => 'delete',
+            ])
+            ->assertStatus(404)
+            ->assertJsonPath('success', false);
+
+        // Nothing deleted on a partial miss.
+        $this->assertDatabaseHas('backups', ['id' => $a->id]);
+    }
+
+    public function test_bulk_delete_is_idempotent_on_replay(): void
+    {
+        $admin = $this->admin();
+        $a = $this->seedCompletedBackup();
+        $requestId = 'bulk-test-'.uniqid();
+
+        $first = $this->actingAs($admin, 'sanctum')
+            ->postJson('/api/v1/backups/bulk', [
+                'ids' => [$a->id],
+                'action' => 'delete',
+                'request_id' => $requestId,
+            ])
+            ->assertOk()
+            ->assertJsonPath('data.processed', 1);
+
+        $this->actingAs($admin, 'sanctum')
+            ->postJson('/api/v1/backups/bulk', [
+                'ids' => [$a->id],
+                'action' => 'delete',
+                'request_id' => $requestId,
+            ])
+            ->assertOk()
+            ->assertJsonPath('data.processed', 1);
+
+        $this->assertDatabaseMissing('backups', ['id' => $a->id]);
     }
 
     public function test_restoring_a_files_backup_creates_a_safety_backup(): void
@@ -327,6 +407,48 @@ class BackupTest extends TestCase
 
         $this->assertDatabaseMissing('backups', ['id' => $old->id]);
         $this->assertDatabaseHas('backups', ['id' => $newest->id]);
+    }
+
+    /**
+     * Regression: on Windows an open file handle blocks deletion, so the final
+     * rmdir() of a tmp-* work directory used to fail with "Directory not empty"
+     * and, once Laravel turned the warning into an ErrorException, aborted an
+     * otherwise successful backup (e.g. the safety backup before a business-type
+     * switch). Cleanup must tolerate a transient lock and never throw.
+     */
+    public function test_rmrf_tolerates_a_locked_file_and_never_throws(): void
+    {
+        $service = app(BackupService::class);
+        $this->ensureDir();
+
+        $tmp = $service->dir().'/tmp-'.uniqid();
+        mkdir($tmp, 0775, true);
+        $locked = $tmp.'/locked.bin';
+        file_put_contents($locked, 'x');
+
+        // Hold an open handle to the file. On Windows this prevents deletion of
+        // the file, which is what left the directory non-empty for the final
+        // rmdir() in the buggy implementation.
+        $handle = fopen($locked, 'rb');
+
+        $rmrf = new \ReflectionMethod($service, 'rmrf');
+        $rmrf->setAccessible(true);
+
+        try {
+            // Must NOT throw even though the file is locked.
+            $rmrf->invoke($service, $tmp);
+        } finally {
+            fclose($handle);
+        }
+
+        // Once the lock is released, the same retry+re-scan path reaps the dir
+        // it previously had to leave behind — no leftover temp state.
+        $rmrf->invoke($service, $tmp);
+        $this->assertDirectoryDoesNotExist($tmp);
+
+        // Leftover temp state must never block a real backup.
+        $backup = $service->create('manual', 'files', null, 'Test backup');
+        $this->assertSame('completed', $backup->status);
     }
 
     public function test_verify_returns_manifest_and_checksum_status(): void

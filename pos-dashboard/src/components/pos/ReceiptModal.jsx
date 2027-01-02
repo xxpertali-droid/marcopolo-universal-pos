@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { Icon } from '../../icons.jsx'
-import { payLabel } from '../ui.jsx'
+import { payMethodLabel } from '../ui.jsx'
 import { formatWithSnapshot, useCurrency } from '../../utils/currency.js'
 import { useBusiness } from '../../context/BusinessContext.jsx'
 import { useLocale } from '../../i18n/LocaleContext.jsx'
@@ -128,21 +128,21 @@ export default function ReceiptModal({
             <div className="border-t border-dashed border-slate-300 my-2" />
             <table className="w-full">
               <thead>
-                <tr className={`${font} text-left text-slate-500`}>
+                <tr className={`${font} text-start text-slate-500`}>
                   <th>{t('receipt.item')}</th>
-                  <th className="text-right">{t('receipt.qty')}</th>
-                  <th className="text-right">{t('receipt.price')}</th>
+                  <th className="text-end">{t('receipt.qty')}</th>
+                  <th className="text-end">{t('receipt.price')}</th>
                 </tr>
               </thead>
               <tbody className={font}>
                 {items.map((it) => (
                   <tr key={it.id}>
-                    <td className="pr-1">
+                    <td className="pe-1">
                       {it.product_name}
                       {it.variant_name && <span className="block text-slate-500">{it.variant_name}</span>}
                     </td>
-                    <td className="text-right">{it.quantity}</td>
-                    <td className="text-right">{amt(it.line_total)}</td>
+                    <td className="text-end">{it.quantity}</td>
+                    <td className="text-end">{amt(it.line_total)}</td>
                   </tr>
                 ))}
               </tbody>
@@ -160,7 +160,7 @@ export default function ReceiptModal({
               )}
               <div className="flex justify-between"><span>{t('receipt.tax')}</span><span>{amt(tax)}</span></div>
               <div className={`flex justify-between font-bold ${small ? 'text-sm' : 'text-base'}`}><span>{t('receipt.total')}</span><span>{amt(total)}</span></div>
-              <div className="flex justify-between mt-1"><span>{t('receipt.paid')} ({payLabel[order.payment_method] || order.payment_method})</span><span>{amt(paid)}</span></div>
+              <div className="flex justify-between mt-1"><span>{t('receipt.paid')} ({payMethodLabel(t, order.payment_method)})</span><span>{amt(paid)}</span></div>
               {credit > 0 && (
                 <div className="flex justify-between text-crimson-600"><span>{t('receipt.credit')}</span><span>{amt(credit)}</span></div>
               )}

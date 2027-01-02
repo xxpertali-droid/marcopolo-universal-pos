@@ -18,7 +18,7 @@ export default function ProductVariantsEditor({ productId }) {
   const load = useCallback(async () => {
     try {
       const r = await api.get(`/products/${productId}/variants`)
-      setRows(r.data.data.map((v) => ({ ...v, price: v.price ?? '', purchase_price: v.purchase_price ?? '', _isNew: false })))
+      setRows(r.data.data.map((v) => ({ ...v, size: v.size ?? '', color: v.color ?? '', price: v.price ?? '', purchase_price: v.purchase_price ?? '', _isNew: false })))
     } catch (e) {
       setError(e.response?.data?.message || t('variants.loadError'))
     }
@@ -29,7 +29,7 @@ export default function ProductVariantsEditor({ productId }) {
   const upd = (i, k, val) => setRows((rs) => rs.map((r, idx) => (idx === i ? { ...r, [k]: val } : r)))
 
   const add = () => {
-    setRows((rs) => [...rs, { _isNew: true, name: '', sku: '', barcode: '', price: '', purchase_price: '', stock_quantity: 0, is_active: true }])
+    setRows((rs) => [...rs, { _isNew: true, name: '', size: '', color: '', sku: '', barcode: '', price: '', purchase_price: '', stock_quantity: 0, is_active: true }])
     setMessage('')
   }
 
@@ -47,6 +47,8 @@ export default function ProductVariantsEditor({ productId }) {
       for (const row of rows) {
         const payload = {
           name: row.name.trim(),
+          size: row.size || null,
+          color: row.color || null,
           sku: row.sku || null,
           barcode: row.barcode || null,
           price: row.price === '' ? null : Number(row.price),
@@ -81,10 +83,18 @@ export default function ProductVariantsEditor({ productId }) {
       {rows.length === 0 && <p className="text-xs text-slate-400 mb-2">{t('variants.empty')}</p>}
 
       {rows.map((row, i) => (
-        <div key={row._isNew ? `new-${i}` : row.id} className="grid grid-cols-2 sm:grid-cols-6 gap-2 mb-2 items-end">
+        <div key={row._isNew ? `new-${i}` : row.id} className="grid grid-cols-2 sm:grid-cols-8 gap-2 mb-2 items-end">
           <div className="col-span-2 sm:col-span-2">
             <label className={label}>{t('variants.name')}</label>
             <input value={row.name} onChange={(e) => upd(i, 'name', e.target.value)} className={inp} placeholder={t('variants.namePlaceholder')} />
+          </div>
+          <div>
+            <label className={label}>{t('garments.size')}</label>
+            <input value={row.size || ''} onChange={(e) => upd(i, 'size', e.target.value)} className={inp} placeholder="M" />
+          </div>
+          <div>
+            <label className={label}>{t('garments.colour')}</label>
+            <input value={row.color || ''} onChange={(e) => upd(i, 'color', e.target.value)} className={inp} placeholder={t('garments.colour')} />
           </div>
           <div>
             <label className={label}>{t('variants.price')}</label>
@@ -98,9 +108,13 @@ export default function ProductVariantsEditor({ productId }) {
             <label className={label}>{t('products.sku')}</label>
             <input value={row.sku || ''} onChange={(e) => upd(i, 'sku', e.target.value)} className={inp} placeholder={t('variants.optional')} />
           </div>
+          <div>
+            <label className={label}>{t('products.barcode')}</label>
+            <input value={row.barcode || ''} onChange={(e) => upd(i, 'barcode', e.target.value)} className={inp} placeholder={t('variants.optional')} />
+          </div>
           <div className="flex items-center gap-1">
             <button type="button" onClick={() => remove(i)} className="text-xs text-red-500 hover:text-red-700 hover:underline">{t('variants.remove')}</button>
-            <label className="ml-1 flex items-center gap-1 text-[11px] text-slate-500">
+            <label className="ms-1 flex items-center gap-1 text-[11px] text-slate-500">
               <input type="checkbox" checked={!!row.is_active} onChange={(e) => upd(i, 'is_active', e.target.checked)} className="h-3.5 w-3.5 rounded" /> {t('common.active')}
             </label>
           </div>

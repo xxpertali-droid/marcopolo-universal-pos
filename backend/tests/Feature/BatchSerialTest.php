@@ -19,8 +19,8 @@ class BatchSerialTest extends TestCase
     private function user(string $role): User
     {
         return User::create([
-            'name' => ucfirst($role), 'email' => $role.'-'.rand(1000, 9999).'@bs.local',
-            'phone' => '+1000'.rand(100000, 999999),
+            'name' => ucfirst($role), 'email' => $role.'-'.substr(md5(uniqid('', true)), 0, 16).'@bs.local',
+            'phone' => '+1'.substr(md5(uniqid('', true)), 0, 16),
             'password' => Hash::make('password123'), 'role' => $role, 'status' => 'active',
         ]);
     }
@@ -37,6 +37,9 @@ class BatchSerialTest extends TestCase
 
     public function test_admin_can_manage_batches_and_stock_mirrors(): void
     {
+        // Batches are gated by the `batches` module — run under a vertical that
+        // enables it (medical).
+        \App\Models\Setting::set('business_type', 'medical');
         Sanctum::actingAs($this->user('admin'));
         $product = $this->product();
 
@@ -61,8 +64,10 @@ class BatchSerialTest extends TestCase
     {
         Sanctum::actingAs($this->user('cashier'));
         $product = $this->product(stock: 0);
-        ProductBatch::create(['product_id' => $product->id, 'batch_number' => 'OLD', 'expiry_date' => '2026-12-31', 'quantity' => 10]);
-        ProductBatch::create(['product_id' => $product->id, 'batch_number' => 'NEW', 'expiry_date' => '2027-12-31', 'quantity' => 10]);
+        // Relative future dates keep the FIFO fixture independent of the calendar
+        // (hardcoded dates become "expired" and the app rightly refuses to sell them).
+        ProductBatch::create(['product_id' => $product->id, 'batch_number' => 'OLD', 'expiry_date' => now()->addDays(30)->toDateString(), 'quantity' => 10]);
+        ProductBatch::create(['product_id' => $product->id, 'batch_number' => 'NEW', 'expiry_date' => now()->addMonths(6)->toDateString(), 'quantity' => 10]);
         // Product aggregate mirrors the batches (so availableAt passes).
         $product->adjustStock(20, 'restock', 'seed', null, null);
 
@@ -116,5 +121,22 @@ class BatchSerialTest extends TestCase
         $serial = ProductSerial::create(['product_id' => $product->id, 'serial_number' => 'SOLD-1', 'status' => ProductSerial::SOLD]);
 
         $this->deleteJson("/api/v1/serials/{$serial->id}")->assertStatus(409);
+    }
+
+    public function test_batch_endpoints_are_gated_by_the_batches_module(): void
+    {
+        // A vertical without `batches` (restaurant) is blocked; a batch-enabled
+        // vertical (medical) is allowed.
+        \App\Models\Setting::set('business_type', 'restaurant');
+        Sanctum::actingAs($this->user('admin'));
+        $product = $this->product();
+
+        $this->postJson("/api/v1/products/{$product->id}/batches", ['quantity' => 1])->assertStatus(403);
+        $this->getJson("/api/v1/products/{$product->id}/batches")->assertStatus(403);
+
+        \App\Models\Setting::set('business_type', 'medical');
+        $this->postJson("/api/v1/products/{$product->id}/batches", [
+            'batch_number' => 'B-GATE', 'expiry_date' => '2027-06-30', 'quantity' => 5,
+        ])->assertStatus(201);
     }
 }

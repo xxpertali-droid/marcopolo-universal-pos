@@ -51,7 +51,7 @@ class GroceryModuleTest extends TestCase
 
     private function category(): Category
     {
-        $suffix = rand(100, 999);
+        $suffix = substr(md5(uniqid('', true)), 0, 16);
         return Category::create(['name' => 'Staples-'.$suffix, 'slug' => 'staples-'.$suffix, 'business_type' => 'grocery']);
     }
 
@@ -205,6 +205,34 @@ class GroceryModuleTest extends TestCase
         $this->assertContains($customer->id, collect($outstanding)->pluck('customer_id')->all());
     }
 
+    /**
+     * The khata (outstanding) list is scoped to the grocery business: a customer
+     * explicitly tagged to another vertical never appears, while untagged
+     * (legacy) customers keep working.
+     */
+    public function test_khata_outstanding_is_business_scoped(): void
+    {
+        $mine = Customer::create(['name' => 'Grocery Ration', 'phone' => '+1'.substr(md5(uniqid('', true)), 0, 16), 'business_type' => 'grocery']);
+        $theirs = Customer::create(['name' => 'Restaurant Tab', 'phone' => '+1'.substr(md5(uniqid('', true)), 0, 16), 'business_type' => 'restaurant']);
+
+        Sanctum::actingAs($this->cashier());
+        $this->postJson('/api/v1/orders', [
+            'items' => [['product_id' => $this->stockProduct()->id, 'quantity' => 1]],
+            'payment_method' => 'credit', 'customer_id' => $mine->id,
+        ])->assertStatus(201);
+
+        // A ledger charge exists for the foreign customer too, but it must not list.
+        CustomerLedgerEntry::create([
+            'customer_id' => $theirs->id, 'type' => 'sale', 'amount' => 50,
+            'balance_after' => 50, 'description' => 'foreign charge',
+        ]);
+
+        $ids = collect($this->getJson('/api/v1/grocery/khata/outstanding')->assertOk()->json('data'))
+            ->pluck('customer_id')->all();
+        $this->assertContains($mine->id, $ids);
+        $this->assertNotContains($theirs->id, $ids);
+    }
+
     public function test_near_expiry_report(): void
     {
         $cat = $this->category();
@@ -265,6 +293,22 @@ class GroceryModuleTest extends TestCase
 
         Setting::set('business_type', 'grocery');
         $this->getJson('/api/v1/grocery/khata/outstanding')->assertStatus(200);
+    }
+
+    public function test_grocery_units_endpoint_is_idempotent_with_a_preexisting_piece_unit(): void
+    {
+        // Regression: GET /grocery/units calls ensureSystemUnits(), which used to
+        // insert a second "Piece" unit (symbol `piece`) when a "Piece" unit
+        // (symbol `pc`) already existed → units_name_unique → 500.
+        $this->unit('Piece', 'pc');
+
+        Sanctum::actingAs($this->admin());
+        $this->getJson('/api/v1/grocery/units')->assertOk()->assertJsonPath('success', true);
+        $this->assertSame(1, Unit::whereRaw('LOWER(name) = ?', ['piece'])->count());
+
+        // Calling again is also safe (no duplicate insert).
+        $this->getJson('/api/v1/grocery/units')->assertOk();
+        $this->assertSame(1, Unit::whereRaw('LOWER(name) = ?', ['piece'])->count());
     }
 
     private function stockProduct(): Product

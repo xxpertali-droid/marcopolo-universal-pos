@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Api\V1;
 
+use App\Http\Controllers\Concerns\HandlesBulkActions;
 use App\Http\Controllers\Controller;
 use App\Models\Product;
 use App\Models\Purchase;
@@ -10,11 +11,14 @@ use App\Models\Setting;
 use App\Models\Supplier;
 use App\Services\AccountService;
 use Illuminate\Http\Request;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
 class PurchaseController extends Controller
 {
+    use HandlesBulkActions;
+
     /**
      * List purchases (supplier + item count), newest first, paginated.
      */
@@ -24,6 +28,7 @@ class PurchaseController extends Controller
 
         $paginator = Purchase::with('supplier:id,name')
             ->withCount('items')
+            ->whereHas('items.product', fn ($q) => $q->where(Setting::activeBusinessScope()))
             ->when($request->filled('supplier_id'), fn ($q) => $q->where('supplier_id', $request->integer('supplier_id')))
             ->when($request->filled('from'), fn ($q) => $q->whereDate('purchase_date', '>=', $request->string('from')))
             ->when($request->filled('to'), fn ($q) => $q->whereDate('purchase_date', '<=', $request->string('to')))
@@ -48,8 +53,10 @@ class PurchaseController extends Controller
         ]);
     }
 
-    public function show(Purchase $purchase)
+    public function show(Request $request, Purchase $purchase)
     {
+        $this->assertPurchaseInActiveBusiness($purchase);
+
         return response()->json([
             'success' => true,
             'message' => 'Purchase retrieved',
@@ -66,8 +73,11 @@ class PurchaseController extends Controller
             'supplier_id' => 'required|integer|exists:suppliers,id',
             'items' => 'required|array|min:1',
             'items.*.product_id' => 'required|integer|exists:products,id',
-            'items.*.quantity' => 'required|integer|min:1',
+            'items.*.quantity' => 'required|numeric|gt:0|max:1000000',
             'items.*.unit_cost' => 'required|numeric|min:0',
+            'items.*.expiry_date' => 'nullable|date',
+            'items.*.batch_number' => 'nullable|string|max:64',
+            'items.*.unit' => 'nullable|string|max:16',
             'paid_amount' => 'nullable|numeric|min:0',
             'tax' => 'nullable|numeric|min:0',
             'expenses' => 'nullable|numeric|min:0',
@@ -103,7 +113,18 @@ class PurchaseController extends Controller
                             'items' => "Product \"{$product->name}\" belongs to another business type.",
                         ]);
                     }
-                    $subtotal += $line['unit_cost'] * $line['quantity'];
+                    $conversion = app(\App\Services\UnitConversionService::class);
+                    $purchaseQty = (float) $line['quantity'];
+                    $productBaseUnit = $conversion->unitKeyFromProduct($product);
+                    if (! empty($line['unit'])) {
+                        try {
+                            $purchaseQty = $conversion->convert($purchaseQty, $line['unit'], $productBaseUnit);
+                        } catch (\InvalidArgumentException $e) {
+                            throw ValidationException::withMessages(['items' => "Purchase unit for \"{$product->name}\" is incompatible with its stock unit."]);
+                        }
+                    }
+                    $line['quantity'] = $purchaseQty;
+                    $subtotal += $line['unit_cost'] * (float) $line['quantity'];
                 }
                 $subtotal = round($subtotal, 2);
                 $tax = round((float) ($data['tax'] ?? 0), 2);
@@ -115,12 +136,22 @@ class PurchaseController extends Controller
                 $ref = $data['reference'] ?? 'PUR-'.now()->format('ymdHis').'-'.$data['supplier_id'];
                 $date = $data['purchase_date'] ?? now()->toDateString();
 
+                // When the caller does not give an explicit due date, fall back to
+                // the supplier's negotiated payment terms: purchase date + N days.
+                $dueDate = $data['due_date'] ?? null;
+                if ($dueDate === null) {
+                    $termsDays = (int) (Supplier::whereKey($data['supplier_id'])->value('payment_terms_days') ?? 0);
+                    if ($termsDays > 0) {
+                        $dueDate = \Illuminate\Support\Carbon::parse($date)->addDays($termsDays)->toDateString();
+                    }
+                }
+
                 $purchase = Purchase::create([
                     'supplier_id' => $data['supplier_id'],
                     'user_id' => $request->user()->id,
                     'reference' => $ref,
                     'invoice_number' => $data['invoice_number'] ?? null,
-                    'due_date' => $data['due_date'] ?? null,
+                    'due_date' => $dueDate,
                     'notes' => $data['notes'] ?? null,
                     'subtotal' => $subtotal,
                     'tax' => $tax,
@@ -135,22 +166,46 @@ class PurchaseController extends Controller
 
                 foreach ($lines as $line) {
                     $product = $products->get($line['product_id']);
-                    PurchaseItem::create([
+                    $purchaseItem = PurchaseItem::create([
                         'purchase_id' => $purchase->id,
                         'product_id' => $product->id,
                         'product_name' => $product->name,
-                        'quantity' => $line['quantity'],
-                        'received_quantity' => $receiveNow ? (int) $line['quantity'] : 0,
+                        'quantity' => round((float) $line['quantity'], 3),
+                        'received_quantity' => $receiveNow ? round((float) $line['quantity'], 3) : 0,
                         'unit_cost' => $line['unit_cost'],
-                        'line_total' => round($line['unit_cost'] * $line['quantity'], 2),
+                        'line_total' => round($line['unit_cost'] * (float) $line['quantity'], 2),
+                        'expiry_date' => $line['expiry_date'] ?? null,
+                        'batch_number' => $line['batch_number'] ?? null,
                     ]);
                     if ($receiveNow) {
+                        $qty = round((float) $line['quantity'], 3);
+                        // Weighted-average costing: update the product's moving
+                        // average cost from the received quantity and unit cost.
+                        if ($product->tracksStock()) {
+                            app(\App\Services\WeightedAverageCostService::class)
+                                ->applyPurchase($product, $qty, (float) $line['unit_cost']);
+                        }
                         $product->adjustStock(
-                            (int) $line['quantity'],
+                            $qty,
                             'purchase',
                             'Purchase '.$ref,
-                            $request->user()->id
+                            $request->user()->id,
+                            $request->user()->branch_id
                         );
+
+                        // Expiry / batch-tracked grocery purchases create a real
+                        // lot so FEFO sales and near-expiry reporting work.
+                        if (! empty($line['expiry_date']) || ! empty($line['batch_number']) || $product->batch_tracking || $product->expiry_date) {
+                            $batch = $product->batches()->create([
+                                'purchase_id' => $purchase->id,
+                                'batch_number' => $line['batch_number'] ?? ('PUR-'.$purchase->id),
+                                'expiry_date' => $line['expiry_date'] ?? $product->expiry_date,
+                                'cost_price' => $line['unit_cost'],
+                                'quantity' => $qty,
+                                'received_at' => now(),
+                            ]);
+                            $purchaseItem->update(['product_batch_id' => $batch->id]);
+                        }
                     }
                 }
 
@@ -199,6 +254,8 @@ class PurchaseController extends Controller
      */
     public function receive(Request $request, Purchase $purchase)
     {
+        $this->assertPurchaseInActiveBusiness($purchase);
+
         if ($purchase->status === 'returned') {
             return response()->json(['success' => false, 'message' => 'This purchase was returned and can no longer be received.'], 422);
         }
@@ -206,7 +263,9 @@ class PurchaseController extends Controller
         $data = $request->validate([
             'items' => 'required|array|min:1',
             'items.*.id' => 'required|integer|exists:purchase_items,id',
-            'items.*.quantity' => 'required|integer|min:0',
+            'items.*.quantity' => 'required|numeric|min:0',
+            'items.*.expiry_date' => 'nullable|date',
+            'items.*.batch_number' => 'nullable|string|max:64',
         ]);
 
         try {
@@ -220,12 +279,12 @@ class PurchaseController extends Controller
                     if (! $item || $item->purchase_id !== $purchase->id) {
                         throw ValidationException::withMessages(['items' => 'A received line does not belong to this purchase.']);
                     }
-                    $qty = (int) $line['quantity'];
+                    $qty = round((float) $line['quantity'], 3);
                     if ($qty <= 0) {
                         continue;
                     }
-                    $remaining = (int) $item->quantity - (int) $item->received_quantity;
-                    if ($qty > $remaining) {
+                    $remaining = round((float) $item->quantity - (float) $item->received_quantity, 3);
+                    if ($qty > $remaining + 0.000001) {
                         throw ValidationException::withMessages([
                             'items' => "Item \"{$item->product_name}\" already has {$item->received_quantity} received; only {$remaining} more allowed.",
                         ]);
@@ -241,8 +300,26 @@ class PurchaseController extends Controller
                         ]);
                     }
 
-                    $product->adjustStock($qty, 'purchase', 'Receive '.$purchase->reference, $request->user()->id);
+                    if ($product->tracksStock()) {
+                        app(\App\Services\WeightedAverageCostService::class)
+                            ->applyPurchase($product, $qty, (float) $item->unit_cost);
+                    }
+                    $product->adjustStock($qty, 'purchase', 'Receive '.$purchase->reference, $request->user()->id, $request->user()->branch_id);
                     $item->increment('received_quantity', $qty);
+
+                    // Create a lot when expiry / batch info is supplied (or the
+                    // product is batch-managed) so FEFO and expiry reports work.
+                    if (! empty($line['expiry_date']) || ! empty($line['batch_number']) || $product->batch_tracking || $product->expiry_date) {
+                        $batch = $product->batches()->create([
+                            'purchase_id' => $purchase->id,
+                            'batch_number' => $line['batch_number'] ?? $item->batch_number ?? ('PUR-'.$purchase->id),
+                            'expiry_date' => $line['expiry_date'] ?? $item->expiry_date ?? $product->expiry_date,
+                            'cost_price' => $item->unit_cost,
+                            'quantity' => $qty,
+                            'received_at' => now(),
+                        ]);
+                        $item->update(['product_batch_id' => $batch->id]);
+                    }
 
                     $value = round($qty * (float) $item->unit_cost, 2);
                     $totalReceivedValue += $value;
@@ -290,10 +367,30 @@ class PurchaseController extends Controller
     }
 
     /**
+     * A purchase belongs to the active business when at least one of its line
+     * items references a product of the active type (or a legacy untagged
+     * product). Guards the route-bound show / receive / return actions so a
+     * client scoped to one vertical can never receive, return or read another
+     * vertical's purchase by guessing an ID.
+     */
+    private function assertPurchaseInActiveBusiness(Purchase $purchase): void
+    {
+        $inScope = $purchase->items()->whereHas('product', function ($q) {
+            $q->where(Setting::activeBusinessScope());
+        })->exists();
+
+        if (! $inScope) {
+            abort(403, 'This purchase belongs to another business type.');
+        }
+    }
+
+    /**
      * Return a purchase: reverse stock and reduce the supplier payable.
      */
     public function return(Request $request, Purchase $purchase)
     {
+        $this->assertPurchaseInActiveBusiness($purchase);
+
         if ($purchase->status === 'returned') {
             return response()->json(['success' => false, 'message' => 'This purchase was already returned.'], 422);
         }
@@ -307,7 +404,7 @@ class PurchaseController extends Controller
             // is reversed — never the full ordered amount.
             $receivedValue = 0;
             foreach ($purchase->items as $item) {
-                $received = (int) $item->received_quantity;
+                $received = round((float) $item->received_quantity, 3);
                 if ($received <= 0) {
                     continue;
                 }
@@ -317,8 +414,18 @@ class PurchaseController extends Controller
                         - $received,
                         'adjustment',
                         'Purchase return '.$purchase->reference,
-                        $request->user()->id
+                        $request->user()->id,
+                        $request->user()->branch_id
                     );
+
+                    // Pull the returned quantity back out of its lot, if tracked.
+                    if ($item->product_batch_id) {
+                        $batch = \App\Models\ProductBatch::find($item->product_batch_id);
+                        if ($batch) {
+                            $batch->quantity = round(max(0, (float) $batch->quantity - $received), 3);
+                            $batch->save();
+                        }
+                    }
                 }
                 $receivedValue += round($received * (float) $item->unit_cost, 2);
             }
@@ -356,5 +463,35 @@ class PurchaseController extends Controller
             'message' => 'Purchase returned — stock and payable reversed',
             'data' => $purchase->fresh('items', 'supplier:id,name'),
         ]);
+    }
+
+    /**
+     * Bulk purchase actions (admin only). Scoped to the active business type by
+     * HandlesBulkActions (via the item products).
+     *
+     * Supported actions (whitelisted):
+     *   - delete     remove purchase history rows (history only — does NOT
+     *                reverse stock; use return for that)
+     */
+    public function bulk(Request $request)
+    {
+        return $this->bulkAction($request, Purchase::query(), [
+            'delete' => function (Collection $rows) {
+                $deleted = 0;
+                $skipped = [];
+                foreach ($rows as $row) {
+                    // Only fully-cancelled / draft purchases can be safely removed
+                    // without leaving orphaned stock expectations.
+                    if (in_array($row->status, ['received', 'partial', 'returned'], true)) {
+                        $skipped[] = $row->id;
+                        continue;
+                    }
+                    $row->delete();
+                    $deleted++;
+                }
+
+                return ['processed' => $deleted, 'skipped' => $skipped];
+            },
+        ], 'purchases');
     }
 }

@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Api\V1;
 
+use App\Http\Controllers\Concerns\GuardsBusinessType;
 use App\Http\Controllers\Controller;
 use App\Models\AttendanceRecord;
 use App\Models\PosOrder;
@@ -11,12 +12,15 @@ use Illuminate\Support\Carbon;
 
 class EmployeeController extends Controller
 {
+    use GuardsBusinessType;
+
     /**
      * Staff roster with employee fields + today's attendance (admin).
      */
     public function index(Request $request)
     {
         $staff = User::whereIn('role', ['admin', 'cashier'])
+            ->where(\App\Models\Setting::activeBusinessScope())
             ->withCount(['posOrders as sales_count' => fn ($q) => $q->where('status', 'paid')])
             ->with(['branch:id,name'])
             ->orderBy('name')
@@ -35,6 +39,8 @@ class EmployeeController extends Controller
      */
     public function update(Request $request, User $user)
     {
+        $this->assertInActiveBusiness($user);
+
         $data = $request->validate([
             'employee_code' => 'nullable|string|max:50|unique:users,employee_code,'.$user->id,
             'designation' => 'nullable|string|max:120',
@@ -121,6 +127,7 @@ class EmployeeController extends Controller
         $per = min(max((int) $request->input('per_page', 15), 1), 100);
 
         $paginator = AttendanceRecord::with('user:id,name,designation')
+            ->whereHas('user', \App\Models\Setting::activeBusinessScope())
             ->when($request->filled('from'), fn ($q) => $q->whereDate('date', '>=', $request->string('from')))
             ->when($request->filled('to'), fn ($q) => $q->whereDate('date', '<=', $request->string('to')))
             ->when($request->filled('user_id'), fn ($q) => $q->where('user_id', $request->integer('user_id')))
@@ -132,7 +139,7 @@ class EmployeeController extends Controller
             'success' => true,
             'message' => 'Attendance retrieved',
             'data' => [
-                'items' => $paginator->items()->map(fn (AttendanceRecord $r) => $this->presentAttendance($r)),
+                'items' => collect($paginator->items())->map(fn (AttendanceRecord $r) => $this->presentAttendance($r)),
                 'meta' => [
                     'current_page' => $paginator->currentPage(),
                     'last_page' => $paginator->lastPage(),
@@ -151,7 +158,11 @@ class EmployeeController extends Controller
         $from = $request->filled('from') ? Carbon::parse($request->string('from'))->startOfDay() : Carbon::today()->startOfMonth();
         $to = $request->filled('to') ? Carbon::parse($request->string('to'))->endOfDay() : Carbon::today()->endOfDay();
 
-        $users = User::whereIn('role', ['admin', 'cashier'])->where('commission_rate', '>', 0)->orderBy('name')->get();
+        $users = User::whereIn('role', ['admin', 'cashier'])
+            ->where(\App\Models\Setting::activeBusinessScope())
+            ->where('commission_rate', '>', 0)
+            ->orderBy('name')
+            ->get();
         $userIds = $users->pluck('id');
 
         // Aggregate paid sales per cashier directly (reliable across engines).

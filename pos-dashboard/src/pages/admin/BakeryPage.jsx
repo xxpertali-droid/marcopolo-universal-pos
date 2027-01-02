@@ -1,13 +1,24 @@
 import { useCallback, useEffect, useState } from 'react'
 import api from '../../api/client.js'
-import { Card, EmptyState, inputCls, labelCls, PrimaryBtn, GhostBtn } from '../../components/ui.jsx'
+import { Card, EmptyState, inputCls, labelCls, PrimaryBtn, GhostBtn, ErrorBanner, LoadingState, fmt } from '../../components/ui.jsx'
 import { ModuleHeader, ModuleTabs } from '../../components/admin/ModuleShell.jsx'
 import { Icon } from '../../icons.jsx'
 import { useBusiness } from '../../context/BusinessContext.jsx'
 import { matchesBusinessType } from '../../utils/business.js'
 import { isModuleActive } from '../../components/admin/nav.js'
 import { useLocale } from '../../i18n/LocaleContext.jsx'
+import { useCurrency } from '../../utils/currency.js'
 import BakeryWastageTab from './BakeryWastageTab.jsx'
+import BakeryProductionTab from './BakeryProductionTab.jsx'
+import BakeryCakesTab from './BakeryCakesTab.jsx'
+import BakeryReportsTab from './BakeryReportsTab.jsx'
+import { useSelectableTable } from '../../hooks/useSelectableTable.js'
+import { SelectionCheckbox } from '../../components/SelectionCheckbox.jsx'
+import { BulkSelectionToolbar } from '../../components/BulkSelectionToolbar.jsx'
+import { BulkConfirmModal } from '../../components/BulkConfirmModal.jsx'
+import { BulkEditModal } from '../../components/BulkEditModal.jsx'
+import { BulkResultModal } from '../../components/BulkResultModal.jsx'
+import { bulk, bulkEdit } from '../../utils/bulkApi.js'
 // Recipe / production management for the Bakery vertical.
 // GET /recipes · POST|PUT /recipes · DELETE /recipes/{id} · POST /bakery/productions
 // A production consumes ingredient stock and adds the finished product stock.
@@ -19,6 +30,7 @@ const emptyForm = { name: '', product_id: '', yield_qty: '1', cost: '0', ingredi
 const emptyIng = { product_id: '', qty: '1', unit: 'unit' }
 
 export default function BakeryPage() {
+  useCurrency()
   const { businessType, activeModules } = useBusiness()
   const { t } = useLocale()
   const [rows, setRows] = useState([])
@@ -34,6 +46,12 @@ export default function BakeryPage() {
   const [produceQty, setProduceQty] = useState('1')
   const [confirmDelete, setConfirmDelete] = useState(null)
   const [tab, setTab] = useState('recipes')
+  const [confirmBulk, setConfirmBulk] = useState(false)
+  const [bulkBusy, setBulkBusy] = useState(false)
+  const [bulkEditOpen, setBulkEditOpen] = useState(false)
+  const [bulkResult, setBulkResult] = useState(null)
+
+  const sel = useSelectableTable({ rows, getId: (r) => r.id })
 
   const load = useCallback(async () => {
     setLoading(true)
@@ -112,6 +130,37 @@ export default function BakeryPage() {
     } catch (e) { setError(backendError(e) || t('bakery.errDelete')) } finally { setBusy(false) }
   }
 
+  const runBulk = async (action, extra = {}) => {
+    setBulkBusy(true); setError('')
+    try {
+      const res = await bulk('recipes', sel.selectedIds, action, extra)
+      sel.clear(); setConfirmBulk(false); setBulkEditOpen(false)
+      setBulkResult(res.data.data)
+      await load()
+    } catch (e) {
+      setError(backendError(e) || t('bulk.error')); setConfirmBulk(false)
+    } finally { setBulkBusy(false) }
+  }
+
+  const editFields = [
+    { key: 'name', label: t('common.name'), type: 'text' },
+    { key: 'yield_qty', label: t('bulk.fieldYield'), type: 'number' },
+    { key: 'cost', label: t('bulk.fieldCost'), type: 'number', numeric: true },
+  ]
+
+  const applyBulkEdit = async ({ fields, strategy }) => {
+    setBulkBusy(true); setError('')
+    try {
+      const res = await bulkEdit('recipes', sel.selectedIds, fields, strategy)
+      setBulkEditOpen(false)
+      setBulkResult(res.data.data)
+      sel.clear()
+      await load()
+    } catch (e) {
+      setError(backendError(e) || t('bulk.error'))
+    } finally { setBulkBusy(false) }
+  }
+
   const runProduction = async (e) => {
     e.preventDefault()
     if (!producing) return
@@ -135,6 +184,7 @@ export default function BakeryPage() {
   // must not be offered when batch_production is disabled — the backend 403s it.
   const batchProduction = isModuleActive(activeModules, 'batch_production')
   const wastageEnabled = isModuleActive(activeModules, 'wastage')
+  const cakeOrdersEnabled = isModuleActive(activeModules, 'cake_orders')
 
   return (
     <div className="p-6 max-w-7xl mx-auto space-y-6">
@@ -145,7 +195,10 @@ export default function BakeryPage() {
       <ModuleTabs
         tabs={[
           { id: 'recipes', label: t('bakery.title'), icon: 'purchase', count: total },
-          ...(wastageEnabled ? [{ id: 'wastage', label: 'Wastage', icon: 'alert' }] : []),
+          ...(batchProduction ? [{ id: 'production', label: t('bakery.tabProduction'), icon: 'purchase' }] : []),
+          ...(cakeOrdersEnabled ? [{ id: 'cakes', label: t('bakery.tabCakes'), icon: 'box' }] : []),
+          ...(wastageEnabled ? [{ id: 'wastage', label: t('bakery.tabWastage'), icon: 'alert' }] : []),
+          ...(batchProduction ? [{ id: 'reports', label: t('bakery.tabReports'), icon: 'chart' }] : []),
         ]}
         active={tab}
         onChange={setTab}
@@ -154,10 +207,18 @@ export default function BakeryPage() {
 
       {tab === 'recipes' ? (
         <>
-      {error && <div className="bg-crimson-50 text-crimson-700 rounded-xl px-4 py-3 text-sm">{error}</div>}
+      {error && <ErrorBanner message={error} />}
+
+      <BulkSelectionToolbar
+        {...sel.toolbarProps}
+        actions={[
+          { key: 'edit', label: t('bulk.edit'), icon: 'edit', tone: 'primary', onClick: () => setBulkEditOpen(true) },
+          { key: 'delete', label: t('bulk.delete'), icon: 'trash', tone: 'danger', onClick: () => setConfirmBulk(true) },
+        ]}
+      />
 
       {loading ? (
-        <Card className="grid place-items-center py-16 text-sm text-slate-400">{t('common.loading')}…</Card>
+        <Card><LoadingState /></Card>
       ) : rows.length === 0 ? (
         <Card><EmptyState label={t('bakery.empty')} /></Card>
       ) : (
@@ -166,6 +227,7 @@ export default function BakeryPage() {
             <table className="min-w-full divide-y divide-slate-100">
               <thead>
                 <tr className="bg-slate-50 text-start text-xs font-semibold uppercase tracking-wide text-slate-500">
+                  <th className="px-5 py-3 text-start w-10"><SelectionCheckbox {...sel.headerProps} label={t('bulk.selectAll')} /></th>
                   <th className="px-5 py-3 text-start">{t('bakery.recipe')}</th>
                   <th className="px-5 py-3 text-start">{t('bakery.finishedProduct')}</th>
                   <th className="px-5 py-3 text-start">{t('bakery.yield')}</th>
@@ -176,12 +238,13 @@ export default function BakeryPage() {
               </thead>
               <tbody className="divide-y divide-slate-100">
                 {rows.map((row) => (
-                  <tr key={row.id} className="hover:bg-slate-50/60">
+                  <tr key={row.id} className={`hover:bg-slate-50/60 ${sel.isSelected(row.id) ? 'bg-navy-50/60' : ''}`}>
+                    <td className="px-5 py-3"><SelectionCheckbox checked={sel.isSelected(row.id)} onChange={() => sel.toggle(row.id)} /></td>
                     <td className="px-5 py-3 text-sm font-semibold text-slate-800">{row.name}</td>
                     <td className="px-5 py-3 text-sm text-slate-600">{row.product?.name || '—'}</td>
                     <td className="px-5 py-3 text-sm text-slate-600">{row.yield_qty}</td>
                     <td className="px-5 py-3 text-sm text-slate-600">{row.ingredients_count}</td>
-                    <td className="px-5 py-3 text-sm text-slate-600">{fmtNum(row.cost)}</td>
+                    <td className="px-5 py-3 text-sm text-slate-600">{fmt(row.cost)}</td>
                     <td className="px-5 py-3">
                       <div className="flex items-center justify-end gap-2">
                         {batchProduction && (
@@ -266,7 +329,7 @@ export default function BakeryPage() {
               </div>
             </div>
 
-            {error && <p className="text-sm text-crimson-600 bg-crimson-50 rounded-lg px-3 py-2 mt-3">{error}</p>}
+            {error && <ErrorBanner message={error} className="mt-3" />}
             <div className="flex justify-end gap-2 mt-5">
               <GhostBtn type="button" onClick={() => setEditing(null)}>{t('common.cancel')}</GhostBtn>
               <PrimaryBtn type="submit" disabled={busy}>{busy ? t('common.saving') : t('bakery.saveRecipe')}</PrimaryBtn>
@@ -286,7 +349,7 @@ export default function BakeryPage() {
             </p>
             <label className={labelCls}>{t('bakery.produceQty')}</label>
             <input type="number" min="1" step="any" value={produceQty} onChange={(e) => setProduceQty(e.target.value)} className={inputCls} autoFocus />
-            {error && <p className="text-sm text-crimson-600 bg-crimson-50 rounded-lg px-3 py-2 mt-3">{error}</p>}
+            {error && <ErrorBanner message={error} className="mt-3" />}
             <div className="flex justify-end gap-2 mt-5">
               <GhostBtn type="button" onClick={() => setProducing(null)}>{t('common.cancel')}</GhostBtn>
               <PrimaryBtn type="submit" disabled={busy}>{busy ? t('bakery.producing') : t('bakery.produce')}</PrimaryBtn>
@@ -295,9 +358,33 @@ export default function BakeryPage() {
         </form>
       )}
         </>
+      ) : tab === 'production' ? (
+        <BakeryProductionTab recipes={rows} onChanged={load} />
+      ) : tab === 'cakes' ? (
+        <BakeryCakesTab recipes={rows} onChanged={load} />
+      ) : tab === 'reports' ? (
+        <BakeryReportsTab />
       ) : (
         <BakeryWastageTab />
       )}
+
+      <BulkConfirmModal
+        open={confirmBulk}
+        count={sel.selectedCount}
+        message={t('bulk.confirmDelete').replace('{count}', sel.selectedCount)}
+        busy={bulkBusy}
+        onCancel={() => setConfirmBulk(false)}
+        onConfirm={() => runBulk('delete')}
+      />
+      <BulkEditModal
+        open={bulkEditOpen}
+        onClose={() => setBulkEditOpen(false)}
+        onApply={applyBulkEdit}
+        busy={bulkBusy}
+        fields={editFields}
+        rows={rows.filter((r) => sel.isSelected(r.id))}
+      />
+      <BulkResultModal result={bulkResult} onClose={() => setBulkResult(null)} />
     </div>
   )
 }
@@ -321,4 +408,3 @@ const backendError = (err) =>
     ? Object.values(err.response.data.errors).flat().join(' · ')
     : err?.response?.data?.message
 
-const fmtNum = (n) => Number(n || 0).toLocaleString('en-US')

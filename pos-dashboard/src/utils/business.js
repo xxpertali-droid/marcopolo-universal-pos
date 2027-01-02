@@ -36,17 +36,22 @@ export const SUPPORTED_BUSINESS_TYPES = [
 // and a restaurant never sees pharmacy batches. The `module_overrides` setting
 // lets an admin explicitly enable an extra module for the active type.
 export const BUSINESS_MODULES = {
-  retail: { barcode: true, weight_pricing: false, variants: true, serials: true, retail_store: true },
-  grocery: { barcode: true, weight_pricing: true, variants: false, serials: false, grocery_store: true },
-  restaurant: { tables: true, kitchen_display: true, delivery: true, recipes: true, modifiers: true, deals: true, kot: true },
+  retail: { barcode: true, weight_pricing: false, variants: true, variant_matrix: true, serials: true, retail_store: true },
+  // Mirrors backend BusinessType::verticalModules() EXACTLY — the wizard and
+  // BusinessTypeSelector diff "modules lost on switch" from this map.
+  grocery: { barcode: true, weight_pricing: true, variants: false, serials: false, batches: true, wastage: true, expiry_alerts: true, delivery: true, grocery_store: true },
+  restaurant: { tables: true, kitchen_display: true, delivery: true, recipes: true, modifiers: true, deals: true, kot: true, wastage: true },
   bakery: { recipes: true, batch_production: true, weight_pricing: true, cake_orders: true, wastage: true, discount_rules: true },
   medical: { batches: true, serials: true, prescriptions: true, expiry_alerts: true },
-  hotel: { rooms: true, reservations: true, folio_billing: true, housekeeping: true },
-  catering: { events: true, advance_orders: true, bulk_menus: true },
+  hotel: { rooms: true, reservations: true, folio_billing: true, housekeeping: true, events: true, advance_orders: true },
+  catering: { events: true, advance_orders: true, bulk_menus: true, recipes: true },
   wholesale: { batches: true, wholesale_store: true },
   electronics: { barcode: true, serials: true, variants: true, electronics_store: true },
-  garments: { barcode: true, variants: true, variant_matrix: true, season_collections: true, exchange_policy: true, tailoring: true, gift_vouchers: true },
-  general: {},
+  garments: { barcode: true, variants: true, variant_matrix: true, season_collections: true, exchange_policy: true, tailoring: true, gift_vouchers: true, garments_store: true },
+  // The general vertical is deliberately flexible: it surfaces the universal
+  // billing / customization capabilities a general-purpose business needs,
+  // without duplicating any other vertical's specialized modules.
+  general: { service_orders: true, recurring_invoices: true, custom_fields: true },
 }
 
 // Every module key the platform exposes (union across verticals), used to build
@@ -84,7 +89,6 @@ export const MODULE_LABELS = {
   events: 'Events',
   advance_orders: 'Advance Orders',
   bulk_menus: 'Bulk Menus',
-  warranty: 'Warranty',
   grocery_store: 'Grocery Store',
   retail_store: 'Retail Store',
   wholesale_store: 'Wholesale Store',
@@ -94,7 +98,11 @@ export const MODULE_LABELS = {
   exchange_policy: 'Exchange Policy',
   tailoring: 'Tailoring',
   gift_vouchers: 'Gift Vouchers',
+  garments_store: 'Garments Store',
   housekeeping: 'Housekeeping',
+  service_orders: 'Service Orders',
+  recurring_invoices: 'Recurring Invoices',
+  custom_fields: 'Custom Fields',
 }
 
 // Normalize a business_type value to a canonical key for internal comparison.
@@ -107,9 +115,22 @@ export function normalizeBusinessType(value) {
   return v
 }
 
-export function businessTypeLabel(value) {
+export function businessTypeLabel(value, t) {
   const key = normalizeBusinessType(value)
-  return BUSINESS_TYPES[key]?.label || key || '—'
+  if (!key) return '—'
+  if (t) {
+    const tk = `business.${key}`
+    const translated = t(tk)
+    if (translated !== tk) return translated
+  }
+  return BUSINESS_TYPES[key]?.label || key
+}
+
+// Translated module name (falls back to the canonical English label).
+export function moduleLabel(t, key) {
+  const tk = `settings.module.${key}`
+  const translated = t(tk)
+  return translated === tk ? (MODULE_LABELS[key] || key) : translated
 }
 
 // The modules the given business type enables. Returns a plain object suitable
@@ -127,16 +148,21 @@ export function modulesForBusinessType(value) {
 // barcode, unit, prices, stock, low-stock threshold, active) are always on.
 export const PRODUCT_ATTRIBUTES = {
   retail: ['discount_percent', 'loyalty_points', 'wholesale_price'],
-  grocery: ['discount_percent', 'is_weighable', 'weight_value', 'perishable', 'expiry_date'],
+  grocery: ['discount_percent', 'is_weighable', 'weight_value', 'perishable', 'expiry_date', 'min_order_qty', 'plu', 'food_type', 'storage_type', 'shelf_life_days', 'batch_tracking'],
   restaurant: ['discount_percent'],
-  bakery: ['discount_percent', 'is_weighable', 'weight_value', 'perishable', 'expiry_date'],
+  bakery: ['discount_percent', 'is_weighable', 'weight_value', 'perishable', 'expiry_date', 'shelf_life_days', 'is_seasonal', 'season_name', 'is_packaging', 'is_semi_finished', 'production_stage'],
   medical: ['perishable', 'expiry_date', 'generic_name', 'dosage_strength'],
   hotel: [],
   catering: ['discount_percent'],
   wholesale: ['discount_percent', 'wholesale_price', 'min_order_qty'],
   electronics: ['discount_percent'],
   garments: ['discount_percent', 'loyalty_points'],
-  general: ['discount_percent'],
+  // General is the universal vertical: it surfaces the base fields plus the
+  // universal business attributes (wholesale pricing, min order qty, weighing,
+  // perishable/expiry tracking, loyalty) so a general-purpose store can use any
+  // of them. Pharmacy-only fields (generic_name, dosage_strength) stay isolated
+  // to the medical type (mirrors backend BusinessType::verticalProductAttributes).
+  general: ['discount_percent', 'wholesale_price', 'min_order_qty', 'is_weighable', 'weight_value', 'perishable', 'expiry_date', 'loyalty_points', 'billing_type', 'service_duration_minutes'],
 }
 
 // Human labels for each business-specific product attribute.
@@ -151,6 +177,20 @@ export const PRODUCT_ATTRIBUTE_LABELS = {
   dosage_strength: 'Dosage / strength',
   wholesale_price: 'Wholesale price',
   min_order_qty: 'Min. order qty',
+  billing_type: 'Billing type',
+  service_duration_minutes: 'Duration (minutes)',
+  // Grocery catalog metadata (mirrors backend StoreProductRequest).
+  plu: 'PLU code',
+  food_type: 'Food type',
+  storage_type: 'Storage type',
+  shelf_life_days: 'Shelf life (days)',
+  batch_tracking: 'Batch tracking',
+  // Bakery production metadata (mirrors backend StoreProductRequest).
+  is_seasonal: 'Seasonal',
+  season_name: 'Season name',
+  is_packaging: 'Packaging',
+  is_semi_finished: 'Semi-finished',
+  production_stage: 'Production stage',
 }
 
 // The attributes to surface for a given business type. ISOLATED: each type
@@ -185,6 +225,11 @@ export const BUSINESS_FLAG_LABELS = {
   service_charge_enabled: 'Service charge',
   delivery_enabled: 'Delivery',
   table_cleaning_enabled: 'Table cleaning step',
+  // Pharmacy safety flags (medical vertical) and the grocery expired-sales block.
+  block_expired_sales: 'Block expired sales',
+  pharmacy_block_expired_sales: 'Block expired sales',
+  pharmacy_require_pharmacist: 'Require a pharmacist',
+  pharmacy_require_verified_rx: 'Require a verified prescription',
 }
 
 // True when a product belongs to the currently configured business type.
@@ -215,6 +260,15 @@ export function isSuperOwner(user) {
 // system or restore backups.
 export function canManageBusinessConfig(user) {
   return isSuperOwner(user)
+}
+
+// Whether the user has "All Branches" access. Mirrors
+// App\Models\User::canAccessAllBranches(): the super owner always does, a user
+// assigned to a branch (user.branch_id) is restricted to it, and an unassigned
+// account (legacy / head-office) keeps all-branches access.
+export function canAccessAllBranches(user) {
+  if (!user) return false
+  return isSuperOwner(user) || user.branch_id == null
 }
 
 // Role labels used by the users page. `super_owner` is only offered when the

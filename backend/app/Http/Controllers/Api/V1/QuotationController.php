@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Api\V1;
 
 use App\Http\Controllers\Concerns\GuardsBusinessType;
+use App\Http\Controllers\Concerns\HandlesBulkActions;
 use App\Http\Controllers\Controller;
 use App\Models\CashRegister;
 use App\Models\Customer;
@@ -13,6 +14,7 @@ use App\Models\Quotation;
 use App\Models\Setting;
 use App\Services\AccountService;
 use Illuminate\Http\Request;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
@@ -20,6 +22,7 @@ use Illuminate\Validation\ValidationException;
 class QuotationController extends Controller
 {
     use GuardsBusinessType;
+    use HandlesBulkActions;
 
     public function index(Request $request)
     {
@@ -73,6 +76,9 @@ class QuotationController extends Controller
             'notes' => 'nullable|string|max:1000',
         ]);
 
+        $this->assertItemsProductsInActiveBusiness($data['items'] ?? []);
+        $this->assertCustomerIdInActiveBusiness(isset($data['customer_id']) ? (int) $data['customer_id'] : null);
+
         try {
             [$subtotal, $discount, $tax, $total, $items] = $this->compute($data['items'], $data['discount'] ?? 0);
             $quotation = Quotation::create([
@@ -121,6 +127,9 @@ class QuotationController extends Controller
             'notes' => 'nullable|string|max:1000',
         ]);
 
+        $this->assertItemsProductsInActiveBusiness($data['items'] ?? []);
+        $this->assertCustomerIdInActiveBusiness(isset($data['customer_id']) ? (int) $data['customer_id'] : null);
+
         try {
             [$subtotal, $discount, $tax, $total, $items] = $this->compute($data['items'], $data['discount'] ?? 0);
             $quotation->update([
@@ -155,6 +164,52 @@ class QuotationController extends Controller
         $quotation->delete();
 
         return response()->json(['success' => true, 'message' => 'Quotation deleted']);
+    }
+
+    /**
+     * Bulk quotation actions (admin), scoped to the active business type.
+     * Supported: delete (converted quotations are skipped), set-status, edit
+     * (valid_until / notes).
+     */
+    public function bulk(Request $request)
+    {
+        return $this->bulkAction($request, Quotation::query(), [
+            'delete' => function (Collection $rows) {
+                $deleted = 0;
+                $skipped = [];
+                foreach ($rows as $row) {
+                    if ($row->status === 'converted') {
+                        $skipped[] = $row->id;
+                        continue;
+                    }
+                    $row->delete();
+                    $deleted++;
+                }
+
+                return ['processed' => $deleted, 'skipped' => $skipped];
+            },
+            'set-status' => function (Collection $rows) use ($request) {
+                $data = $request->validate([
+                    'status' => ['required', Rule::in(['draft', 'sent', 'accepted', 'declined', 'expired'])],
+                ]);
+                $updated = 0;
+                $skipped = [];
+                foreach ($rows as $row) {
+                    if ($row->status === 'converted') {
+                        $skipped[] = $row->id;
+                        continue;
+                    }
+                    $row->update(['status' => $data['status']]);
+                    $updated++;
+                }
+
+                return ['processed' => $updated, 'skipped' => $skipped];
+            },
+            'edit' => fn (Collection $rows) => $this->bulkEditAction($request, $rows, [
+                'valid_until' => ['type' => 'string'],
+                'notes' => ['type' => 'string'],
+            ]),
+        ], 'quotations');
     }
 
     /**

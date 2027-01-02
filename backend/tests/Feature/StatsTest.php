@@ -73,6 +73,36 @@ class StatsTest extends TestCase
         $this->assertEquals(3, $data['top_products'][0]['qty_sold']);
     }
 
+    /**
+     * The dashboard customer/supplier KPIs (count, receivables, payables) and the
+     * vertical widget that reuses receivables are scoped to the active business —
+     * a restaurant admin never totals a grocery store's customers or payables.
+     */
+    public function test_stats_customer_and_supplier_kpis_are_business_scoped(): void
+    {
+        Setting::set('business_type', 'restaurant');
+        $admin = $this->admin();
+
+        \App\Models\Customer::create(['name' => 'Mine', 'phone' => '+1'.substr(md5(uniqid('', true)), 0, 16), 'balance' => 100, 'business_type' => 'restaurant']);
+        \App\Models\Customer::create(['name' => 'Theirs', 'phone' => '+1'.substr(md5(uniqid('', true)), 0, 16), 'balance' => 900, 'business_type' => 'grocery']);
+        \App\Models\Supplier::create(['name' => 'Mine Sup', 'phone' => '+1'.substr(md5(uniqid('', true)), 0, 16), 'payable' => 50, 'business_type' => 'restaurant']);
+        \App\Models\Supplier::create(['name' => 'Theirs Sup', 'phone' => '+1'.substr(md5(uniqid('', true)), 0, 16), 'payable' => 700, 'business_type' => 'grocery']);
+
+        Sanctum::actingAs($admin);
+        $data = $this->getJson('/api/v1/stats')->json('data');
+
+        $this->assertEquals(1, $data['customers_count']);
+        $this->assertEquals(1, $data['suppliers_count']);
+        $this->assertEquals(100, $data['receivables']);
+        $this->assertEquals(50, $data['payables']);
+
+        // The wholesale widget reuses receivables and must be scoped too.
+        Setting::set('business_type', 'wholesale');
+        \App\Models\Customer::create(['name' => 'Wholesale Mine', 'phone' => '+1'.substr(md5(uniqid('', true)), 0, 16), 'balance' => 25, 'business_type' => 'wholesale']);
+        $wholesale = $this->getJson('/api/v1/stats')->json('data.vertical');
+        $this->assertEquals(25, $wholesale['receivables']);
+    }
+
     public function test_stats_top_products_are_business_scoped(): void
     {
         Setting::set('business_type', 'restaurant');

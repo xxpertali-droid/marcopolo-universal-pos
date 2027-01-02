@@ -150,6 +150,38 @@ class RestaurantTest extends TestCase
             ->assertJsonPath('data.meta.total', 0);
     }
 
+    public function test_kitchen_complete_closes_open_kot_tickets(): void
+    {
+        $cashier = $this->cashier();
+        $order = $this->makeOrder($cashier);
+
+        $ticketId = $this->actingAs($cashier, 'sanctum')
+            ->postJson("/api/v1/kitchen/orders/{$order->id}/kot")
+            ->assertStatus(201)
+            ->json('data.id');
+
+        // The KDS payload exposes the order's KOTs so the screen can advance them.
+        $this->actingAs($cashier, 'sanctum')
+            ->getJson('/api/v1/kitchen/tickets')
+            ->assertOk()
+            ->assertJsonPath('data.items.0.kitchen_tickets.0.id', $ticketId)
+            ->assertJsonPath('data.items.0.kitchen_tickets.0.status', 'pending');
+
+        $this->actingAs($cashier, 'sanctum')
+            ->patchJson("/api/v1/kitchen/kots/{$ticketId}/status", ['status' => 'preparing'])
+            ->assertOk()
+            ->assertJsonPath('data.status', 'preparing');
+
+        $this->actingAs($cashier, 'sanctum')
+            ->patchJson("/api/v1/kitchen/tickets/{$order->id}/complete")
+            ->assertOk()
+            ->assertJsonPath('data.kitchen_status', 'served');
+
+        $this->assertDatabaseHas('kitchen_tickets', ['id' => $ticketId, 'status' => 'served']);
+        $this->assertDatabaseHas('kitchen_ticket_items', ['kitchen_ticket_id' => $ticketId, 'status' => 'served']);
+        $this->assertDatabaseHas('pos_order_items', ['pos_order_id' => $order->id, 'kot_status' => 'served']);
+    }
+
     public function test_unauthenticated_is_rejected(): void
     {
         $this->getJson('/api/v1/restaurant-tables')->assertStatus(401);

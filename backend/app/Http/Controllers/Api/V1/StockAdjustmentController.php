@@ -53,7 +53,7 @@ class StockAdjustmentController extends Controller
     {
         $data = $request->validate([
             'product_id' => 'required|integer|exists:products,id',
-            'quantity_change' => 'required|integer|not_in:0',
+            'quantity_change' => 'required|numeric|not_in:0',
             'reason' => 'nullable|string|max:255',
             'type' => 'sometimes|in:adjustment,restock',
         ]);
@@ -69,19 +69,34 @@ class StockAdjustmentController extends Controller
             ], 403);
         }
 
-        $change = (int) $data['quantity_change'];
-        if ($product->stock_quantity + $change < 0) {
+        $change = round((float) $data['quantity_change'], 3);
+        if ((float) $product->stock_quantity + $change < -0.000001) {
             return response()->json([
                 'success' => false,
                 'message' => 'Adjustment would make stock negative.',
             ], 422);
         }
 
+        $before = (float) $product->stock_quantity;
+
         $product->adjustStock(
             $change,
             $data['type'] ?? ($change > 0 ? 'restock' : 'adjustment'),
             $data['reason'] ?? null,
-            $request->user()->id
+            $request->user()->id,
+            $request->user()->branch_id
+        );
+
+        // Alert admins when a MANUAL adjustment is unusually large (sales,
+        // purchases and transfers go through adjustStock directly and are not
+        // checked — those are normal business flows).
+        \App\Services\StockAnomalyService::check(
+            $product,
+            $before,
+            (float) $product->refresh()->stock_quantity,
+            $data['type'] ?? ($change > 0 ? 'restock' : 'adjustment'),
+            $data['reason'] ?? null,
+            $request->user()->id,
         );
 
         return response()->json([
@@ -109,7 +124,7 @@ class StockAdjustmentController extends Controller
             'notes' => 'nullable|string|max:500',
             'items' => 'required|array|min:1',
             'items.*.product_id' => 'required|integer|exists:products,id',
-            'items.*.quantity_change' => 'required|integer|not_in:0',
+            'items.*.quantity_change' => 'required|numeric|not_in:0',
             'items.*.reason' => 'nullable|string|max:255',
         ]);
 
@@ -144,17 +159,27 @@ class StockAdjustmentController extends Controller
 
                 foreach ($data['items'] as $line) {
                     $product = $products->get($line['product_id']);
-                    $before = (int) $product->stock_quantity;
-                    $change = (int) $line['quantity_change'];
-                    $after = $before + $change;
+                    $before = round((float) $product->stock_quantity, 3);
+                    $change = round((float) $line['quantity_change'], 3);
+                    $after = round($before + $change, 3);
 
-                    if ($after < 0) {
+                    if ($after < -0.000001) {
                         throw ValidationException::withMessages([
                             'items' => "Adjustment would make \"{$product->name}\" stock negative (only {$before} left).",
                         ]);
                     }
 
                     $product->adjustStock($change, $data['type'], $line['reason'] ?? $data['notes'] ?? null, $request->user()->id, $data['branch_id'] ?? $request->user()->branch_id);
+
+                    // Same anomaly check as the single-line adjustment endpoint.
+                    \App\Services\StockAnomalyService::check(
+                        $product,
+                        $before,
+                        $after,
+                        $data['type'],
+                        $line['reason'] ?? $data['notes'] ?? null,
+                        $request->user()->id,
+                    );
 
                     StockAdjustmentItem::create([
                         'stock_adjustment_id' => $header->id,

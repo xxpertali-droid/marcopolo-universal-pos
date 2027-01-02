@@ -95,14 +95,15 @@ class SaleLineService
      * Resolve the effective unit price and base-unit quantity for a sale line.
      *
      * Three line shapes are supported (all optional):
-     *   - `weight` (kg)  → loose/weighable sale (price-per-kg × weight).
+     *   - `weight` / `weight_value` (+ optional `weight_unit`) → loose/weighable
+     *     sale, normalised to the product's base unit (kg / g / L / ml).
      *   - `product_unit_id` → multi-unit sale (unit price × quantity, base =
      *     quantity × conversion).
      *   - neither → variant price override or the product's selling price.
      *
      * The invariant line_total === unit_price × quantity (base units) always holds.
      *
-     * @return array{unit_price:float,quantity:float,line_total:float,weight_kg:?float,product_unit_id:?int,unit_quantity:?float}
+     * @return array{unit_price:float,quantity:float,line_total:float,weight_kg:?float,weight_value:?float,weight_unit:?string,product_unit_id:?int,unit_quantity:?float}
      */
     public function linePricing(array $line, Product $product, $variants = null, ?Customer $customer = null): array
     {
@@ -110,16 +111,40 @@ class SaleLineService
         // when one is billed, otherwise the product's selling price.
         $basePrice = $customer ? $customer->priceFor($product) : (float) $product->selling_price;
 
+        // Product-level discount (Retail / Grocery).
+        if ((\App\Support\BusinessType::activeFlagEnabled('discounts_enabled')
+                || \App\Models\Setting::activeBusinessType() === \App\Support\BusinessType::GROCERY)
+            && (float) $product->discount_percent > 0) {
+            $basePrice = round($basePrice * (1 - min((float) $product->discount_percent, 100) / 100), 2);
+        }
+
+        $unitConversion = app(\App\Services\UnitConversionService::class);
+        $productBaseUnit = $unitConversion->unitKeyFromProduct($product);
+
         // 1. Loose / weighable sale — weight takes priority.
-        if (! empty($line['weight']) && (float) $line['weight'] > 0) {
-            $weight = (float) $line['weight'];
-            $pricePerKg = $basePrice;
+        $rawWeight = $line['weight'] ?? $line['weight_value'] ?? null;
+        if ($rawWeight !== null && (float) $rawWeight > 0) {
+            $weightValue = (float) $rawWeight;
+            $weightUnit = $unitConversion->normalizeKey($line['weight_unit'] ?? 'kg') ?: 'kg';
+            $weightInBase = $weightUnit === $productBaseUnit
+                ? $weightValue
+                : $unitConversion->convert($weightValue, $weightUnit, $productBaseUnit);
+            $fixedPrice = isset($line['fixed_price']) && (float) $line['fixed_price'] > 0
+                ? (float) $line['fixed_price']
+                : null;
+            $lineTotal = $fixedPrice ?? round($basePrice * $weightInBase, 2);
 
             return [
-                'unit_price' => $pricePerKg,
-                'quantity' => $weight,
-                'line_total' => round($pricePerKg * $weight, 2),
-                'weight_kg' => $weight,
+                'unit_price' => $fixedPrice !== null && $weightInBase > 0
+                    ? round($fixedPrice / $weightInBase, 2)
+                    : $basePrice,
+                'quantity' => round($weightInBase, 3),
+                'line_total' => round($lineTotal, 2),
+                'weight_kg' => $productBaseUnit === 'kg'
+                    ? round($weightInBase, 3)
+                    : round($unitConversion->convert($weightInBase, $productBaseUnit, 'kg'), 3),
+                'weight_value' => round($weightValue, 3),
+                'weight_unit' => $weightUnit,
                 'product_unit_id' => null,
                 'unit_quantity' => null,
             ];
@@ -129,18 +154,36 @@ class SaleLineService
         if (! empty($line['product_unit_id'])) {
             $pu = $product->productUnits->firstWhere('id', (int) $line['product_unit_id']);
             if ($pu) {
+                $pu->loadMissing('unit');
                 $qty = (float) ($line['quantity'] ?? 1);
-                $conversion = (float) $pu->conversion_factor;
+                $unitKey = $unitConversion->normalizeKey($pu->unit?->symbol ?: $pu->unit?->name) ?: $productBaseUnit;
+                $storedFactor = (float) $pu->conversion_factor;
+                $factor = $storedFactor > 0 ? $storedFactor : 1.0;
+
+                if ($unitKey !== $productBaseUnit
+                    && $unitConversion->factor($unitKey)['dimension'] === $unitConversion->factor($productBaseUnit)['dimension']
+                    && in_array($unitConversion->factor($unitKey)['dimension'], ['mass', 'volume'], true)) {
+                    $factor = $unitConversion->factorRatio($unitKey, $productBaseUnit);
+                } elseif ($storedFactor <= 0) {
+                    try {
+                        $factor = $unitConversion->factorRatio($unitKey, $productBaseUnit);
+                    } catch (\Throwable) {
+                        $factor = 1.0;
+                    }
+                }
+
                 $unitPrice = $pu->price !== null && $pu->price !== ''
                     ? (float) $pu->price
-                    : $basePrice * $conversion;
-                $perBase = $conversion > 0 ? $unitPrice / $conversion : $unitPrice;
+                    : $basePrice * $factor;
+                $perBase = $factor > 0 ? $unitPrice / $factor : $unitPrice;
 
                 return [
                     'unit_price' => $perBase,
-                    'quantity' => round($qty * $conversion, 3),
+                    'quantity' => round($qty * $factor, 3),
                     'line_total' => round($unitPrice * $qty, 2),
                     'weight_kg' => null,
+                    'weight_value' => null,
+                    'weight_unit' => null,
                     'product_unit_id' => $pu->id,
                     'unit_quantity' => $qty,
                 ];
@@ -162,6 +205,8 @@ class SaleLineService
             'quantity' => $qty,
             'line_total' => round($unitPrice * $qty, 2),
             'weight_kg' => null,
+            'weight_value' => null,
+            'weight_unit' => null,
             'product_unit_id' => null,
             'unit_quantity' => null,
         ];

@@ -30,11 +30,30 @@ describe('sidebar module gating', () => {
     expect(labels).not.toContain('Bakery')      // recipes module off
   })
 
-  it('shows a vertical module when it is enabled', () => {
-    const nav = visibleNav({ rooms: true, events: true }, false)
-    const labels = nav.find((g) => g.label === 'Vertical').items.map((i) => i.label)
-    expect(labels).toContain('Hotel')
-    expect(labels).toContain('Catering')
+  it('shows a vertical page only in its own vertical (modules are isolated)', () => {
+    // Catering install: events + advance_orders + bulk_menus all on.
+    const catering = visibleNav({ events: true, advance_orders: true, bulk_menus: true }, false)
+    const cLabels = catering.find((g) => g.label === 'Vertical').items.map((i) => i.label)
+    expect(cLabels).toContain('Catering')
+    expect(cLabels).not.toContain('Hotel') // rooms off
+
+    // Hotel install: events is on (shared banquet engine) but bulk_menus is off.
+    const hotel = visibleNav({ rooms: true, events: true, advance_orders: true }, false)
+    const hLabels = hotel.find((g) => g.label === 'Vertical').items.map((i) => i.label)
+    expect(hLabels).toContain('Hotel')
+    expect(hLabels).not.toContain('Catering') // must NOT leak via shared `events`
+
+    // Retail install: variant_matrix is on (shared size×colour matrix) but
+    // garments_store is off.
+    const retail = visibleNav({ barcode: true, variants: true, variant_matrix: true, retail_store: true }, false)
+    const rLabels = retail.find((g) => g.label === 'Vertical').items.map((i) => i.label)
+    expect(rLabels).toContain('Retail Store')
+    expect(rLabels).not.toContain('Garments') // must NOT leak via shared `variant_matrix`
+
+    // Garments install: garments_store on.
+    const garments = visibleNav({ variant_matrix: true, garments_store: true }, false)
+    const gLabels = garments.find((g) => g.label === 'Vertical').items.map((i) => i.label)
+    expect(gLabels).toContain('Garments')
   })
 
   it('always keeps the base groups (Main, Inventory, Sales, Reports) visible', () => {

@@ -9,13 +9,15 @@ class PurchaseItem extends Model
 {
     protected $fillable = [
         'purchase_id', 'product_id', 'product_name', 'quantity', 'received_quantity', 'unit_cost', 'line_total',
+        'expiry_date', 'batch_number', 'product_batch_id',
     ];
 
     protected $casts = [
         'unit_cost' => 'decimal:2',
         'line_total' => 'decimal:2',
-        'quantity' => 'integer',
-        'received_quantity' => 'integer',
+        'quantity' => \App\Casts\Quantity::class,
+        'received_quantity' => \App\Casts\Quantity::class,
+        'expiry_date' => 'date',
     ];
 
     public function purchase(): BelongsTo
@@ -28,3 +30,4 @@ class PurchaseItem extends Model
         return $this->belongsTo(Product::class);
     }
 }
+

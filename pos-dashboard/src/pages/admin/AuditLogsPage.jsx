@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useState } from 'react'
 import api from '../../api/client.js'
-import { Card, PageHeader, EmptyState, inputCls, GhostBtn, StatusBadge } from '../../components/ui.jsx'
+import { Card, PageHeader, EmptyState, inputCls, GhostBtn, StatusBadge, ErrorBanner, LoadingState } from '../../components/ui.jsx'
 import { formatDateTime } from '../../utils/date.js'
+import { useLocale } from '../../i18n/LocaleContext.jsx'
 
 // Security audit trail — who did what, when, from where.
 // GET /audit-logs?action=&q=&from=&to=&per_page=&page=
@@ -9,6 +10,7 @@ import { formatDateTime } from '../../utils/date.js'
 const toList = (d) => (Array.isArray(d) ? d : (d?.items || []))
 
 export default function AuditLogsPage() {
+  const { t } = useLocale()
   const [rows, setRows] = useState([])
   const [meta, setMeta] = useState({ total: 0, last_page: 1, current_page: 1 })
   const [actions, setActions] = useState([])
@@ -31,7 +33,7 @@ export default function AuditLogsPage() {
       setActions(d?.actions || [])
       setError('')
     } catch (e) {
-      setError(e.response?.data?.message || 'Could not load audit logs.')
+      setError(e.response?.data?.message || t("audit.couldNotLoadAuditLogs"))
     } finally { setLoading(false) }
   }, [page, action, q])
 
@@ -41,48 +43,48 @@ export default function AuditLogsPage() {
 
   return (
     <div className="space-y-6">
-      <PageHeader title="Audit Logs" subtitle="Security trail of who changed what and when." />
+      <PageHeader title={t("audit.auditLogs")} subtitle={t("audit.securityTrailWhoChangedWhatWhen")} />
 
-      {error && <div className="bg-crimson-50 text-crimson-700 rounded-xl px-4 py-3 text-sm">{error}</div>}
+      {error && <ErrorBanner message={error} />}
 
       {/* Filters */}
       <Card className="p-4">
         <div className="grid grid-cols-1 sm:grid-cols-[220px_1fr_auto] gap-3 items-end">
           <div>
-            <label className="block text-xs font-medium text-slate-500 mb-1">Action</label>
+            <label className="block text-xs font-medium text-slate-500 mb-1">{t('common.action')}</label>
             <select value={action} onChange={(e) => setAction(e.target.value)} className={inputCls}>
-              <option value="">All actions</option>
+              <option value="">{t("audit.allActions")}</option>
               {actions.map((a) => <option key={a} value={a}>{a}</option>)}
             </select>
           </div>
           <div>
-            <label className="block text-xs font-medium text-slate-500 mb-1">Search</label>
+            <label className="block text-xs font-medium text-slate-500 mb-1">{t('common.search')}</label>
             <input
               value={q}
               onChange={(e) => setQ(e.target.value)}
               onKeyDown={(e) => { if (e.key === 'Enter') applyFilters() }}
               className={inputCls}
-              placeholder="Search action or description…"
+              placeholder={t('audit.searchPlaceholder')}
             />
           </div>
-          <GhostBtn type="button" onClick={applyFilters}>Filter</GhostBtn>
+          <GhostBtn type="button" onClick={applyFilters}>{t('common.filter')}</GhostBtn>
         </div>
       </Card>
 
       <Card className="overflow-hidden">
         {loading ? (
-          <div className="grid place-items-center py-16 text-sm text-slate-400">Loading audit logs…</div>
+          <LoadingState label={t('audit.loading')} />
         ) : rows.length === 0 ? (
-          <div className="py-10"><EmptyState label="No audit log entries yet." /></div>
+          <div className="py-10"><EmptyState label={t("audit.noAuditLogEntriesYet")} /></div>
         ) : (
           <div className="overflow-x-auto">
             <table className="min-w-full divide-y divide-slate-100">
               <thead>
                 <tr className="bg-slate-50 text-xs font-semibold uppercase tracking-wide text-slate-500">
-                  <th className="px-5 py-3 text-start">When</th>
-                  <th className="px-5 py-3 text-start">User</th>
-                  <th className="px-5 py-3 text-start">Action</th>
-                  <th className="px-5 py-3 text-start">Description</th>
+                  <th className="px-5 py-3 text-start">{t('common.date')}</th>
+                  <th className="px-5 py-3 text-start">{t('common.user')}</th>
+                  <th className="px-5 py-3 text-start">{t('common.action')}</th>
+                  <th className="px-5 py-3 text-start">{t('common.description')}</th>
                   <th className="px-5 py-3 text-start">IP</th>
                 </tr>
               </thead>
@@ -102,10 +104,10 @@ export default function AuditLogsPage() {
         )}
         {meta.last_page > 1 && (
           <div className="flex items-center justify-between px-5 py-3 border-t border-slate-100">
-            <span className="text-xs text-slate-500">Page {page} of {meta.last_page} · {meta.total} total</span>
+            <span className="text-xs text-slate-500">{t('common.pageOf', { page, last: meta.last_page, total: meta.total })}</span>
             <div className="flex gap-2">
-              <GhostBtn type="button" disabled={page <= 1} onClick={() => setPage((p) => p - 1)}>Prev</GhostBtn>
-              <GhostBtn type="button" disabled={page >= meta.last_page} onClick={() => setPage((p) => p + 1)}>Next</GhostBtn>
+              <GhostBtn type="button" disabled={page <= 1} onClick={() => setPage((p) => p - 1)}>{t('common.prev')}</GhostBtn>
+              <GhostBtn type="button" disabled={page >= meta.last_page} onClick={() => setPage((p) => p + 1)}>{t('common.next')}</GhostBtn>
             </div>
           </div>
         )}

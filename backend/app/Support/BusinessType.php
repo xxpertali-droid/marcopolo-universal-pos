@@ -49,6 +49,8 @@ class BusinessType
         'wholesale_price', 'min_order_qty', 'is_weighable', 'weight_value',
         'perishable', 'expiry_date', 'generic_name', 'dosage_strength',
         'is_controlled', 'discount_percent', 'loyalty_points',
+        'shelf_life_days', 'is_seasonal', 'season_name', 'is_packaging',
+        'is_semi_finished', 'production_stage',
     ];
 
     /**
@@ -82,7 +84,6 @@ class BusinessType
         'events' => 'Events',
         'advance_orders' => 'Advance Orders',
         'bulk_menus' => 'Bulk Menus',
-        'warranty' => 'Warranty',
         'variant_matrix' => 'Variant Matrix',
         'season_collections' => 'Season Collections',
         'exchange_policy' => 'Exchange Policy',
@@ -92,6 +93,10 @@ class BusinessType
         'retail_store' => 'Retail Store',
         'wholesale_store' => 'Wholesale Store',
         'electronics_store' => 'Electronics Store',
+        'garments_store' => 'Garments Store',
+        'service_orders' => 'Service Orders',
+        'recurring_invoices' => 'Recurring Invoices',
+        'custom_fields' => 'Custom Fields',
     ];
 
     /**
@@ -150,6 +155,7 @@ class BusinessType
                 'barcode' => true,
                 'weight_pricing' => false,
                 'variants' => true,   // clothing / size / colour
+                'variant_matrix' => true, // size × colour bulk matrix (shared with garments)
                 'serials' => true,    // electronics serial tracking
                 'retail_store' => true, // labels, promotions, loyalty, membership, retail reports
             ],
@@ -158,6 +164,10 @@ class BusinessType
                 'weight_pricing' => true,
                 'variants' => false,
                 'serials' => false,
+                'batches' => true,
+                'wastage' => true,
+                'expiry_alerts' => true,
+                'delivery' => true, // home delivery orders + riders
                 'grocery_store' => true, // scales, loose items, multi-unit, bulk price, khata, expiry, grocery reports
             ],
             self::RESTAURANT => [
@@ -168,6 +178,7 @@ class BusinessType
                 'modifiers' => true,   // menu modifiers / add-ons (extra cheese, spice level…)
                 'deals' => true,       // deals & combos (bundle items at one price)
                 'kot' => true,         // kitchen order tickets (station-wise printing)
+                'wastage' => true,     // food wastage tracking (restaurant kitchen)
             ],
             self::BAKERY => [
                 'recipes' => true,     // bill of materials / ingredients
@@ -188,11 +199,17 @@ class BusinessType
                 'reservations' => true,
                 'folio_billing' => true,
                 'housekeeping' => true,
+                // Banquet & event reservations reuse the shared events engine
+                // (wedding / corporate / private functions, per-head or package
+                // pricing, advances, convert-to-order). See CateringEventController.
+                'events' => true,
+                'advance_orders' => true,
             ],
             self::CATERING => [
                 'events' => true,
                 'advance_orders' => true,
                 'bulk_menus' => true,
+                'recipes' => true, // recipe scaling + ingredient cost for event catering
             ],
             self::WHOLESALE => [
                 'batches' => true,
@@ -212,8 +229,21 @@ class BusinessType
                 'exchange_policy' => true,   // configurable exchange window + records
                 'tailoring' => true,         // tailoring / alteration orders
                 'gift_vouchers' => true,     // gift vouchers + loyalty redemption
+                'garments_store' => true,    // size/colour/fabric/style masters, lookbooks, bundles, fabric inventory, production, transfers, commissions, consignment, apparel reports
             ],
-            self::GENERAL => [],
+            self::GENERAL => [
+                // The general vertical is deliberately flexible: it surfaces the
+                // universal billing / customization capabilities a general-purpose
+                // business needs, without duplicating any other vertical's
+                // specialized modules. Service orders bill service jobs (fixed /
+                // hourly / recurring); recurring invoices self-generate scheduled
+                // invoices; custom fields let an authorized admin attach
+                // user-defined data to products, customers, suppliers and service
+                // orders.
+                'service_orders' => true,
+                'recurring_invoices' => true,
+                'custom_fields' => true,
+            ],
         ];
     }
 
@@ -367,16 +397,25 @@ class BusinessType
     {
         return [
             self::RETAIL => ['discount_percent', 'loyalty_points', 'wholesale_price'],
-            self::GROCERY => ['discount_percent', 'is_weighable', 'weight_value', 'perishable', 'expiry_date'],
+            self::GROCERY => ['discount_percent', 'is_weighable', 'weight_value', 'perishable', 'expiry_date', 'min_order_qty', 'plu', 'food_type', 'storage_type', 'shelf_life_days', 'batch_tracking'],
             self::RESTAURANT => ['discount_percent'],
-            self::BAKERY => ['discount_percent', 'is_weighable', 'weight_value', 'perishable', 'expiry_date'],
+            self::BAKERY => ['discount_percent', 'is_weighable', 'weight_value', 'perishable', 'expiry_date', 'shelf_life_days', 'is_seasonal', 'season_name', 'is_packaging', 'is_semi_finished', 'production_stage'],
             self::MEDICAL => ['perishable', 'expiry_date', 'generic_name', 'dosage_strength'],
             self::HOTEL => [],
             self::CATERING => ['discount_percent'],
             self::WHOLESALE => ['discount_percent', 'wholesale_price', 'min_order_qty'],
             self::ELECTRONICS => ['discount_percent'],
             self::GARMENTS => ['discount_percent', 'loyalty_points'],
-            self::GENERAL => ['discount_percent'],
+            // General is the universal vertical: it surfaces the base product
+            // fields plus the universal business attributes (wholesale pricing,
+            // min order qty, weighing, perishable/expiry tracking, loyalty) so a
+            // general-purpose store can use any of them. Pharmacy-only fields
+            // (generic_name, dosage_strength) stay isolated to the medical type.
+            self::GENERAL => [
+                'discount_percent', 'wholesale_price', 'min_order_qty',
+                'is_weighable', 'weight_value', 'perishable', 'expiry_date',
+                'loyalty_points', 'billing_type', 'service_duration_minutes',
+            ],
         ];
     }
 
@@ -428,7 +467,7 @@ class BusinessType
     {
         return [
             self::RETAIL => ['loyalty_enabled' => true, 'discounts_enabled' => true],
-            self::GROCERY => ['weight_pricing_enabled' => true, 'perishable_tracking_enabled' => true],
+            self::GROCERY => ['weight_pricing_enabled' => true, 'perishable_tracking_enabled' => true, 'block_expired_sales' => true, 'delivery_enabled' => true],
             self::RESTAURANT => [
                 'kitchen_display_enabled' => true,
                 'table_service_enabled' => true,
@@ -437,12 +476,20 @@ class BusinessType
                 'table_cleaning_enabled' => true,  // free a table via a cleaning step after the bill closes
             ],
             self::BAKERY => ['batch_production_enabled' => true, 'wastage_enabled' => true],
-            self::MEDICAL => ['expiry_tracking_enabled' => true, 'prescriptions_enabled' => true],
+            self::MEDICAL => [
+                'expiry_tracking_enabled' => true, 'prescriptions_enabled' => true,
+                // Pharmacy safety rules. The defaults mirror PharmacyGuard: expired
+                // sales are blocked and a prescription must be verified, while a
+                // dedicated pharmacist is opt-in (off by default so existing
+                // installs keep selling without a pharmacist on the till).
+                'pharmacy_block_expired_sales' => true, 'pharmacy_require_pharmacist' => false,
+                'pharmacy_require_verified_rx' => true,
+            ],
             self::HOTEL => ['folio_billing_enabled' => true],
             self::CATERING => ['per_person_pricing_enabled' => true],
             self::WHOLESALE => ['wholesale_pricing_enabled' => true, 'min_order_enabled' => true],
             self::ELECTRONICS => ['serials_enabled' => true],
-            self::GARMENTS => ['size_color_charts_enabled' => true],
+            self::GARMENTS => ['size_color_charts_enabled' => true, 'discounts_enabled' => true],
             self::GENERAL => [],
         ];
     }

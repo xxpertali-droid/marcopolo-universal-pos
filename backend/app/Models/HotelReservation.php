@@ -13,10 +13,13 @@ class HotelReservation extends Model
 
     public const STATUSES = ['reserved', 'checked_in', 'checked_out', 'cancelled', 'no_show'];
 
+    public const CHANNELS = ['direct', 'phone', 'walk_in', 'booking_com', 'expedia', 'agoda', 'other'];
+
     protected $fillable = [
-        'room_id', 'guest_id', 'guest_name', 'guest_phone', 'cnic_number',
+        'room_id', 'guest_id', 'corporate_account_id', 'booking_channel', 'package_id', 'guest_name', 'guest_phone', 'cnic_number',
         'id_image', 'guests_count', 'extra_beds', 'check_in', 'check_out',
         'rate', 'advance_paid', 'balance_due', 'status',
+        'cancelled_at', 'cancelled_by', 'cancel_reason', 'cancellation_fee',
     ];
 
     protected $casts = [
@@ -27,7 +30,14 @@ class HotelReservation extends Model
         'balance_due' => 'decimal:2',
         'guests_count' => 'integer',
         'extra_beds' => 'integer',
+        'cancelled_at' => 'datetime',
+        'cancellation_fee' => 'decimal:2',
     ];
+
+    public function canceller(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'cancelled_by');
+    }
 
     public function room(): BelongsTo
     {
@@ -37,6 +47,16 @@ class HotelReservation extends Model
     public function guest(): BelongsTo
     {
         return $this->belongsTo(HotelGuest::class, 'guest_id');
+    }
+
+    public function corporateAccount(): BelongsTo
+    {
+        return $this->belongsTo(HotelCorporateAccount::class, 'corporate_account_id');
+    }
+
+    public function package(): BelongsTo
+    {
+        return $this->belongsTo(HotelPackage::class, 'package_id');
     }
 
     public function folio(): HasOne

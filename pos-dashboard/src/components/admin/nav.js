@@ -23,28 +23,37 @@ export const NAV = [
   // hotel, catering). Every item below resolves to a real route.
   {
     label: 'Vertical',
+    tk: 'nav.vertical',
     items: [
-      { label: 'Restaurant Tables', icon: 'box', path: '/admin/restaurant-tables', module: 'tables' },
-      { label: 'Kitchen Display', icon: 'orders', path: '/admin/kitchen-display', module: 'kitchen_display' },
-      { label: 'Kitchen Stations', icon: 'grid', path: '/admin/kitchen-stations', module: 'kitchen_display' },
-      { label: 'Delivery', icon: 'truck', path: '/admin/delivery', module: 'delivery' },
-      { label: 'Riders', icon: 'truck', path: '/admin/riders', module: 'delivery' },
-      { label: 'Menu Modifiers', icon: 'settings', path: '/admin/modifiers', module: 'modifiers' },
-      { label: 'Deals & Combos', icon: 'tag', path: '/admin/deals', module: 'deals' },
-      { label: 'Restaurant Reports', icon: 'reports', path: '/admin/restaurant-reports', module: 'tables' },
-      { label: 'Recipes & Ingredients', icon: 'recipe', path: '/admin/recipes', module: 'recipes' },
+      { label: 'Restaurant Tables', tk: 'nav.restaurantTables', icon: 'box', path: '/admin/restaurant-tables', module: 'tables' },
+      { label: 'Kitchen Display', tk: 'nav.kitchenDisplay', icon: 'orders', path: '/admin/kitchen-display', module: 'kitchen_display' },
+      { label: 'Kitchen Stations', tk: 'nav.kitchenStations', icon: 'grid', path: '/admin/kitchen-stations', module: 'kitchen_display' },
+      { label: 'Delivery', tk: 'nav.delivery', icon: 'truck', path: '/admin/delivery', module: 'delivery' },
+      { label: 'Riders', tk: 'nav.riders', icon: 'truck', path: '/admin/riders', module: 'delivery' },
+      { label: 'Menu Modifiers', tk: 'nav.menuModifiers', icon: 'settings', path: '/admin/modifiers', module: 'modifiers' },
+      { label: 'Deals & Combos', tk: 'nav.deals', icon: 'tag', path: '/admin/deals', module: 'deals' },
+      { label: 'Restaurant Reports', tk: 'nav.restaurantReports', icon: 'reports', path: '/admin/restaurant-reports', module: 'tables' },
+      { label: 'Restaurant Operations', tk: 'nav.restaurantOperations', icon: 'settings', path: '/admin/restaurant-operations', module: 'tables' },
+      { label: 'Recipes & Ingredients', tk: 'nav.recipes', icon: 'recipe', path: '/admin/recipes', module: 'recipes' },
       // Gated by `cake_orders` (bakery-UNIQUE) — NOT `recipes`, which is shared
       // with the Restaurant vertical (recipe/BOM) and would leak the Bakery page
       // into a Restaurant install.
-      { label: 'Bakery', icon: 'purchase', path: '/admin/bakery', module: 'cake_orders' },
-      { label: 'Medical', icon: 'management', path: '/admin/medical', module: 'prescriptions' },
-      { label: 'Hotel', icon: 'branch', path: '/admin/hotel', module: 'rooms' },
-      { label: 'Catering', icon: 'tag', path: '/admin/catering', module: 'events' },
-      { label: 'Grocery Store', icon: 'cart', path: '/admin/grocery', module: 'grocery_store' },
-      { label: 'Retail Store', icon: 'box', path: '/admin/retail', module: 'retail_store' },
-      { label: 'Electronics Store', icon: 'management', path: '/admin/electronics', module: 'electronics_store' },
-      { label: 'Wholesale Store', icon: 'cart', path: '/admin/wholesale', module: 'wholesale_store' },
-      { label: 'Garments', icon: 'box', path: '/admin/garments', module: 'variant_matrix' },
+      { label: 'Bakery', tk: 'nav.bakery', icon: 'purchase', path: '/admin/bakery', module: 'cake_orders' },
+      { label: 'Medical', tk: 'nav.medical', icon: 'management', path: '/admin/medical', module: 'prescriptions' },
+      { label: 'Hotel', tk: 'nav.hotel', icon: 'branch', path: '/admin/hotel', module: 'rooms' },
+      // Gated by `bulk_menus` (catering-UNIQUE) — NOT `events`, which is shared
+      // with the Hotel vertical (banquet engine) and would leak the Catering
+      // page into a Hotel install.
+      { label: 'Catering', tk: 'nav.catering', icon: 'tag', path: '/admin/catering', module: 'bulk_menus' },
+      { label: 'Grocery Store', tk: 'nav.grocery', icon: 'cart', path: '/admin/grocery', module: 'grocery_store' },
+      { label: 'Retail Store', tk: 'nav.retail', icon: 'box', path: '/admin/retail', module: 'retail_store' },
+      { label: 'Electronics Store', tk: 'nav.electronics', icon: 'management', path: '/admin/electronics', module: 'electronics_store' },
+      { label: 'Wholesale Store', tk: 'nav.wholesale', icon: 'cart', path: '/admin/wholesale', module: 'wholesale_store' },
+      // Gated by `garments_store` (garments-UNIQUE) — NOT `variant_matrix`,
+      // which is shared with the Retail vertical (size × colour bulk matrix)
+      // and would leak the Garments page into a Retail install.
+      { label: 'Garments', tk: 'nav.garments', icon: 'box', path: '/admin/garments', module: 'garments_store' },
+      { label: 'General Business', tk: 'nav.generalBusiness', icon: 'settings', path: '/admin/general', module: 'service_orders' },
     ],
   },
   {
@@ -116,6 +125,7 @@ export const NAV = [
       { label: 'Tax Reports', tk: 'nav.taxReports', icon: 'reports', path: '/admin/tax-reports' },
       { label: 'Branch Comparison', tk: 'nav.comparisonReports', icon: 'reports', path: '/admin/comparison-reports' },
       { label: 'Aging Reports', tk: 'nav.agingReports', icon: 'reports', path: '/admin/aging-reports' },
+      { label: 'Business Intelligence', tk: 'nav.biReports', icon: 'reports', path: '/admin/bi-reports' },
     ],
   },
   {
@@ -126,20 +136,22 @@ export const NAV = [
       { label: 'Users & Permissions', tk: 'nav.users', icon: 'users', path: '/admin/users' },
       { label: 'Staff & Shifts', tk: 'nav.staff', icon: 'users', path: '/admin/staff' },
       { label: 'Branches', tk: 'nav.branches', icon: 'branch', path: '/admin/branches' },
+      { label: 'Device Hub', tk: 'nav.devices', icon: 'grid', path: '/admin/devices' },
       { label: 'Business Settings', tk: 'nav.businessSettings', icon: 'settings', path: '/admin/business-settings' },
       { label: 'Printer Settings', tk: 'nav.printerSettings', icon: 'print', path: '/admin/printer-settings' },
       { label: 'General Settings', tk: 'nav.generalSettings', icon: 'settings', path: '/admin/general-settings' },
-      { label: 'Backup & Restore', icon: 'download', path: '/admin/backup-restore' },
-      { label: 'Audit Logs', icon: 'history', path: '/admin/audit-logs' },
+      { label: 'Backup & Restore', tk: 'nav.backupRestore', icon: 'download', path: '/admin/backup-restore' },
+      { label: 'Audit Logs', tk: 'nav.auditLogs', icon: 'history', path: '/admin/audit-logs' },
     ],
   },
   // Platform configuration — only the Super Owner sees these. The backend also
   // rejects these routes/APIs for any other role, so this is a UI gate only.
   {
     label: 'Platform',
+    tk: 'nav.platform',
     items: [
-      { label: 'Business Setup', icon: 'settings', path: '/admin/setup', superOnly: true },
-      { label: 'System Reset', icon: 'alert', path: '/admin/system-reset', superOnly: true },
+      { label: 'Business Setup', tk: 'nav.businessSetup', icon: 'settings', path: '/admin/setup', superOnly: true },
+      { label: 'System Reset', tk: 'nav.systemReset', icon: 'alert', path: '/admin/system-reset', superOnly: true },
     ],
   },
 ]

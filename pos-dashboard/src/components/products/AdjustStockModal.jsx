@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import api from '../../api/client.js'
 import { useLocale } from '../../i18n/LocaleContext.jsx'
+import { ErrorBanner } from '../ui.jsx'
 
 const inp = 'w-full rounded-lg border border-slate-200 px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-emerald-500 focus:border-transparent'
 
@@ -45,7 +46,7 @@ export default function AdjustStockModal({ product, onClose, onSaved }) {
         <h2 className="text-lg font-bold text-slate-900 mb-1">{t('adjust.title')}</h2>
         <p className="text-sm text-slate-500 mb-4">{product.name} · {product.stock_quantity} {t('adjust.inStock')}</p>
 
-        {error && <div className="mb-4 bg-red-50 text-red-700 rounded-xl px-3 py-2 text-sm">{error}</div>}
+        {error && <ErrorBanner message={error} className="mb-4" />}
 
         <label className="block text-sm font-medium text-slate-700 mb-1">{t('adjust.changeLabel')}</label>
         <input required type="number" value={change} onChange={(e) => setChange(e.target.value)} placeholder={t('adjust.changePlaceholder')} className={inp} />

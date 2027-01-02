@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Models\Concerns\ScopesToUserBranch;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
@@ -19,6 +20,7 @@ use Illuminate\Database\Eloquent\Factories\HasFactory;
 class Inventory extends Model
 {
     use HasFactory;
+    use ScopesToUserBranch;
 
     protected $table = 'inventory';
 
@@ -31,9 +33,9 @@ class Inventory extends Model
     ];
 
     protected $casts = [
-        'quantity' => 'integer',
-        'reserved_quantity' => 'integer',
-        'reorder_level' => 'integer',
+        'quantity' => \App\Casts\Quantity::class,
+        'reserved_quantity' => \App\Casts\Quantity::class,
+        'reorder_level' => \App\Casts\Quantity::class,
     ];
 
     protected $appends = ['available_quantity', 'is_low_stock'];
@@ -51,9 +53,9 @@ class Inventory extends Model
     /**
      * Units actually sellable at this store (on-hand minus reserved).
      */
-    public function getAvailableQuantityAttribute(): int
+    public function getAvailableQuantityAttribute(): float
     {
-        return max(0, (int) $this->quantity - (int) $this->reserved_quantity);
+        return max(0, (float) $this->quantity - (float) $this->reserved_quantity);
     }
 
     /**
@@ -61,14 +63,14 @@ class Inventory extends Model
      */
     public function getIsLowStockAttribute(): bool
     {
-        return (int) $this->reorder_level > 0 && (int) $this->quantity <= (int) $this->reorder_level;
+        return (float) $this->reorder_level > 0 && (float) $this->quantity <= (float) $this->reorder_level;
     }
 
     /**
      * Reserve units for an open/held order. Returns false when insufficient
      * sellable stock remains. Call inside a transaction.
      */
-    public function reserve(int $quantity): bool
+    public function reserve(float|int $quantity): bool
     {
         if ($this->available_quantity < $quantity) {
             return false;
@@ -82,9 +84,9 @@ class Inventory extends Model
     /**
      * Release a reservation (order cancelled / held order abandoned).
      */
-    public function release(int $quantity): void
+    public function release(float|int $quantity): void
     {
-        $this->decrement('reserved_quantity', min($quantity, (int) $this->reserved_quantity));
+        $this->decrement('reserved_quantity', min($quantity, (float) $this->reserved_quantity));
     }
 
     public function scopeLowStock($query)
@@ -101,3 +103,4 @@ class Inventory extends Model
         return $query->where('quantity', '=', 0);
     }
 }
+

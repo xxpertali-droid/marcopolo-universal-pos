@@ -56,6 +56,31 @@ return [
 
     /*
     |--------------------------------------------------------------------------
+    | Force HTTPS URL generation
+    |--------------------------------------------------------------------------
+    |
+    | When true, every URL Laravel generates (storage image URLs, links in
+    | notifications) uses https://. Enable this in production when TLS is
+    | terminated by the host/proxy so PHP may see the request as plain HTTP.
+    |
+    */
+
+    'force_https' => (bool) env('FORCE_HTTPS', false),
+
+    /*
+    |--------------------------------------------------------------------------
+    | Frontend URL
+    |--------------------------------------------------------------------------
+    |
+    | Base URL of the React SPA, used to build user-facing links (for example
+    | the password reset link emailed to a user). Mirrors config/cors.php.
+    |
+    */
+
+    'frontend_url' => env('FRONTEND_URL', 'http://localhost:5173'),
+
+    /*
+    |--------------------------------------------------------------------------
     | Application Timezone
     |--------------------------------------------------------------------------
     |

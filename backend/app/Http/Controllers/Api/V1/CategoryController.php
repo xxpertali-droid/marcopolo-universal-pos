@@ -2,15 +2,21 @@
 
 namespace App\Http\Controllers\Api\V1;
 
+use App\Http\Controllers\Concerns\GuardsBusinessType;
+use App\Http\Controllers\Concerns\HandlesBulkActions;
 use App\Http\Controllers\Controller;
 use App\Models\Category;
 use App\Models\Setting;
+use App\Support\BusinessType;
 use Illuminate\Http\Request;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 
 class CategoryController extends Controller
 {
+    use GuardsBusinessType;
+    use HandlesBulkActions;
     public function index(Request $request)
     {
         $categories = Category::withCount('products')
@@ -34,7 +40,7 @@ class CategoryController extends Controller
         $data = $request->validate([
             'name' => ['required', 'string', 'max:255', Rule::unique('categories', 'name')->where(fn ($q) => $q->where('business_type', $activeType))],
             'description' => 'nullable|string|max:255',
-            'business_type' => 'nullable|string|in:retail,grocery,restaurant,bakery,medical,hotel,catering,wholesale,general',
+            'business_type' => ['nullable', 'string', Rule::in(array_keys(BusinessType::all()))],
         ]);
 
         // Ownership: categories can only be created for the ACTIVE business type.
@@ -67,7 +73,7 @@ class CategoryController extends Controller
         $data = $request->validate([
             'name' => ['required', 'string', 'max:255', Rule::unique('categories', 'name')->where(fn ($q) => $q->where('business_type', $activeType))->ignore($category->id)],
             'description' => 'nullable|string|max:255',
-            'business_type' => 'nullable|string|in:retail,grocery,restaurant,bakery,medical,hotel,catering,wholesale,general',
+            'business_type' => ['nullable', 'string', Rule::in(array_keys(BusinessType::all()))],
         ]);
 
         // Never let a client re-tag a category to another business type.
@@ -104,6 +110,34 @@ class CategoryController extends Controller
             'success' => true,
             'message' => 'Category deleted successfully',
         ]);
+    }
+
+    /**
+     * Bulk category actions (admin only). Scoped to the active business type.
+     * Supported actions: delete (only categories with no products).
+     */
+    public function bulk(Request $request)
+    {
+        return $this->bulkAction($request, Category::query(), [
+            'delete' => function (Collection $rows) {
+                $deleted = 0;
+                $skipped = [];
+                foreach ($rows as $row) {
+                    if ($row->products()->exists()) {
+                        $skipped[] = $row->id;
+                        continue;
+                    }
+                    $row->delete();
+                    $deleted++;
+                }
+
+                return ['processed' => $deleted, 'skipped' => $skipped];
+            },
+            'edit' => fn (Collection $rows) => $this->bulkEditAction($request, $rows, [
+                'parent_id' => ['type' => 'fk', 'model' => Category::class, 'scope' => 'business_type', 'self_ref' => true],
+                'description' => ['type' => 'string'],
+            ]),
+        ], 'categories');
     }
 
     /**

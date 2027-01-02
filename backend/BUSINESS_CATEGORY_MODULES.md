@@ -70,9 +70,13 @@ served by restaurant (counter/table orders, KOT/KDS, delivery/takeaway).
 - **Base**: bakery products, recipes/bill-of-materials, raw materials, production
   batches, batch costing, wastage, expiry, finished-goods inventory, sales reports.
 - **Optional flags**: `recipes`, `batch_production`, `weight_pricing`.
-- **Dedicated workflows**: BakeryPage (production batches, recipes, wastage),
-  weight-based products. **Status: Implemented / Verified.**
-- **Gaps**: production planning (forecast/daily plan) beyond manual batches.
+- **Dedicated workflows**: BakeryPage (Recipes / Production / Cake Orders / Wastage /
+  Reports), production engine (order → reserve → start → stages → consume → wastage
+  → complete → batch), recipe versions, ovens, ingredient substitution, overheads
+  and labour rates, production forecast, cake customisation + production
+  scheduling, weight-based products. **Status: Implemented / Verified.**
+- **Gaps**: oven capacity is a soft check (no same-day conflict hard block);
+  legacy `/bakery/productions` endpoint kept for backward compatibility.
 
 ### 5. Pharmacy / Medical (`medical`)
 - **Base**: medicines, generic names, drug categories, batch + expiry management,

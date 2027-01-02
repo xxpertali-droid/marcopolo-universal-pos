@@ -3,6 +3,7 @@
 namespace Database\Seeders;
 
 use App\Models\User;
+use Database\Seeders\Concerns\ResolvesSeederCredential;
 use Illuminate\Database\Seeder;
 use Illuminate\Support\Facades\Hash;
 
@@ -21,6 +22,8 @@ use Illuminate\Support\Facades\Hash;
  */
 class SuperOwnerSeeder extends Seeder
 {
+    use ResolvesSeederCredential;
+
     public function run(): void
     {
         if (User::where('role', 'super_owner')->exists()) {
@@ -29,7 +32,7 @@ class SuperOwnerSeeder extends Seeder
             return;
         }
 
-        $email = env('ADMIN_EMAIL', 'admin@marcopolo.test');
+        $email = env('ADMIN_EMAIL', 'admin@marcopolomedia.pk');
         $user = User::where('email', $email)->first();
 
         if ($user) {
@@ -40,7 +43,7 @@ class SuperOwnerSeeder extends Seeder
                 'name' => 'Super Owner',
                 'email' => $email,
                 'phone' => env('ADMIN_PHONE', '+15550000001'),
-                'password' => Hash::make(env('ADMIN_PASSWORD', 'MarcoPolo#Admin1')),
+                'password' => Hash::make($this->seededCredential('ADMIN_PASSWORD', 'MarcoPolo#Admin1')),
                 'role' => 'super_owner',
                 'status' => 'active',
             ]);

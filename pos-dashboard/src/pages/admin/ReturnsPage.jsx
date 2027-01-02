@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import api from '../../api/client.js'
-import { Card, PageHeader, TableShell, EmptyState, fmt, thCls, tdCls, payLabel, StatusBadge, inputCls } from '../../components/ui.jsx'
+import { Card, PageHeader, TableShell, EmptyState, fmt, thCls, tdCls, payMethodLabel, StatusBadge, inputCls, ErrorBanner } from '../../components/ui.jsx'
 import { Icon } from '../../icons.jsx'
 import { useLocale } from '../../i18n/LocaleContext.jsx'
 import { useCurrency } from '../../utils/currency.js'
@@ -58,11 +58,11 @@ export default function ReturnsPage() {
     <div className="space-y-6">
       <PageHeader title={t('nav.returns')} subtitle={t('returns.subtitle')} />
       {msg && <div className="bg-emerald-50 text-emerald-700 rounded-xl px-4 py-3 text-sm">{msg}</div>}
-      {err && <div className="bg-crimson-50 text-crimson-700 rounded-xl px-4 py-3 text-sm">{err}</div>}
+      {err && <ErrorBanner message={err} />}
 
       <div className="relative w-72">
-        <Icon name="search" className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
-        <input value={q} onChange={(e) => setQ(e.target.value)} placeholder={t('returns.search')} className={inputCls + ' pl-9'} />
+        <Icon name="search" className="absolute start-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+        <input value={q} onChange={(e) => setQ(e.target.value)} placeholder={t('returns.search')} className={inputCls + ' ps-9'} />
       </div>
 
       <div className="grid gap-6 lg:grid-cols-3 items-start">
@@ -71,7 +71,7 @@ export default function ReturnsPage() {
             <thead>
               <tr className="border-b border-slate-100 bg-slate-50/60">
                 <th className={thCls}>{t('returns.order')}</th><th className={thCls}>{t('returns.customer')}</th><th className={thCls}>{t('common.date')}</th>
-                <th className={`${thCls} text-right`}>{t('common.total')}</th><th className={thCls}>{t('common.status')}</th><th className={`${thCls} text-right`}>{t('common.actions')}</th>
+                <th className={`${thCls} text-end`}>{t('common.total')}</th><th className={thCls}>{t('common.status')}</th><th className={`${thCls} text-end`}>{t('common.actions')}</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
@@ -80,9 +80,9 @@ export default function ReturnsPage() {
                   <td className={`${tdCls} font-semibold text-navy`}>{o.order_number}</td>
                   <td className={`${tdCls} text-slate-600`}>{o.customer}</td>
                   <td className={`${tdCls} text-slate-500`}>{dt(o.created_at)}</td>
-                  <td className={`${tdCls} text-right font-bold`}>{fmt(o.total)}</td>
+                  <td className={`${tdCls} text-end font-bold`}>{fmt(o.total)}</td>
                   <td className={tdCls}><StatusBadge value={o.status} /></td>
-                  <td className={`${tdCls} text-right`}>
+                  <td className={`${tdCls} text-end`}>
                     <button onClick={() => open(o.id)} className="rounded-lg bg-navy px-3 py-1.5 text-xs font-semibold text-white hover:bg-navy-700">
                       {o.status === 'refunded' ? t('common.view') : t('returns.refund')}
                     </button>
@@ -104,7 +104,7 @@ export default function ReturnsPage() {
                 <span className="text-sm font-bold text-navy">{selected.order_number}</span>
                 <StatusBadge value={selected.status} />
               </div>
-              <p className="text-xs text-slate-500">{dt(selected.created_at)} · {payLabel[selected.payment_method] || selected.payment_method}</p>
+              <p className="text-xs text-slate-500">{dt(selected.created_at)} · {payMethodLabel(t, selected.payment_method)}</p>
 
               <div className="rounded-xl bg-slate-50 p-3 space-y-1.5">
                 {selected.items.map((it) => (

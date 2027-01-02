@@ -12,9 +12,9 @@ class StockCountItem extends Model
     ];
 
     protected $casts = [
-        'system_quantity' => 'integer',
-        'counted_quantity' => 'integer',
-        'variance' => 'integer',
+        'system_quantity' => \App\Casts\Quantity::class,
+        'counted_quantity' => \App\Casts\Quantity::class,
+        'variance' => \App\Casts\Quantity::class,
     ];
 
     public function stockCount(): BelongsTo
@@ -27,3 +27,4 @@ class StockCountItem extends Model
         return $this->belongsTo(Product::class);
     }
 }
+

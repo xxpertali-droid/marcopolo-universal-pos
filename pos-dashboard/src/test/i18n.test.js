@@ -1,7 +1,9 @@
 import { describe, it, expect } from 'vitest'
 import { readFileSync, readdirSync, statSync } from 'node:fs'
 import { join } from 'node:path'
-import { en, romanUr, ur } from '../i18n/dictionaries.js'
+import { en } from '../i18n/en.js'
+import { romanUr } from '../i18n/romanUr.js'
+import { ur } from '../i18n/ur.js'
 
 // Every UI string must exist in all three locales. A key missing from romanUr
 // or ur silently falls back to English (a localization gap), so enforce parity.
@@ -70,5 +72,60 @@ describe('i18n dictionaries', () => {
         expect(v.trim().length, `${name}.${k}`).toBeGreaterThan(0)
       }
     }
+  })
+
+  it('hotel tab keys built dynamically by HotelPage exist in every locale', () => {
+    // HotelPage builds labels as t(`hotel.tab${Cap}`) at runtime, so the
+    // static usedKeys() scan cannot see them. Assert them explicitly so a
+    // missing key can never render raw on screen again.
+    const tabs = [
+      'Rooms', 'Calendar', 'Reservations', 'Housekeeping', 'Guests', 'Reports',
+      'NightAudit', 'CorporateAccounts', 'Banquets',
+    ]
+    for (const tab of tabs) {
+      const k = `hotel.tab${tab}`
+      expect(en).toHaveProperty(k)
+      expect(romanUr).toHaveProperty(k)
+      expect(ur).toHaveProperty(k)
+    }
+  })
+
+  it('electronics dynamic keys built by RMA/claims/trade-in tabs exist in every locale', () => {
+    // Same blind spot as the hotel tabs: these keys are built with template
+    // literals (t(`electronics.status.${s}`) etc.), so the static usedKeys()
+    // scan cannot see them. Assert them explicitly.
+    const keys = [
+      // RMA type dropdown
+      'electronics.rmaType.repair', 'electronics.rmaType.replacement', 'electronics.rmaType.credit',
+      // RMA statuses
+      'electronics.status.pending', 'electronics.status.sent', 'electronics.status.replacement_received',
+      'electronics.status.credited', 'electronics.status.rejected', 'electronics.status.closed',
+      // Claims statuses
+      'electronics.status.open', 'electronics.status.approved', 'electronics.status.in_repair', 'electronics.status.resolved',
+      // Trade-in condition dropdown
+      'electronics.tradeCondition.new', 'electronics.tradeCondition.like_new', 'electronics.tradeCondition.good',
+      'electronics.tradeCondition.fair', 'electronics.tradeCondition.poor',
+      // Serial condition badges
+      'electronics.condition.new', 'electronics.condition.like_new', 'electronics.condition.good',
+      'electronics.condition.fair', 'electronics.condition.poor',
+    ]
+    for (const k of keys) {
+      expect(en).toHaveProperty(k)
+      expect(romanUr).toHaveProperty(k)
+      expect(ur).toHaveProperty(k)
+    }
+  })
+
+  it('every electronics report column header has a dictionary key in every locale', () => {
+    // ReportsTab renders t(`electronics.col.${c}`) for every column in COLUMNS,
+    // so the static usedKeys() scan cannot see these keys. Read COLUMNS straight
+    // from the component so a newly added column cannot silently render raw.
+    const file = readFileSync(join(process.cwd(), 'src/pages/admin/electronics/ReportsTab.jsx'), 'utf8')
+    const block = file.match(/const COLUMNS = \{([\s\S]*?)\n\}/)
+    expect(block).not.toBeNull()
+    const cols = new Set([...block[1].matchAll(/'([a-z_0-9]+)'/g)].map((m) => m[1]))
+    expect(cols.size).toBeGreaterThan(20)
+    const missing = [...cols].filter((c) => !(en[`electronics.col.${c}`] && romanUr[`electronics.col.${c}`] && ur[`electronics.col.${c}`]))
+    expect(missing).toEqual([])
   })
 })

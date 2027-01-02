@@ -1,10 +1,17 @@
 import { useCallback, useEffect, useState } from 'react'
 import api from '../../api/client.js'
-import { Card, EmptyState, inputCls, labelCls, PrimaryBtn, GhostBtn } from '../../components/ui.jsx'
+import { Card, EmptyState, inputCls, labelCls, PrimaryBtn, GhostBtn, ErrorBanner, LoadingState } from '../../components/ui.jsx'
 import { ModuleHeader, ModuleTabs } from '../../components/admin/ModuleShell.jsx'
 import { Icon } from '../../icons.jsx'
 import { useLocale } from '../../i18n/LocaleContext.jsx'
 import { formatDateTime } from '../../utils/date.js'
+import { useSelectableTable } from '../../hooks/useSelectableTable.js'
+import { SelectionCheckbox } from '../../components/SelectionCheckbox.jsx'
+import { BulkSelectionToolbar } from '../../components/BulkSelectionToolbar.jsx'
+import { BulkConfirmModal } from '../../components/BulkConfirmModal.jsx'
+import { BulkEditModal } from '../../components/BulkEditModal.jsx'
+import { BulkResultModal } from '../../components/BulkResultModal.jsx'
+import { bulk, bulkEdit } from '../../utils/bulkApi.js'
 
 // Normalize whatever the backend reports into the two states the floor grid
 // cares about. The contract is { status: 'available' | 'occupied' }, but we
@@ -36,6 +43,13 @@ export default function RestaurantTablesPage() {
   const [editingResv, setEditingResv] = useState(null)
   const [resvForm, setResvForm] = useState(emptyReservation)
   const [confirmDeleteResv, setConfirmDeleteResv] = useState(null)
+  const [confirmBulk, setConfirmBulk] = useState(null) // 'delete' | 'cancel'
+  const [bulkBusy, setBulkBusy] = useState(false)
+  const [bulkEditOpen, setBulkEditOpen] = useState(false)
+  const [bulkResult, setBulkResult] = useState(null)
+
+  const tableSel = useSelectableTable({ rows, getId: (r) => r.id })
+  const resvSel = useSelectableTable({ rows: reservations, getId: (r) => r.id })
 
   const load = useCallback(async () => {
     setLoading(true)
@@ -48,7 +62,7 @@ export default function RestaurantTablesPage() {
       setReservations(toList(resv.data?.data))
       setError('')
     } catch (e) {
-      setError(e.response?.data?.message || 'Could not load data.')
+      setError(e.response?.data?.message || t('restTables.couldNotLoad'))
     } finally { setLoading(false) }
   }, [])
 
@@ -66,7 +80,7 @@ export default function RestaurantTablesPage() {
 
   const save = async (e) => {
     e.preventDefault()
-    if (!form.name.trim()) { setError('Please enter a table name or number.'); return }
+    if (!form.name.trim()) { setError(t('restTables.pleaseEnterName')); return }
     setBusy(true); setError('')
     try {
       const payload = { name: form.name.trim(), capacity: Number(form.capacity) || 0, status: form.status }
@@ -75,14 +89,14 @@ export default function RestaurantTablesPage() {
       setEditing(null)
       await load()
     } catch (err) {
-      setError(err.response?.data?.errors ? Object.values(err.response.data.errors).flat().join(' · ') : (err.response?.data?.message || 'Could not save the table.'))
+      setError(err.response?.data?.errors ? Object.values(err.response.data.errors).flat().join(' · ') : (err.response?.data?.message || t('restTables.couldNotSave')))
     } finally { setBusy(false) }
   }
 
   const destroy = async (id) => {
     setBusy(true); setError('')
     try { await api.delete(`/restaurant-tables/${id}`); setConfirmDelete(null); await load() }
-    catch (e) { setError(e.response?.data?.message || 'Could not delete the table.') } finally { setBusy(false) }
+    catch (e) { setError(e.response?.data?.message || t('restTables.couldNotDelete')) } finally { setBusy(false) }
   }
 
   const toggleStatus = async (row) => {
@@ -90,7 +104,51 @@ export default function RestaurantTablesPage() {
     const next = occupied ? 'available' : 'occupied'
     setBusy(true); setError('')
     try { await api.patch(`/restaurant-tables/${row.id}/status`, { status: next }); await load() }
-    catch (e) { setError(e.response?.data?.message || 'Could not update the table status.') } finally { setBusy(false) }
+    catch (e) { setError(e.response?.data?.message || t('restTables.couldNotUpdate')) } finally { setBusy(false) }
+  }
+
+  const runTableBulk = async (action, extra = {}) => {
+    setBulkBusy(true); setError('')
+    try {
+      const res = await bulk('restaurant-tables', tableSel.selectedIds, action, extra)
+      tableSel.clear(); setConfirmBulk(null); setBulkEditOpen(false)
+      setBulkResult(res.data.data)
+      await load()
+    } catch (e) {
+      setError(e.response?.data?.message || t('bulk.error')); setConfirmBulk(null)
+    } finally { setBulkBusy(false) }
+  }
+
+  const runResvBulk = async (action) => {
+    setBulkBusy(true); setError('')
+    try {
+      const res = await bulk('restaurant-reservations', resvSel.selectedIds, action)
+      resvSel.clear(); setConfirmBulk(null)
+      setBulkResult(res.data.data)
+      await load()
+    } catch (e) {
+      setError(e.response?.data?.message || t('bulk.error')); setConfirmBulk(null)
+    } finally { setBulkBusy(false) }
+  }
+
+  const tableEditFields = [
+    { key: 'capacity', label: t('bulk.fieldCapacity'), type: 'number' },
+    { key: 'floor', label: t('bulk.fieldFloor'), type: 'text' },
+    { key: 'status', label: t('common.status'), type: 'select', options: ['available', 'occupied', 'busy', 'reserved', 'cleaning'].map((s) => ({ value: s, label: s })) },
+    { key: 'is_active', label: t('common.status'), type: 'boolean' },
+  ]
+
+  const applyTableEdit = async ({ fields, strategy }) => {
+    setBulkBusy(true); setError('')
+    try {
+      const res = await bulkEdit('restaurant-tables', tableSel.selectedIds, fields, strategy)
+      setBulkEditOpen(false)
+      setBulkResult(res.data.data)
+      tableSel.clear()
+      await load()
+    } catch (e) {
+      setError(e.response?.data?.message || t('bulk.error'))
+    } finally { setBulkBusy(false) }
   }
 
   // ---- Reservations ----
@@ -125,26 +183,26 @@ export default function RestaurantTablesPage() {
       setEditingResv(null)
       await load()
     } catch (err) {
-      setError(err.response?.data?.errors ? Object.values(err.response.data.errors).flat().join(' · ') : (err.response?.data?.message || 'Could not save the reservation.'))
+      setError(err.response?.data?.errors ? Object.values(err.response.data.errors).flat().join(' · ') : (err.response?.data?.message || t('restResv.couldNotSave')))
     } finally { setBusy(false) }
   }
 
   const seatResv = async (r) => {
     setBusy(true); setError('')
     try { await api.patch(`/restaurant-reservations/${r.id}/seat`); await load() }
-    catch (e) { setError(e.response?.data?.message || 'Could not seat the guest.') } finally { setBusy(false) }
+    catch (e) { setError(e.response?.data?.message || t('restResv.couldNotSeat')) } finally { setBusy(false) }
   }
 
   const cancelResv = async (r) => {
     setBusy(true); setError('')
     try { await api.patch(`/restaurant-reservations/${r.id}/cancel`); await load() }
-    catch (e) { setError(e.response?.data?.message || 'Could not cancel the reservation.') } finally { setBusy(false) }
+    catch (e) { setError(e.response?.data?.message || t('restResv.couldNotCancel')) } finally { setBusy(false) }
   }
 
   const destroyResv = async (id) => {
     setBusy(true); setError('')
     try { await api.delete(`/restaurant-reservations/${id}`); setConfirmDeleteResv(null); await load() }
-    catch (e) { setError(e.response?.data?.message || 'Could not delete the reservation.') } finally { setBusy(false) }
+    catch (e) { setError(e.response?.data?.message || t('restResv.couldNotDelete')) } finally { setBusy(false) }
   }
 
   const occupiedCount = rows.filter((r) => isOccupied(r.status)).length
@@ -169,21 +227,49 @@ export default function RestaurantTablesPage() {
         accent="restaurant"
       />
 
-      {error && <div className="bg-crimson-50 text-crimson-700 rounded-xl px-4 py-3 text-sm">{error}</div>}
+      {error && <ErrorBanner message={error} />}
+
+      {tab === 'floor' ? (
+        <BulkSelectionToolbar
+          {...tableSel.toolbarProps}
+          actions={[
+            { key: 'edit', label: t('bulk.edit'), icon: 'edit', tone: 'primary', onClick: () => setBulkEditOpen(true) },
+            { key: 'activate', label: t('bulk.activate'), icon: 'power', tone: 'default', onClick: () => runTableBulk('activate') },
+            { key: 'deactivate', label: t('bulk.deactivate'), icon: 'power', tone: 'default', onClick: () => runTableBulk('deactivate') },
+            { key: 'delete', label: t('bulk.delete'), icon: 'trash', tone: 'danger', onClick: () => setConfirmBulk('table-delete') },
+          ]}
+        />
+      ) : (
+        <BulkSelectionToolbar
+          {...resvSel.toolbarProps}
+          actions={[
+            { key: 'cancel', label: t('restResv.cancel'), icon: 'x', tone: 'default', onClick: () => setConfirmBulk('resv-cancel') },
+            { key: 'delete', label: t('bulk.delete'), icon: 'trash', tone: 'danger', onClick: () => setConfirmBulk('resv-delete') },
+          ]}
+        />
+      )}
 
       {loading ? (
-        <Card className="grid place-items-center py-16 text-sm text-slate-400">Loading…</Card>
+        <Card><LoadingState label={t('restTables.loading')} /></Card>
       ) : tab === 'floor' ? (
         rows.length === 0 ? (
           <Card><EmptyState label={t('restTables.empty')} /></Card>
         ) : (
-          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-4">
+          <>
+            <div className="flex items-center gap-2 px-1 text-sm text-slate-500">
+              <SelectionCheckbox {...tableSel.headerProps} label={t('bulk.selectAll')} />
+              <span>{t('bulk.selectAll')}</span>
+            </div>
+            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-4">
             {rows.map((row) => {
               const occupied = isOccupied(row.status)
               const name = row.name || row.table_number || `Table #${row.id}`
               return (
-                <div key={row.id} className={`group relative rounded-2xl p-4 shadow-sm ring-1 transition ${occupied ? 'bg-crimson-50 ring-crimson-200 hover:bg-crimson-100' : 'bg-emerald-50 ring-emerald-200 hover:bg-emerald-100'}`}>
-                  <button onClick={() => toggleStatus(row)} disabled={busy} className="w-full text-start disabled:opacity-60" title={occupied ? 'Tap to release' : 'Tap to occupy'}>
+                <div key={row.id} className={`group relative rounded-2xl p-4 shadow-sm ring-1 transition ${occupied ? 'bg-crimson-50 ring-crimson-200 hover:bg-crimson-100' : 'bg-emerald-50 ring-emerald-200 hover:bg-emerald-100'} ${tableSel.isSelected(row.id) ? 'ring-2 ring-navy' : ''}`}>
+                  <div className="absolute top-3 end-3 z-10">
+                    <SelectionCheckbox checked={tableSel.isSelected(row.id)} onChange={() => tableSel.toggle(row.id)} />
+                  </div>
+                  <button onClick={() => toggleStatus(row)} disabled={busy} className="w-full text-start disabled:opacity-60" title={occupied ? t('restTables.tapToRelease') : t('restTables.tapToOccupy')}>
                     <div className="flex items-start justify-between">
                       <div>
                         <p className={`text-sm font-bold ${occupied ? 'text-crimson-700' : 'text-emerald-700'}`}>{name}</p>
@@ -213,6 +299,7 @@ export default function RestaurantTablesPage() {
               )
             })}
           </div>
+          </>
         )
       ) : reservations.length === 0 ? (
         <Card><EmptyState label={t('restResv.empty')} /></Card>
@@ -221,18 +308,20 @@ export default function RestaurantTablesPage() {
           <div className="overflow-x-auto">
             <table className="w-full text-sm">
               <thead>
-                <tr className="bg-slate-50 text-left text-xs uppercase tracking-wide text-slate-500">
+                <tr className="bg-slate-50 text-start text-xs uppercase tracking-wide text-slate-500">
+                  <th className="px-5 py-3 w-10"><SelectionCheckbox {...resvSel.headerProps} label={t('bulk.selectAll')} /></th>
                   <th className="px-5 py-3">{t('restResv.when')}</th>
                   <th className="px-5 py-3">{t('restResv.table')}</th>
                   <th className="px-5 py-3">{t('restResv.guest')}</th>
                   <th className="px-5 py-3">{t('restResv.guests')}</th>
                   <th className="px-5 py-3">{t('common.status')}</th>
-                  <th className="px-5 py-3 text-right">{t('common.actions')}</th>
+                  <th className="px-5 py-3 text-end">{t('common.actions')}</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
                 {reservations.map((r) => (
-                  <tr key={r.id}>
+                  <tr key={r.id} className={resvSel.isSelected(r.id) ? 'bg-navy-50/60' : ''}>
+                    <td className="px-5 py-3"><SelectionCheckbox checked={resvSel.isSelected(r.id)} onChange={() => resvSel.toggle(r.id)} /></td>
                     <td className="px-5 py-3 whitespace-nowrap">{fmtDateTime(r.reserved_at)}</td>
                     <td className="px-5 py-3 font-medium">{r.table?.name || '—'}</td>
                     <td className="px-5 py-3">
@@ -294,7 +383,7 @@ export default function RestaurantTablesPage() {
             <div className="space-y-3">
               <div>
                 <label className={labelCls}>{t('restTables.name')}</label>
-                <input value={form.name} onChange={(e) => setF('name', e.target.value)} className={inputCls} placeholder="e.g. T-01" autoFocus />
+                <input value={form.name} onChange={(e) => setF('name', e.target.value)} className={inputCls} placeholder={t('restTables.exampleName')} autoFocus />
               </div>
               <div>
                 <label className={labelCls}>{t('restTables.seats')}</label>
@@ -310,7 +399,7 @@ export default function RestaurantTablesPage() {
                 </select>
               </div>
             </div>
-            {error && <p className="text-sm text-crimson-600 bg-crimson-50 rounded-lg px-3 py-2 mt-3">{error}</p>}
+            {error && <ErrorBanner message={error} className="mt-3" />}
             <div className="flex justify-end gap-2 mt-5">
               <GhostBtn type="button" onClick={() => setEditing(null)}>{t('common.cancel')}</GhostBtn>
               <PrimaryBtn type="submit" disabled={busy}>{busy ? t('common.saving') : t('restTables.save')}</PrimaryBtn>
@@ -338,7 +427,7 @@ export default function RestaurantTablesPage() {
               </div>
               <div>
                 <label className={labelCls}>{t('restResv.guest')}</label>
-                <input value={resvForm.guest_name} onChange={(e) => setRF('guest_name', e.target.value)} className={inputCls} placeholder="Ali Khan" autoFocus />
+                <input value={resvForm.guest_name} onChange={(e) => setRF('guest_name', e.target.value)} className={inputCls} placeholder={t('restResv.guestPlaceholder')} autoFocus />
               </div>
               <div className="grid grid-cols-2 gap-3">
                 <div>
@@ -359,7 +448,7 @@ export default function RestaurantTablesPage() {
                 <textarea value={resvForm.notes} onChange={(e) => setRF('notes', e.target.value)} className={inputCls} rows={2} placeholder={t('restResv.notesPlaceholder')} />
               </div>
             </div>
-            {error && <p className="text-sm text-crimson-600 bg-crimson-50 rounded-lg px-3 py-2 mt-3">{error}</p>}
+            {error && <ErrorBanner message={error} className="mt-3" />}
             <div className="flex justify-end gap-2 mt-5">
               <GhostBtn type="button" onClick={() => setEditingResv(null)}>{t('common.cancel')}</GhostBtn>
               <PrimaryBtn type="submit" disabled={busy}>{busy ? t('common.saving') : t('restResv.save')}</PrimaryBtn>
@@ -367,6 +456,31 @@ export default function RestaurantTablesPage() {
           </div>
         </form>
       )}
+
+      <BulkConfirmModal
+        open={!!confirmBulk}
+        count={confirmBulk?.startsWith('resv') ? resvSel.selectedCount : tableSel.selectedCount}
+        title={confirmBulk === 'resv-cancel' ? t('restResv.cancel') : t('bulk.confirmTitle')}
+        message={
+          confirmBulk === 'resv-cancel'
+            ? t('restResv.cancel') + ' — ' + t('bulk.selected').replace('{count}', resvSel.selectedCount)
+            : t('bulk.confirmDelete').replace('{count}', confirmBulk?.startsWith('resv') ? resvSel.selectedCount : tableSel.selectedCount)
+        }
+        confirmLabel={confirmBulk === 'resv-cancel' ? t('restResv.cancel') : t('bulk.delete')}
+        tone={confirmBulk === 'resv-cancel' ? 'primary' : 'danger'}
+        busy={bulkBusy}
+        onCancel={() => setConfirmBulk(null)}
+        onConfirm={() => (confirmBulk?.startsWith('resv') ? runResvBulk(confirmBulk === 'resv-cancel' ? 'cancel' : 'delete') : runTableBulk('delete'))}
+      />
+      <BulkEditModal
+        open={bulkEditOpen}
+        onClose={() => setBulkEditOpen(false)}
+        onApply={applyTableEdit}
+        busy={bulkBusy}
+        fields={tableEditFields}
+        rows={rows.filter((r) => tableSel.isSelected(r.id))}
+      />
+      <BulkResultModal result={bulkResult} onClose={() => setBulkResult(null)} />
     </div>
   )
 }

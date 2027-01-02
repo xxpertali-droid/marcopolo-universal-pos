@@ -1,12 +1,18 @@
 import { useCallback, useEffect, useState } from 'react'
 import api from '../../api/client.js'
-import { Card, PageHeader, TableShell, EmptyState, fmt, thCls, tdCls, inputCls, labelCls, PrimaryBtn, GhostBtn, StatusBadge } from '../../components/ui.jsx'
+import { Card, PageHeader, TableShell, EmptyState, fmt, thCls, tdCls, inputCls, labelCls, PrimaryBtn, GhostBtn, StatusBadge, ErrorBanner } from '../../components/ui.jsx'
 import { Icon } from '../../icons.jsx'
 import { useLocale } from '../../i18n/LocaleContext.jsx'
 import { useCurrency } from '../../utils/currency.js'
 import { formatDate } from '../../utils/date.js'
 import { useBusiness } from '../../context/BusinessContext.jsx'
 import { matchesBusinessType } from '../../utils/business.js'
+import { useSelectableTable } from '../../hooks/useSelectableTable.js'
+import { SelectionCheckbox } from '../../components/SelectionCheckbox.jsx'
+import { BulkSelectionToolbar } from '../../components/BulkSelectionToolbar.jsx'
+import { BulkConfirmModal } from '../../components/BulkConfirmModal.jsx'
+import { BulkResultModal } from '../../components/BulkResultModal.jsx'
+import { bulk } from '../../utils/bulkApi.js'
 
 const today = () => new Date().toISOString().slice(0, 10)
 const dt = (iso) => (iso ? formatDate(iso, { month: 'short', day: 'numeric', year: 'numeric' }) : '—')
@@ -43,6 +49,12 @@ export default function QuotationsPage() {
   const [confirmDelete, setConfirmDelete] = useState(null)
   const [converting, setConverting] = useState(null) // quotation being converted
   const [convPay, setConvPay] = useState({ method: 'cash', paid_amount: '' })
+  const [confirmBulk, setConfirmBulk] = useState(false)
+  const [bulkStatus, setBulkStatus] = useState('')
+  const [bulkBusy, setBulkBusy] = useState(false)
+  const [bulkResult, setBulkResult] = useState(null)
+
+  const sel = useSelectableTable({ rows, getId: (q) => q.id })
 
   const loadOptions = useCallback(async () => {
     try {
@@ -155,6 +167,18 @@ export default function QuotationsPage() {
     } catch (e) { setError(e.response?.data?.message || t('quotations.statusError')) }
   }
 
+  const runBulk = async (action, extra = {}) => {
+    setBulkBusy(true); setError('')
+    try {
+      const res = await bulk('quotations', sel.selectedIds, action, extra)
+      sel.clear(); setConfirmBulk(false); setBulkStatus('')
+      setBulkResult(res.data.data)
+      await load(page)
+    } catch (e) {
+      setError(e.response?.data?.message || t('bulk.error')); setConfirmBulk(false)
+    } finally { setBulkBusy(false) }
+  }
+
   const doConvert = async (e) => {
     e.preventDefault()
     setBusy(true); setError('')
@@ -193,46 +217,74 @@ export default function QuotationsPage() {
         <PrimaryBtn onClick={openNew}>+ {t('quotations.new')}</PrimaryBtn>
       </PageHeader>
 
-      {error && <div className="bg-crimson-50 text-crimson-700 rounded-xl px-4 py-3 text-sm">{error}</div>}
+      {error && <ErrorBanner message={error} />}
+
+      <BulkSelectionToolbar
+        {...sel.toolbarProps}
+        actions={[
+          { key: 'status', label: t('bulk.status'), icon: 'check', tone: 'default', onClick: () => setBulkStatus('menu') },
+          { key: 'delete', label: t('bulk.delete'), icon: 'trash', tone: 'danger', onClick: () => setConfirmBulk(true) },
+        ]}
+      />
+
+      {bulkStatus === 'menu' && (
+        <div className="flex flex-wrap items-center gap-2 rounded-2xl bg-white px-4 py-2.5 ring-1 ring-slate-200">
+          <span className="text-xs font-medium text-slate-500">{t('bulk.statusSet')}:</span>
+          {STATUS_ACTIONS.map((a) => (
+            <button
+              key={a.value}
+              type="button"
+              onClick={() => runBulk('set-status', { status: a.value })}
+              disabled={bulkBusy}
+              className="rounded-xl bg-white px-3 py-1.5 text-xs font-semibold text-slate-600 ring-1 ring-slate-200 hover:bg-slate-50 disabled:opacity-50"
+            >
+              {t(a.tk)}
+            </button>
+          ))}
+          <button type="button" onClick={() => setBulkStatus('')} className="ms-auto text-xs text-slate-400 hover:text-slate-600">{t('common.cancel')}</button>
+        </div>
+      )}
 
       <TableShell>
         <thead>
           <tr className="border-b border-slate-100 bg-slate-50/60">
+            <th className={`${thCls} w-10`}><SelectionCheckbox {...sel.headerProps} label={t('bulk.selectAll')} /></th>
             <th className={thCls}>{t('quotations.no')}</th>
             <th className={thCls}>{t('quotations.customer')}</th>
             <th className={thCls}>{t('common.date')}</th>
-            <th className={`${thCls} text-right`}>{t('orders.items')}</th>
-            <th className={`${thCls} text-right`}>{t('common.total')}</th>
+            <th className={`${thCls} text-end`}>{t('orders.items')}</th>
+            <th className={`${thCls} text-end`}>{t('common.total')}</th>
             <th className={thCls}>{t('quotations.validUntil')}</th>
             <th className={thCls}>{t('common.status')}</th>
-            <th className={`${thCls} text-right`}>{t('common.actions')}</th>
+            <th className={`${thCls} text-end`}>{t('common.actions')}</th>
           </tr>
         </thead>
         <tbody className="divide-y divide-slate-100">
           {rows.map((q) => (
-            <tr key={q.id} className="hover:bg-slate-50">
+            <tr key={q.id} className={`hover:bg-slate-50 ${sel.isSelected(q.id) ? 'bg-navy-50/60' : ''}`}>
+              <td className={tdCls}><SelectionCheckbox checked={sel.isSelected(q.id)} onChange={() => sel.toggle(q.id)} /></td>
               <td className={`${tdCls} font-semibold text-navy`}>{q.quotation_number}</td>
               <td className={`${tdCls} font-medium text-slate-900`}>{q.customer || t('quotations.walkIn')}</td>
               <td className={`${tdCls} text-slate-500`}>{dt(q.created_at)}</td>
-              <td className={`${tdCls} text-right`}>{q.items_count}</td>
-              <td className={`${tdCls} text-right font-bold`}>{fmt(q.total)}</td>
+              <td className={`${tdCls} text-end`}>{q.items_count}</td>
+              <td className={`${tdCls} text-end font-bold`}>{fmt(q.total)}</td>
               <td className={`${tdCls} text-slate-500`}>{q.valid_until ? dt(q.valid_until) : '—'}</td>
               <td className={tdCls}><StatusBadge value={q.status} /></td>
-              <td className={`${tdCls} text-right whitespace-nowrap`}>
-                <button onClick={() => setDetail(q)} className="text-xs font-semibold text-navy hover:underline mr-3">{t('common.view')}</button>
-                {q.status !== 'converted' && <button onClick={() => openEdit(q)} className="text-xs font-semibold text-navy hover:underline mr-3">{t('common.edit')}</button>}
+              <td className={`${tdCls} text-end whitespace-nowrap`}>
+                <button onClick={() => setDetail(q)} className="text-xs font-semibold text-navy hover:underline me-3">{t('common.view')}</button>
+                {q.status !== 'converted' && <button onClick={() => openEdit(q)} className="text-xs font-semibold text-navy hover:underline me-3">{t('common.edit')}</button>}
                 {q.status !== 'converted' && (
-                  <select value="" onChange={(e) => { if (e.target.value) setStatus(q.id, e.target.value) }} className="mr-3 rounded-lg border border-slate-200 px-1.5 py-1 text-xs">
+                  <select value="" onChange={(e) => { if (e.target.value) setStatus(q.id, e.target.value) }} className="me-3 rounded-lg border border-slate-200 px-1.5 py-1 text-xs">
                     <option value="">{t('quotations.statusSelect')}</option>
                     {STATUS_ACTIONS.map((a) => <option key={a.value} value={a.value}>{t(a.tk)}</option>)}
                   </select>
                 )}
                 {q.status !== 'converted' && (
-                  <button onClick={() => setConverting(q)} className="text-xs font-semibold text-emerald-700 hover:underline mr-3">{t('quotations.convert')}</button>
+                  <button onClick={() => setConverting(q)} className="text-xs font-semibold text-emerald-700 hover:underline me-3">{t('quotations.convert')}</button>
                 )}
                 {q.status !== 'converted' && (confirmDelete === q.id ? (
                   <>
-                    <button onClick={() => destroy(q.id)} disabled={busy} className="text-xs font-semibold text-crimson-600 mr-2">{t('common.confirm')}</button>
+                    <button onClick={() => destroy(q.id)} disabled={busy} className="text-xs font-semibold text-crimson-600 me-2">{t('common.confirm')}</button>
                     <button onClick={() => setConfirmDelete(null)} className="text-xs text-slate-500">{t('common.cancel')}</button>
                   </>
                 ) : (
@@ -298,7 +350,7 @@ export default function QuotationsPage() {
                   </select>
                   <input type="number" step="0.01" min="0" value={l.unit_price} onChange={(e) => setLine(l.key, { unit_price: e.target.value })} className={`${inputCls} col-span-2`} placeholder={t('common.price')} />
                   <input type="number" min="1" step="1" value={l.quantity} onChange={(e) => setLine(l.key, { quantity: e.target.value })} className={`${inputCls} col-span-2`} placeholder={t('held.qty')} />
-                  <span className="col-span-1 text-right text-sm font-semibold">{fmt((Number(l.quantity) || 0) * (Number(l.unit_price) || 0))}</span>
+                  <span className="col-span-1 text-end text-sm font-semibold">{fmt((Number(l.quantity) || 0) * (Number(l.unit_price) || 0))}</span>
                   <button type="button" onClick={() => removeLine(l.key)} disabled={lines.length === 1} className="col-span-1 text-slate-300 hover:text-crimson-600"><Icon name="trash" className="h-4 w-4" /></button>
                 </div>
               ))}
@@ -312,7 +364,7 @@ export default function QuotationsPage() {
               <div className="text-base font-bold text-navy">{fmt(total)}</div>
             </div>
 
-            {error && <p className="text-sm text-crimson-600 bg-crimson-50 rounded-lg px-3 py-2 mb-3">{error}</p>}
+            {error && <ErrorBanner message={error} className="mb-3" />}
             <div className="flex justify-end gap-2">
               <GhostBtn type="button" onClick={() => setEditing(null)}>{t('common.cancel')}</GhostBtn>
               <PrimaryBtn type="submit" disabled={busy}>{busy ? t('quotations.saving') : t('quotations.save')}</PrimaryBtn>
@@ -334,16 +386,16 @@ export default function QuotationsPage() {
             <TableShell>
               <thead>
                 <tr className="border-b border-slate-100 bg-slate-50/60">
-                  <th className={thCls}>{t('common.product')}</th><th className={`${thCls} text-right`}>{t('held.qty')}</th><th className={`${thCls} text-right`}>{t('common.price')}</th><th className={`${thCls} text-right`}>{t('held.line')}</th>
+                  <th className={thCls}>{t('common.product')}</th><th className={`${thCls} text-end`}>{t('held.qty')}</th><th className={`${thCls} text-end`}>{t('common.price')}</th><th className={`${thCls} text-end`}>{t('held.line')}</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
                 {(detail.items || []).map((it, i) => (
                   <tr key={i}>
                     <td className={`${tdCls} font-medium text-slate-800`}>{it.name || `#${it.product_id}`}</td>
-                    <td className={`${tdCls} text-right`}>{it.quantity}</td>
-                    <td className={`${tdCls} text-right`}>{fmt(it.unit_price)}</td>
-                    <td className={`${tdCls} text-right font-semibold`}>{fmt(it.line_total)}</td>
+                    <td className={`${tdCls} text-end`}>{it.quantity}</td>
+                    <td className={`${tdCls} text-end`}>{fmt(it.unit_price)}</td>
+                    <td className={`${tdCls} text-end font-semibold`}>{fmt(it.line_total)}</td>
                   </tr>
                 ))}
               </tbody>
@@ -380,7 +432,7 @@ export default function QuotationsPage() {
                 <input type="number" step="0.01" min="0" value={convPay.paid_amount} onChange={(e) => setConvPay({ ...convPay, paid_amount: e.target.value })} className={inputCls + ' mb-3'} placeholder="0.00" />
               </>
             )}
-            {error && <p className="text-sm text-crimson-600 bg-crimson-50 rounded-lg px-3 py-2 mb-3">{error}</p>}
+            {error && <ErrorBanner message={error} className="mb-3" />}
             <div className="flex justify-end gap-2">
               <GhostBtn type="button" onClick={() => setConverting(null)}>{t('common.cancel')}</GhostBtn>
               <PrimaryBtn type="submit" disabled={busy}>{busy ? t('quotations.converting') : t('quotations.convertToOrder')}</PrimaryBtn>
@@ -388,6 +440,16 @@ export default function QuotationsPage() {
           </div>
         </form>
       )}
+
+      <BulkConfirmModal
+        open={confirmBulk}
+        count={sel.selectedCount}
+        message={t('bulk.confirmDelete').replace('{count}', sel.selectedCount)}
+        busy={bulkBusy}
+        onCancel={() => setConfirmBulk(false)}
+        onConfirm={() => runBulk('delete')}
+      />
+      <BulkResultModal result={bulkResult} onClose={() => setBulkResult(null)} />
     </div>
   )
 }

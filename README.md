@@ -14,7 +14,7 @@ pharmacy, wholesale, hotel, catering, grocery and more — evolving toward inter
 | **Auth** | Sanctum Bearer tokens, 8-role hierarchy (`super_owner > admin > manager > staff > cashier > restaurant_owner > rider > customer`) |
 | **State** | Database-driven queue/cache/session (no Redis); events dispatch synchronously (no queue worker) |
 | **CI** | GitHub Actions — backend tests + frontend build/test on every push/PR to `main` |
-| **Tests** | Backend **594 passed / 0 failed** (isolated to `karachi_food_test`); frontend **186 passed / 28 files** + `npm run build` green |
+| **Tests** | Backend **1257 passed / 0 failed** (isolated to `karachi_food_test`); frontend **416 passed / 69 files** + `npm run build` green |
 
 ## Repository layout
 
@@ -44,13 +44,13 @@ composer install
 cp .env.example .env && php artisan key:generate
 php artisan migrate --force   # set up dev schema
 php artisan serve             # port 8000
-php artisan test              # 594 tests, isolated to karachi_food_test
+php artisan test              # full suite, isolated to karachi_food_test
 
 # Frontend
 cd ../pos-dashboard
 npm ci
 npm run dev                   # Vite dev server (port 5173)
-npm run test                  # 186 tests (Vitest)
+npm run test                  # 416 tests (Vitest)
 npm run build                 # production build -> dist/
 ```
 
@@ -76,12 +76,18 @@ Both must pass before a PR to `main` is mergeable. Watch runs with:
 
 ## Deployment
 
-See `backend/DEPLOYMENT_PLAN.md` (Namecheap Stellar shared hosting) and
-`production-prep/packages/DEPLOYMENT_CHECKLIST.md` for the exact steps:
-build `vendor/` locally with `--no-dev`, build the React `dist/` locally, upload
-Laravel source **outside** `public_html`, point an `api` subdomain at `backend/public`,
-create `.env` **on the server** (never upload dev `.env`), `migrate --force` + idempotent
-seeders, cron `schedule:run`, enable AutoSSL.
+Production deploys **directly from GitHub over SSH + `git pull`** — no ZIP packages and no
+manual uploads. Follow **[`DEPLOYMENT_NAMECHEAP.md`](DEPLOYMENT_NAMECHEAP.md)**:
+
+- App: `https://pos.marcopolomedia.pk` · API: `https://api.marcopolomedia.pk`
+- Server clone: `~/marcopolo` (Laravel in `~/marcopolo/backend`, SPA docroot `~/public_html/pos`)
+- First run: clone → create `.env` on the server → `composer install --no-dev` →
+  `migrate --force` + idempotent base seeders → `storage:link` → build SPA → `optimize`
+- Later releases: `bash ~/marcopolo/production-prep/deploy-namecheap.sh`
+
+Never commit `.env`, DB dumps, backups, logs or `node_modules`; never run `migrate:fresh`
+or System Reset on production. The older ZIP-based documents under `production-prep/`
+are superseded and kept for reference only.
 
 ## Security note
 

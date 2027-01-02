@@ -1,5 +1,12 @@
 <?php
 
+// Config files are loaded before the container's `env` binding exists, so
+// read APP_ENV directly (app()->environment() would fail here).
+$isProduction = env('APP_ENV', 'production') === 'production';
+
+$frontendUrl = env('FRONTEND_URL');
+$frontendUrl = is_string($frontendUrl) && $frontendUrl !== '' ? rtrim($frontendUrl, '/') : null;
+
 return [
 
     /*
@@ -7,10 +14,11 @@ return [
     | Cross-Origin Resource Sharing (CORS) Configuration
     |--------------------------------------------------------------------------
     |
-    | Here you may configure your settings for cross-origin resource sharing.
-    | The React frontend runs on http://localhost:5173 (Vite dev server) and
-    | calls the API on http://localhost:8000, so those origins are allowed.
-    | Authentication uses Sanctum bearer tokens, so credentials are not needed.
+    | In production only the deployed SPA origin (FRONTEND_URL, e.g.
+    | https://example.com) is allowed. The Vite dev server and any
+    | localhost/127.0.0.1/[::1] port are allowed OUTSIDE production only — they
+    | must never be reachable from a production API. Authentication uses
+    | Sanctum bearer tokens, so credentials are not needed.
     |
     */
 
@@ -18,13 +26,12 @@ return [
 
     'allowed_methods' => ['*'],
 
-    'allowed_origins' => [
-        env('FRONTEND_URL', 'http://localhost:5173'),
-        'http://localhost:5173',
-        'http://127.0.0.1:5173',
-    ],
+    'allowed_origins' => array_values(array_filter(array_unique(array_merge(
+        [$frontendUrl],
+        $isProduction ? [] : ['http://localhost:5173', 'http://127.0.0.1:5173'],
+    )))),
 
-    'allowed_origins_patterns' => [
+    'allowed_origins_patterns' => $isProduction ? [] : [
         // Any localhost/127.0.0.1/[::1] port — the Vite dev server's port and
         // loopback family (IPv4/IPv6) can shift, and the dashboard/settings break
         // with "Failed to load …" (CORS) otherwise. Auth is bearer-token based

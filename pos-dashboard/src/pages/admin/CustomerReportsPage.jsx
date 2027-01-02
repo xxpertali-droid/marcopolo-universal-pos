@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import api from '../../api/client.js'
-import { Card, PageHeader, TableShell, EmptyState, fmt, thCls, tdCls, inputCls, labelCls, payLabel, StatusBadge } from '../../components/ui.jsx'
+import { Card, PageHeader, TableShell, EmptyState, fmt, thCls, tdCls, inputCls, labelCls, payMethodLabel, StatusBadge, ErrorBanner } from '../../components/ui.jsx'
 import { Icon } from '../../icons.jsx'
 import { exportCsv, exportExcel, exportPdf } from '../../utils/export.js'
 import { useLocale } from '../../i18n/LocaleContext.jsx'
@@ -100,10 +100,17 @@ export default function CustomerReportsPage() {
     : (simpleExport?.cols || []).map((c) => ({ key: c, label: simpleLabels[c], format: c === 'last_purchase_at' ? 'date' : (c === 'total_purchases' || c === 'balance' ? 'money' : undefined) }))
   const exportName = tab === 'performance' ? 'customer-performance' : `customer-${tab}`
 
+  // Report title for the PDF header band, using the same TABS label map the tab
+  // buttons render, plus a date-range subtitle from the active filters (empty
+  // when no range is set, so the band stays clean).
+  const tabLabelKey = TABS.find(([k]) => k === tab)?.[1]
+  const pdfTitle = `${t('nav.customerReports')} — ${tabLabelKey ? t(tabLabelKey) : tab}`
+  const pdfSubtitle = [filters.date_from, filters.date_to].filter(Boolean).join(' → ')
+
   return (
     <div className="space-y-6">
       <PageHeader title={t('nav.customerReports')} subtitle={t('customerReports.subtitle')}>
-        <button onClick={exportPdf} className="inline-flex items-center gap-2 rounded-xl bg-white px-4 py-2.5 text-sm font-medium text-slate-600 ring-1 ring-slate-200 hover:bg-slate-50">
+        <button onClick={() => exportPdf({ rows: exportRows, columns: exportCols, filename: exportName, title: pdfTitle, subtitle: pdfSubtitle })} className="inline-flex items-center gap-2 rounded-xl bg-white px-4 py-2.5 text-sm font-medium text-slate-600 ring-1 ring-slate-200 hover:bg-slate-50">
           <Icon name="print" className="h-4 w-4" /> {t('reports.pdf')}
         </button>
         {exportRows.length > 0 && (
@@ -118,7 +125,7 @@ export default function CustomerReportsPage() {
         )}
       </PageHeader>
 
-      {error && <div className="bg-crimson-50 text-crimson-700 rounded-xl px-4 py-3 text-sm">{error}</div>}
+      {error && <ErrorBanner message={error} />}
 
       <div className="flex flex-wrap gap-1 bg-white rounded-xl p-1 ring-1 ring-slate-200 w-fit">
         {TABS.map(([k, l]) => (
@@ -156,9 +163,9 @@ export default function CustomerReportsPage() {
               <thead>
                 <tr className="border-b border-slate-100 bg-slate-50/60">
                   <th className={thCls}>{t('customerReports.customer')}</th><th className={thCls}>{t('customerReports.phone')}</th>
-                  <th className={`${thCls} text-right`}>{t('customerReports.orders')}</th><th className={`${thCls} text-right`}>{t('customerReports.purchases')}</th>
-                  <th className={`${thCls} text-right`}>{t('customerReports.payments')}</th><th className={`${thCls} text-right`}>{t('customerReports.balance')}</th>
-                  <th className={`${thCls} text-right`}>{t('customerReports.lastPurchase')}</th>
+                  <th className={`${thCls} text-end`}>{t('customerReports.orders')}</th><th className={`${thCls} text-end`}>{t('customerReports.purchases')}</th>
+                  <th className={`${thCls} text-end`}>{t('customerReports.payments')}</th><th className={`${thCls} text-end`}>{t('customerReports.balance')}</th>
+                  <th className={`${thCls} text-end`}>{t('customerReports.lastPurchase')}</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
@@ -166,11 +173,11 @@ export default function CustomerReportsPage() {
                   <tr key={r.id} className="hover:bg-slate-50">
                     <td className={`${tdCls} font-semibold text-slate-900`}>{r.name}</td>
                     <td className={`${tdCls} text-slate-500`}>{r.phone || '—'}</td>
-                    <td className={`${tdCls} text-right`}>{r.orders_count}</td>
-                    <td className={`${tdCls} text-right`}>{fmt(r.total_purchases)}</td>
-                    <td className={`${tdCls} text-right`}>{fmt(r.total_payments)}</td>
-                    <td className={`${tdCls} text-right font-bold ${Number(r.balance) > 0 ? 'text-crimson-600' : 'text-slate-500'}`}>{fmt(r.balance)}</td>
-                    <td className={`${tdCls} text-right text-slate-500`}>{dt(r.last_purchase_at)}</td>
+                    <td className={`${tdCls} text-end`}>{r.orders_count}</td>
+                    <td className={`${tdCls} text-end`}>{fmt(r.total_purchases)}</td>
+                    <td className={`${tdCls} text-end`}>{fmt(r.total_payments)}</td>
+                    <td className={`${tdCls} text-end font-bold ${Number(r.balance) > 0 ? 'text-crimson-600' : 'text-slate-500'}`}>{fmt(r.balance)}</td>
+                    <td className={`${tdCls} text-end text-slate-500`}>{dt(r.last_purchase_at)}</td>
                   </tr>
                 ))}
               </tbody>
@@ -209,7 +216,7 @@ export default function CustomerReportsPage() {
                           <span className="text-sm font-semibold text-navy">{o.order_number}</span>
                           <span className="text-sm font-bold">{fmt(o.total)}</span>
                         </div>
-                        <p className="text-xs text-slate-500">{dt(o.created_at)} · {payLabel[o.payment_method] || o.payment_method} · {o.items_count} {t('customerReports.items')}</p>
+                        <p className="text-xs text-slate-500">{dt(o.created_at)} · {payMethodLabel(t, o.payment_method)} · {o.items_count} {t('customerReports.items')}</p>
                         {Number(o.discount_amount) > 0 && <p className="text-xs text-crimson-600">{t('customerReports.discount').replace('{amount}', fmt(o.discount_amount))}</p>}
                         <div className="mt-1.5 flex flex-wrap gap-1">
                           {(o.items || []).map((it) => (
@@ -223,7 +230,26 @@ export default function CustomerReportsPage() {
                 </Card>
 
                 <Card className="p-5">
-                  <h3 className="font-semibold mb-3">{t('customerReports.ledger')}</h3>
+                  <div className="mb-3 flex items-center justify-between gap-2">
+                    <h3 className="font-semibold">{t('customerReports.ledger')}</h3>
+                    {history.ledger.length > 0 && (
+                      <button onClick={() => exportPdf({
+                        rows: history.ledger,
+                        columns: [
+                          { key: 'created_at', label: t('common.date'), format: 'datetime' },
+                          { key: 'type', label: t('common.type') },
+                          { key: 'reference', label: t('expenses.reference') },
+                          { key: 'amount', label: t('common.amount'), format: 'money' },
+                          { key: 'balance_after', label: t('customerReports.balance'), format: 'money' },
+                        ],
+                        filename: `customer-statement-${history.customer.id}`,
+                        title: `${t('nav.customerReports')} — ${t('customerReports.ledger')}`,
+                        subtitle: history.customer.name,
+                      })} className="inline-flex items-center gap-1.5 rounded-xl bg-white px-3 py-1.5 text-xs font-medium text-slate-600 ring-1 ring-slate-200 hover:bg-slate-50">
+                        <Icon name="print" className="h-3.5 w-3.5" /> {t('reports.pdf')}
+                      </button>
+                    )}
+                  </div>
                   <div className="space-y-2">
                     {history.ledger.map((e) => (
                       <div key={e.id} className="flex items-center justify-between rounded-xl bg-slate-50 px-3 py-2.5">
@@ -262,14 +288,14 @@ function SimpleReport({ rows, cols }) {
     <TableShell>
       <thead>
         <tr className="border-b border-slate-100 bg-slate-50/60">
-          {cols.map((c) => <th key={c} className={`${thCls} ${c !== 'name' ? 'text-right' : ''}`}>{labels[c]}</th>)}
+          {cols.map((c) => <th key={c} className={`${thCls} ${c !== 'name' ? 'text-end' : ''}`}>{labels[c]}</th>)}
         </tr>
       </thead>
       <tbody className="divide-y divide-slate-100">
         {rows.map((r) => (
           <tr key={r.id} className="hover:bg-slate-50">
             {cols.map((c) => (
-              <td key={c} className={`${tdCls} ${c === 'name' ? 'font-semibold text-slate-900' : 'text-right'} ${money.includes(c) ? 'font-semibold' : 'text-slate-500'}`}>
+              <td key={c} className={`${tdCls} ${c === 'name' ? 'font-semibold text-slate-900' : 'text-end'} ${money.includes(c) ? 'font-semibold' : 'text-slate-500'}`}>
                 {money.includes(c) ? fmt(r[c]) : c === 'last_purchase_at' ? dt(r[c]) : r[c] ?? '—'}
               </td>
             ))}

@@ -1,0 +1,1703 @@
+[
+  {
+    "user_id": 496,
+    "email": "hassan.sheikh.retail@marcopolo.pk",
+    "role": "admin",
+    "designation": null,
+    "business_type": "retail",
+    "persona": "admin",
+    "avatar_path": "avatars/demo/user-496.jpg"
+  },
+  {
+    "user_id": 497,
+    "email": "kamran.iqbal.retail@marcopolo.pk",
+    "role": "staff",
+    "designation": null,
+    "business_type": "retail",
+    "persona": "staff",
+    "avatar_path": "avatars/demo/user-497.jpg"
+  },
+  {
+    "user_id": 498,
+    "email": "usman.farooq.retail@marcopolo.pk",
+    "role": "staff",
+    "designation": null,
+    "business_type": "retail",
+    "persona": "staff",
+    "avatar_path": "avatars/demo/user-498.jpg"
+  },
+  {
+    "user_id": 499,
+    "email": "ali.khan.retail@marcopolo.pk",
+    "role": "staff",
+    "designation": null,
+    "business_type": "retail",
+    "persona": "staff",
+    "avatar_path": "avatars/demo/user-499.jpg"
+  },
+  {
+    "user_id": 500,
+    "email": "faisal.mahmood.retail@marcopolo.pk",
+    "role": "cashier",
+    "designation": null,
+    "business_type": "retail",
+    "persona": "cashier",
+    "avatar_path": "avatars/demo/user-500.jpg"
+  },
+  {
+    "user_id": 501,
+    "email": "rabia.aslam.retail@marcopolo.pk",
+    "role": "cashier",
+    "designation": null,
+    "business_type": "retail",
+    "persona": "cashier",
+    "avatar_path": "avatars/demo/user-501.jpg"
+  },
+  {
+    "user_id": 502,
+    "email": "danish.ali.grocery@marcopolo.pk",
+    "role": "admin",
+    "designation": null,
+    "business_type": "grocery",
+    "persona": "admin",
+    "avatar_path": "avatars/demo/user-502.jpg"
+  },
+  {
+    "user_id": 503,
+    "email": "sana.yousuf.grocery@marcopolo.pk",
+    "role": "staff",
+    "designation": null,
+    "business_type": "grocery",
+    "persona": "staff",
+    "avatar_path": "avatars/demo/user-503.jpg"
+  },
+  {
+    "user_id": 504,
+    "email": "zainab.ali.grocery@marcopolo.pk",
+    "role": "staff",
+    "designation": null,
+    "business_type": "grocery",
+    "persona": "staff",
+    "avatar_path": "avatars/demo/user-504.jpg"
+  },
+  {
+    "user_id": 505,
+    "email": "bilal.ahmed.grocery@marcopolo.pk",
+    "role": "staff",
+    "designation": null,
+    "business_type": "grocery",
+    "persona": "staff",
+    "avatar_path": "avatars/demo/user-505.jpg"
+  },
+  {
+    "user_id": 506,
+    "email": "ali.khan.grocery@marcopolo.pk",
+    "role": "cashier",
+    "designation": null,
+    "business_type": "grocery",
+    "persona": "cashier",
+    "avatar_path": "avatars/demo/user-506.jpg"
+  },
+  {
+    "user_id": 507,
+    "email": "tariq.javed.grocery@marcopolo.pk",
+    "role": "cashier",
+    "designation": null,
+    "business_type": "grocery",
+    "persona": "cashier",
+    "avatar_path": "avatars/demo/user-507.jpg"
+  },
+  {
+    "user_id": 508,
+    "email": "ali.khan.restaurant@marcopolo.pk",
+    "role": "admin",
+    "designation": null,
+    "business_type": "restaurant",
+    "persona": "admin",
+    "avatar_path": "avatars/demo/user-508.jpg"
+  },
+  {
+    "user_id": 509,
+    "email": "hamza.tariq.restaurant@marcopolo.pk",
+    "role": "staff",
+    "designation": null,
+    "business_type": "restaurant",
+    "persona": "hospitality",
+    "avatar_path": "avatars/demo/user-509.jpg"
+  },
+  {
+    "user_id": 510,
+    "email": "ayesha.siddiqui.restaurant@marcopolo.pk",
+    "role": "staff",
+    "designation": null,
+    "business_type": "restaurant",
+    "persona": "hospitality",
+    "avatar_path": "avatars/demo/user-510.jpg"
+  },
+  {
+    "user_id": 511,
+    "email": "fatima.noor.restaurant@marcopolo.pk",
+    "role": "staff",
+    "designation": null,
+    "business_type": "restaurant",
+    "persona": "hospitality",
+    "avatar_path": "avatars/demo/user-511.jpg"
+  },
+  {
+    "user_id": 512,
+    "email": "ahmed.raza.restaurant@marcopolo.pk",
+    "role": "cashier",
+    "designation": null,
+    "business_type": "restaurant",
+    "persona": "cashier",
+    "avatar_path": "avatars/demo/user-512.jpg"
+  },
+  {
+    "user_id": 513,
+    "email": "faisal.mahmood.restaurant@marcopolo.pk",
+    "role": "cashier",
+    "designation": null,
+    "business_type": "restaurant",
+    "persona": "cashier",
+    "avatar_path": "avatars/demo/user-513.jpg"
+  },
+  {
+    "user_id": 514,
+    "email": "sana.yousuf.restaurant@marcopolo.pk",
+    "role": "rider",
+    "designation": null,
+    "business_type": "restaurant",
+    "persona": "rider",
+    "avatar_path": "avatars/demo/user-514.jpg"
+  },
+  {
+    "user_id": 515,
+    "email": "imran.qureshi.restaurant@marcopolo.pk",
+    "role": "rider",
+    "designation": null,
+    "business_type": "restaurant",
+    "persona": "rider",
+    "avatar_path": "avatars/demo/user-515.jpg"
+  },
+  {
+    "user_id": 516,
+    "email": "zainab.ali.restaurant@marcopolo.pk",
+    "role": "rider",
+    "designation": null,
+    "business_type": "restaurant",
+    "persona": "rider",
+    "avatar_path": "avatars/demo/user-516.jpg"
+  },
+  {
+    "user_id": 517,
+    "email": "usman.farooq.restaurant@marcopolo.pk",
+    "role": "rider",
+    "designation": null,
+    "business_type": "restaurant",
+    "persona": "rider",
+    "avatar_path": "avatars/demo/user-517.jpg"
+  },
+  {
+    "user_id": 518,
+    "email": "bilal.ahmed.restaurant@marcopolo.pk",
+    "role": "rider",
+    "designation": null,
+    "business_type": "restaurant",
+    "persona": "rider",
+    "avatar_path": "avatars/demo/user-518.jpg"
+  },
+  {
+    "user_id": 519,
+    "email": "fatima.noor.bakery@marcopolo.pk",
+    "role": "admin",
+    "designation": null,
+    "business_type": "bakery",
+    "persona": "admin",
+    "avatar_path": "avatars/demo/user-519.jpg"
+  },
+  {
+    "user_id": 520,
+    "email": "ayesha.siddiqui.bakery@marcopolo.pk",
+    "role": "staff",
+    "designation": null,
+    "business_type": "bakery",
+    "persona": "staff",
+    "avatar_path": "avatars/demo/user-520.jpg"
+  },
+  {
+    "user_id": 521,
+    "email": "hamza.tariq.bakery@marcopolo.pk",
+    "role": "staff",
+    "designation": null,
+    "business_type": "bakery",
+    "persona": "staff",
+    "avatar_path": "avatars/demo/user-521.jpg"
+  },
+  {
+    "user_id": 522,
+    "email": "ahmed.raza.bakery@marcopolo.pk",
+    "role": "staff",
+    "designation": null,
+    "business_type": "bakery",
+    "persona": "staff",
+    "avatar_path": "avatars/demo/user-522.jpg"
+  },
+  {
+    "user_id": 523,
+    "email": "ali.khan.bakery@marcopolo.pk",
+    "role": "cashier",
+    "designation": null,
+    "business_type": "bakery",
+    "persona": "cashier",
+    "avatar_path": "avatars/demo/user-523.jpg"
+  },
+  {
+    "user_id": 524,
+    "email": "rabia.aslam.bakery@marcopolo.pk",
+    "role": "cashier",
+    "designation": null,
+    "business_type": "bakery",
+    "persona": "cashier",
+    "avatar_path": "avatars/demo/user-524.jpg"
+  },
+  {
+    "user_id": 525,
+    "email": "hassan.sheikh.medical@marcopolo.pk",
+    "role": "admin",
+    "designation": null,
+    "business_type": "medical",
+    "persona": "admin",
+    "avatar_path": "avatars/demo/user-525.jpg"
+  },
+  {
+    "user_id": 526,
+    "email": "ali.khan.medical@marcopolo.pk",
+    "role": "staff",
+    "designation": null,
+    "business_type": "medical",
+    "persona": "medicalstaff",
+    "avatar_path": "avatars/demo/user-526.jpg"
+  },
+  {
+    "user_id": 527,
+    "email": "fatima.noor.medical@marcopolo.pk",
+    "role": "staff",
+    "designation": null,
+    "business_type": "medical",
+    "persona": "medicalstaff",
+    "avatar_path": "avatars/demo/user-527.jpg"
+  },
+  {
+    "user_id": 528,
+    "email": "imran.qureshi.medical@marcopolo.pk",
+    "role": "staff",
+    "designation": null,
+    "business_type": "medical",
+    "persona": "medicalstaff",
+    "avatar_path": "avatars/demo/user-528.jpg"
+  },
+  {
+    "user_id": 529,
+    "email": "sana.yousuf.medical@marcopolo.pk",
+    "role": "cashier",
+    "designation": null,
+    "business_type": "medical",
+    "persona": "cashier",
+    "avatar_path": "avatars/demo/user-529.jpg"
+  },
+  {
+    "user_id": 530,
+    "email": "danish.ali.medical@marcopolo.pk",
+    "role": "cashier",
+    "designation": null,
+    "business_type": "medical",
+    "persona": "cashier",
+    "avatar_path": "avatars/demo/user-530.jpg"
+  },
+  {
+    "user_id": 531,
+    "email": "hamza.tariq.hotel@marcopolo.pk",
+    "role": "admin",
+    "designation": null,
+    "business_type": "hotel",
+    "persona": "admin",
+    "avatar_path": "avatars/demo/user-531.jpg"
+  },
+  {
+    "user_id": 532,
+    "email": "ahmed.raza.hotel@marcopolo.pk",
+    "role": "staff",
+    "designation": null,
+    "business_type": "hotel",
+    "persona": "hospitality",
+    "avatar_path": "avatars/demo/user-532.jpg"
+  },
+  {
+    "user_id": 533,
+    "email": "hassan.sheikh.hotel@marcopolo.pk",
+    "role": "staff",
+    "designation": null,
+    "business_type": "hotel",
+    "persona": "hospitality",
+    "avatar_path": "avatars/demo/user-533.jpg"
+  },
+  {
+    "user_id": 534,
+    "email": "fatima.noor.hotel@marcopolo.pk",
+    "role": "staff",
+    "designation": null,
+    "business_type": "hotel",
+    "persona": "hospitality",
+    "avatar_path": "avatars/demo/user-534.jpg"
+  },
+  {
+    "user_id": 535,
+    "email": "ayesha.siddiqui.hotel@marcopolo.pk",
+    "role": "cashier",
+    "designation": null,
+    "business_type": "hotel",
+    "persona": "cashier",
+    "avatar_path": "avatars/demo/user-535.jpg"
+  },
+  {
+    "user_id": 536,
+    "email": "imran.qureshi.hotel@marcopolo.pk",
+    "role": "cashier",
+    "designation": null,
+    "business_type": "hotel",
+    "persona": "cashier",
+    "avatar_path": "avatars/demo/user-536.jpg"
+  },
+  {
+    "user_id": 537,
+    "email": "zainab.ali.catering@marcopolo.pk",
+    "role": "admin",
+    "designation": null,
+    "business_type": "catering",
+    "persona": "admin",
+    "avatar_path": "avatars/demo/user-537.jpg"
+  },
+  {
+    "user_id": 538,
+    "email": "usman.farooq.catering@marcopolo.pk",
+    "role": "staff",
+    "designation": null,
+    "business_type": "catering",
+    "persona": "hospitality",
+    "avatar_path": "avatars/demo/user-538.jpg"
+  },
+  {
+    "user_id": 539,
+    "email": "kamran.iqbal.catering@marcopolo.pk",
+    "role": "staff",
+    "designation": null,
+    "business_type": "catering",
+    "persona": "hospitality",
+    "avatar_path": "avatars/demo/user-539.jpg"
+  },
+  {
+    "user_id": 540,
+    "email": "danish.ali.catering@marcopolo.pk",
+    "role": "staff",
+    "designation": null,
+    "business_type": "catering",
+    "persona": "hospitality",
+    "avatar_path": "avatars/demo/user-540.jpg"
+  },
+  {
+    "user_id": 541,
+    "email": "rabia.aslam.catering@marcopolo.pk",
+    "role": "cashier",
+    "designation": null,
+    "business_type": "catering",
+    "persona": "cashier",
+    "avatar_path": "avatars/demo/user-541.jpg"
+  },
+  {
+    "user_id": 542,
+    "email": "imran.qureshi.catering@marcopolo.pk",
+    "role": "cashier",
+    "designation": null,
+    "business_type": "catering",
+    "persona": "cashier",
+    "avatar_path": "avatars/demo/user-542.jpg"
+  },
+  {
+    "user_id": 543,
+    "email": "fatima.noor.wholesale@marcopolo.pk",
+    "role": "admin",
+    "designation": null,
+    "business_type": "wholesale",
+    "persona": "admin",
+    "avatar_path": "avatars/demo/user-543.jpg"
+  },
+  {
+    "user_id": 544,
+    "email": "rabia.aslam.wholesale@marcopolo.pk",
+    "role": "staff",
+    "designation": null,
+    "business_type": "wholesale",
+    "persona": "staff",
+    "avatar_path": "avatars/demo/user-544.jpg"
+  },
+  {
+    "user_id": 545,
+    "email": "usman.farooq.wholesale@marcopolo.pk",
+    "role": "staff",
+    "designation": null,
+    "business_type": "wholesale",
+    "persona": "staff",
+    "avatar_path": "avatars/demo/user-545.jpg"
+  },
+  {
+    "user_id": 546,
+    "email": "ayesha.siddiqui.wholesale@marcopolo.pk",
+    "role": "staff",
+    "designation": null,
+    "business_type": "wholesale",
+    "persona": "staff",
+    "avatar_path": "avatars/demo/user-546.jpg"
+  },
+  {
+    "user_id": 547,
+    "email": "ali.khan.wholesale@marcopolo.pk",
+    "role": "cashier",
+    "designation": null,
+    "business_type": "wholesale",
+    "persona": "cashier",
+    "avatar_path": "avatars/demo/user-547.jpg"
+  },
+  {
+    "user_id": 548,
+    "email": "danish.ali.wholesale@marcopolo.pk",
+    "role": "cashier",
+    "designation": null,
+    "business_type": "wholesale",
+    "persona": "cashier",
+    "avatar_path": "avatars/demo/user-548.jpg"
+  },
+  {
+    "user_id": 549,
+    "email": "bilal.ahmed.electronics@marcopolo.pk",
+    "role": "admin",
+    "designation": null,
+    "business_type": "electronics",
+    "persona": "admin",
+    "avatar_path": "avatars/demo/user-549.jpg"
+  },
+  {
+    "user_id": 550,
+    "email": "fatima.noor.electronics@marcopolo.pk",
+    "role": "staff",
+    "designation": null,
+    "business_type": "electronics",
+    "persona": "staff",
+    "avatar_path": "avatars/demo/user-550.jpg"
+  },
+  {
+    "user_id": 551,
+    "email": "danish.ali.electronics@marcopolo.pk",
+    "role": "staff",
+    "designation": null,
+    "business_type": "electronics",
+    "persona": "staff",
+    "avatar_path": "avatars/demo/user-551.jpg"
+  },
+  {
+    "user_id": 552,
+    "email": "ayesha.siddiqui.electronics@marcopolo.pk",
+    "role": "staff",
+    "designation": null,
+    "business_type": "electronics",
+    "persona": "staff",
+    "avatar_path": "avatars/demo/user-552.jpg"
+  },
+  {
+    "user_id": 553,
+    "email": "sana.yousuf.electronics@marcopolo.pk",
+    "role": "cashier",
+    "designation": null,
+    "business_type": "electronics",
+    "persona": "cashier",
+    "avatar_path": "avatars/demo/user-553.jpg"
+  },
+  {
+    "user_id": 554,
+    "email": "hamza.tariq.electronics@marcopolo.pk",
+    "role": "cashier",
+    "designation": null,
+    "business_type": "electronics",
+    "persona": "cashier",
+    "avatar_path": "avatars/demo/user-554.jpg"
+  },
+  {
+    "user_id": 555,
+    "email": "hamza.tariq.garments@marcopolo.pk",
+    "role": "admin",
+    "designation": null,
+    "business_type": "garments",
+    "persona": "admin",
+    "avatar_path": "avatars/demo/user-555.jpg"
+  },
+  {
+    "user_id": 556,
+    "email": "hassan.sheikh.garments@marcopolo.pk",
+    "role": "staff",
+    "designation": null,
+    "business_type": "garments",
+    "persona": "staff",
+    "avatar_path": "avatars/demo/user-556.jpg"
+  },
+  {
+    "user_id": 557,
+    "email": "kamran.iqbal.garments@marcopolo.pk",
+    "role": "staff",
+    "designation": null,
+    "business_type": "garments",
+    "persona": "staff",
+    "avatar_path": "avatars/demo/user-557.jpg"
+  },
+  {
+    "user_id": 558,
+    "email": "zainab.ali.garments@marcopolo.pk",
+    "role": "staff",
+    "designation": null,
+    "business_type": "garments",
+    "persona": "staff",
+    "avatar_path": "avatars/demo/user-558.jpg"
+  },
+  {
+    "user_id": 559,
+    "email": "ayesha.siddiqui.garments@marcopolo.pk",
+    "role": "cashier",
+    "designation": null,
+    "business_type": "garments",
+    "persona": "cashier",
+    "avatar_path": "avatars/demo/user-559.jpg"
+  },
+  {
+    "user_id": 560,
+    "email": "sana.yousuf.garments@marcopolo.pk",
+    "role": "cashier",
+    "designation": null,
+    "business_type": "garments",
+    "persona": "cashier",
+    "avatar_path": "avatars/demo/user-560.jpg"
+  },
+  {
+    "user_id": 561,
+    "email": "bilal.ahmed.general@marcopolo.pk",
+    "role": "admin",
+    "designation": null,
+    "business_type": "general",
+    "persona": "admin",
+    "avatar_path": "avatars/demo/user-561.jpg"
+  },
+  {
+    "user_id": 562,
+    "email": "zainab.ali.general@marcopolo.pk",
+    "role": "staff",
+    "designation": null,
+    "business_type": "general",
+    "persona": "staff",
+    "avatar_path": "avatars/demo/user-562.jpg"
+  },
+  {
+    "user_id": 563,
+    "email": "fatima.noor.general@marcopolo.pk",
+    "role": "staff",
+    "designation": null,
+    "business_type": "general",
+    "persona": "staff",
+    "avatar_path": "avatars/demo/user-563.jpg"
+  },
+  {
+    "user_id": 564,
+    "email": "danish.ali.general@marcopolo.pk",
+    "role": "staff",
+    "designation": null,
+    "business_type": "general",
+    "persona": "staff",
+    "avatar_path": "avatars/demo/user-564.jpg"
+  },
+  {
+    "user_id": 565,
+    "email": "usman.farooq.general@marcopolo.pk",
+    "role": "cashier",
+    "designation": null,
+    "business_type": "general",
+    "persona": "cashier",
+    "avatar_path": "avatars/demo/user-565.jpg"
+  },
+  {
+    "user_id": 566,
+    "email": "hassan.sheikh.general@marcopolo.pk",
+    "role": "cashier",
+    "designation": null,
+    "business_type": "general",
+    "persona": "cashier",
+    "avatar_path": "avatars/demo/user-566.jpg"
+  },
+  {
+    "user_id": 567,
+    "email": "admin.retail@demo.marcopolo.pk",
+    "role": "admin",
+    "designation": "Business Admin",
+    "business_type": "retail",
+    "persona": "admin",
+    "avatar_path": "avatars/demo/user-567.jpg"
+  },
+  {
+    "user_id": 568,
+    "email": "manager.retail@demo.marcopolo.pk",
+    "role": "manager",
+    "designation": "Store Manager",
+    "business_type": "retail",
+    "persona": "manager",
+    "avatar_path": "avatars/demo/user-568.jpg"
+  },
+  {
+    "user_id": 569,
+    "email": "cashier1.retail@demo.marcopolo.pk",
+    "role": "cashier",
+    "designation": "Cashier",
+    "business_type": "retail",
+    "persona": "cashier",
+    "avatar_path": "avatars/demo/user-569.jpg"
+  },
+  {
+    "user_id": 570,
+    "email": "cashier2.retail@demo.marcopolo.pk",
+    "role": "cashier",
+    "designation": "Cashier",
+    "business_type": "retail",
+    "persona": "cashier",
+    "avatar_path": "avatars/demo/user-570.jpg"
+  },
+  {
+    "user_id": 571,
+    "email": "staff1.retail@demo.marcopolo.pk",
+    "role": "staff",
+    "designation": "Sales Staff",
+    "business_type": "retail",
+    "persona": "staff",
+    "avatar_path": "avatars/demo/user-571.jpg"
+  },
+  {
+    "user_id": 572,
+    "email": "staff2.retail@demo.marcopolo.pk",
+    "role": "staff",
+    "designation": "Sales Staff",
+    "business_type": "retail",
+    "persona": "staff",
+    "avatar_path": "avatars/demo/user-572.jpg"
+  },
+  {
+    "user_id": 573,
+    "email": "store.supervisor.retail@demo.marcopolo.pk",
+    "role": "staff",
+    "designation": "Store Supervisor",
+    "business_type": "retail",
+    "persona": "office",
+    "avatar_path": "avatars/demo/user-573.jpg"
+  },
+  {
+    "user_id": 574,
+    "email": "inventory.controller.retail@demo.marcopolo.pk",
+    "role": "staff",
+    "designation": "Inventory Controller",
+    "business_type": "retail",
+    "persona": "trades",
+    "avatar_path": "avatars/demo/user-574.jpg"
+  },
+  {
+    "user_id": 575,
+    "email": "warehouse.keeper.retail@demo.marcopolo.pk",
+    "role": "staff",
+    "designation": "Warehouse Keeper",
+    "business_type": "retail",
+    "persona": "trades",
+    "avatar_path": "avatars/demo/user-575.jpg"
+  },
+  {
+    "user_id": 576,
+    "email": "sales.associate.retail@demo.marcopolo.pk",
+    "role": "staff",
+    "designation": "Sales Associate",
+    "business_type": "retail",
+    "persona": "staff",
+    "avatar_path": "avatars/demo/user-576.jpg"
+  },
+  {
+    "user_id": 577,
+    "email": "admin.grocery@demo.marcopolo.pk",
+    "role": "admin",
+    "designation": "Business Admin",
+    "business_type": "grocery",
+    "persona": "admin",
+    "avatar_path": "avatars/demo/user-577.jpg"
+  },
+  {
+    "user_id": 578,
+    "email": "manager.grocery@demo.marcopolo.pk",
+    "role": "manager",
+    "designation": "Store Manager",
+    "business_type": "grocery",
+    "persona": "manager",
+    "avatar_path": "avatars/demo/user-578.jpg"
+  },
+  {
+    "user_id": 579,
+    "email": "cashier1.grocery@demo.marcopolo.pk",
+    "role": "cashier",
+    "designation": "Cashier",
+    "business_type": "grocery",
+    "persona": "cashier",
+    "avatar_path": "avatars/demo/user-579.jpg"
+  },
+  {
+    "user_id": 580,
+    "email": "cashier2.grocery@demo.marcopolo.pk",
+    "role": "cashier",
+    "designation": "Cashier",
+    "business_type": "grocery",
+    "persona": "cashier",
+    "avatar_path": "avatars/demo/user-580.jpg"
+  },
+  {
+    "user_id": 581,
+    "email": "staff1.grocery@demo.marcopolo.pk",
+    "role": "staff",
+    "designation": "Sales Staff",
+    "business_type": "grocery",
+    "persona": "staff",
+    "avatar_path": "avatars/demo/user-581.jpg"
+  },
+  {
+    "user_id": 582,
+    "email": "staff2.grocery@demo.marcopolo.pk",
+    "role": "staff",
+    "designation": "Sales Staff",
+    "business_type": "grocery",
+    "persona": "staff",
+    "avatar_path": "avatars/demo/user-582.jpg"
+  },
+  {
+    "user_id": 583,
+    "email": "inventory.controller.grocery@demo.marcopolo.pk",
+    "role": "staff",
+    "designation": "Inventory Controller",
+    "business_type": "grocery",
+    "persona": "trades",
+    "avatar_path": "avatars/demo/user-583.jpg"
+  },
+  {
+    "user_id": 584,
+    "email": "warehouse.keeper.grocery@demo.marcopolo.pk",
+    "role": "staff",
+    "designation": "Warehouse Keeper",
+    "business_type": "grocery",
+    "persona": "trades",
+    "avatar_path": "avatars/demo/user-584.jpg"
+  },
+  {
+    "user_id": 585,
+    "email": "perishables.supervisor.grocery@demo.marcopolo.pk",
+    "role": "staff",
+    "designation": "Perishables Supervisor",
+    "business_type": "grocery",
+    "persona": "office",
+    "avatar_path": "avatars/demo/user-585.jpg"
+  },
+  {
+    "user_id": 586,
+    "email": "sales.associate.grocery@demo.marcopolo.pk",
+    "role": "staff",
+    "designation": "Sales Associate",
+    "business_type": "grocery",
+    "persona": "staff",
+    "avatar_path": "avatars/demo/user-586.jpg"
+  },
+  {
+    "user_id": 587,
+    "email": "admin.restaurant@demo.marcopolo.pk",
+    "role": "admin",
+    "designation": "Business Admin",
+    "business_type": "restaurant",
+    "persona": "admin",
+    "avatar_path": "avatars/demo/user-587.jpg"
+  },
+  {
+    "user_id": 588,
+    "email": "manager.restaurant@demo.marcopolo.pk",
+    "role": "manager",
+    "designation": "Restaurant Manager",
+    "business_type": "restaurant",
+    "persona": "manager",
+    "avatar_path": "avatars/demo/user-588.jpg"
+  },
+  {
+    "user_id": 589,
+    "email": "cashier1.restaurant@demo.marcopolo.pk",
+    "role": "cashier",
+    "designation": "Cashier",
+    "business_type": "restaurant",
+    "persona": "cashier",
+    "avatar_path": "avatars/demo/user-589.jpg"
+  },
+  {
+    "user_id": 590,
+    "email": "cashier2.restaurant@demo.marcopolo.pk",
+    "role": "cashier",
+    "designation": "Cashier",
+    "business_type": "restaurant",
+    "persona": "cashier",
+    "avatar_path": "avatars/demo/user-590.jpg"
+  },
+  {
+    "user_id": 591,
+    "email": "staff1.restaurant@demo.marcopolo.pk",
+    "role": "staff",
+    "designation": "Waiter",
+    "business_type": "restaurant",
+    "persona": "hospitality",
+    "avatar_path": "avatars/demo/user-591.jpg"
+  },
+  {
+    "user_id": 592,
+    "email": "staff2.restaurant@demo.marcopolo.pk",
+    "role": "staff",
+    "designation": "Waiter",
+    "business_type": "restaurant",
+    "persona": "hospitality",
+    "avatar_path": "avatars/demo/user-592.jpg"
+  },
+  {
+    "user_id": 593,
+    "email": "head.chef.restaurant@demo.marcopolo.pk",
+    "role": "staff",
+    "designation": "Head Chef",
+    "business_type": "restaurant",
+    "persona": "chef",
+    "avatar_path": "avatars/demo/user-593.jpg"
+  },
+  {
+    "user_id": 594,
+    "email": "kitchen.cook.restaurant@demo.marcopolo.pk",
+    "role": "staff",
+    "designation": "Kitchen Cook",
+    "business_type": "restaurant",
+    "persona": "chef",
+    "avatar_path": "avatars/demo/user-594.jpg"
+  },
+  {
+    "user_id": 595,
+    "email": "inventory.manager.restaurant@demo.marcopolo.pk",
+    "role": "staff",
+    "designation": "Inventory Manager",
+    "business_type": "restaurant",
+    "persona": "trades",
+    "avatar_path": "avatars/demo/user-595.jpg"
+  },
+  {
+    "user_id": 596,
+    "email": "owner.restaurant@demo.marcopolo.pk",
+    "role": "restaurant_owner",
+    "designation": "Restaurant Owner",
+    "business_type": "restaurant",
+    "persona": "owner",
+    "avatar_path": "avatars/demo/user-596.jpg"
+  },
+  {
+    "user_id": 597,
+    "email": "rider1.restaurant@demo.marcopolo.pk",
+    "role": "rider",
+    "designation": "Delivery Rider",
+    "business_type": "restaurant",
+    "persona": "rider",
+    "avatar_path": "avatars/demo/user-597.jpg"
+  },
+  {
+    "user_id": 598,
+    "email": "rider2.restaurant@demo.marcopolo.pk",
+    "role": "rider",
+    "designation": "Delivery Rider",
+    "business_type": "restaurant",
+    "persona": "rider",
+    "avatar_path": "avatars/demo/user-598.jpg"
+  },
+  {
+    "user_id": 599,
+    "email": "admin.bakery@demo.marcopolo.pk",
+    "role": "admin",
+    "designation": "Business Admin",
+    "business_type": "bakery",
+    "persona": "admin",
+    "avatar_path": "avatars/demo/user-599.jpg"
+  },
+  {
+    "user_id": 600,
+    "email": "manager.bakery@demo.marcopolo.pk",
+    "role": "manager",
+    "designation": "Bakery Manager",
+    "business_type": "bakery",
+    "persona": "chef",
+    "avatar_path": "avatars/demo/user-600.jpg"
+  },
+  {
+    "user_id": 601,
+    "email": "cashier1.bakery@demo.marcopolo.pk",
+    "role": "cashier",
+    "designation": "Cashier",
+    "business_type": "bakery",
+    "persona": "cashier",
+    "avatar_path": "avatars/demo/user-601.jpg"
+  },
+  {
+    "user_id": 602,
+    "email": "cashier2.bakery@demo.marcopolo.pk",
+    "role": "cashier",
+    "designation": "Cashier",
+    "business_type": "bakery",
+    "persona": "cashier",
+    "avatar_path": "avatars/demo/user-602.jpg"
+  },
+  {
+    "user_id": 603,
+    "email": "staff1.bakery@demo.marcopolo.pk",
+    "role": "staff",
+    "designation": "Sales Staff",
+    "business_type": "bakery",
+    "persona": "staff",
+    "avatar_path": "avatars/demo/user-603.jpg"
+  },
+  {
+    "user_id": 604,
+    "email": "staff2.bakery@demo.marcopolo.pk",
+    "role": "staff",
+    "designation": "Sales Staff",
+    "business_type": "bakery",
+    "persona": "staff",
+    "avatar_path": "avatars/demo/user-604.jpg"
+  },
+  {
+    "user_id": 605,
+    "email": "head.baker.bakery@demo.marcopolo.pk",
+    "role": "staff",
+    "designation": "Head Baker",
+    "business_type": "bakery",
+    "persona": "chef",
+    "avatar_path": "avatars/demo/user-605.jpg"
+  },
+  {
+    "user_id": 606,
+    "email": "pastry.chef.bakery@demo.marcopolo.pk",
+    "role": "staff",
+    "designation": "Pastry Chef",
+    "business_type": "bakery",
+    "persona": "chef",
+    "avatar_path": "avatars/demo/user-606.jpg"
+  },
+  {
+    "user_id": 607,
+    "email": "cake.decorator.bakery@demo.marcopolo.pk",
+    "role": "staff",
+    "designation": "Cake Decorator",
+    "business_type": "bakery",
+    "persona": "chef",
+    "avatar_path": "avatars/demo/user-607.jpg"
+  },
+  {
+    "user_id": 608,
+    "email": "bakery.supervisor.bakery@demo.marcopolo.pk",
+    "role": "staff",
+    "designation": "Bakery Supervisor",
+    "business_type": "bakery",
+    "persona": "chef",
+    "avatar_path": "avatars/demo/user-608.jpg"
+  },
+  {
+    "user_id": 609,
+    "email": "rider1.bakery@demo.marcopolo.pk",
+    "role": "rider",
+    "designation": "Delivery Rider",
+    "business_type": "bakery",
+    "persona": "rider",
+    "avatar_path": "avatars/demo/user-609.jpg"
+  },
+  {
+    "user_id": 610,
+    "email": "admin.medical@demo.marcopolo.pk",
+    "role": "admin",
+    "designation": "Business Admin",
+    "business_type": "medical",
+    "persona": "admin",
+    "avatar_path": "avatars/demo/user-610.jpg"
+  },
+  {
+    "user_id": 611,
+    "email": "manager.medical@demo.marcopolo.pk",
+    "role": "manager",
+    "designation": "Pharmacy Manager",
+    "business_type": "medical",
+    "persona": "manager",
+    "avatar_path": "avatars/demo/user-611.jpg"
+  },
+  {
+    "user_id": 612,
+    "email": "cashier1.medical@demo.marcopolo.pk",
+    "role": "cashier",
+    "designation": "Cashier",
+    "business_type": "medical",
+    "persona": "cashier",
+    "avatar_path": "avatars/demo/user-612.jpg"
+  },
+  {
+    "user_id": 613,
+    "email": "cashier2.medical@demo.marcopolo.pk",
+    "role": "cashier",
+    "designation": "Cashier",
+    "business_type": "medical",
+    "persona": "cashier",
+    "avatar_path": "avatars/demo/user-613.jpg"
+  },
+  {
+    "user_id": 614,
+    "email": "staff1.medical@demo.marcopolo.pk",
+    "role": "staff",
+    "designation": "Medical Storekeeper",
+    "business_type": "medical",
+    "persona": "medicalstaff",
+    "avatar_path": "avatars/demo/user-614.jpg"
+  },
+  {
+    "user_id": 615,
+    "email": "staff2.medical@demo.marcopolo.pk",
+    "role": "staff",
+    "designation": "Pharmacy Assistant",
+    "business_type": "medical",
+    "persona": "medicalstaff",
+    "avatar_path": "avatars/demo/user-615.jpg"
+  },
+  {
+    "user_id": 616,
+    "email": "doctor.medical@demo.marcopolo.pk",
+    "role": "staff",
+    "designation": "Doctor",
+    "business_type": "medical",
+    "persona": "doctor",
+    "avatar_path": "avatars/demo/user-616.jpg"
+  },
+  {
+    "user_id": 617,
+    "email": "pharmacist.medical@demo.marcopolo.pk",
+    "role": "staff",
+    "designation": "Pharmacist",
+    "business_type": "medical",
+    "persona": "pharmacist",
+    "avatar_path": "avatars/demo/user-617.jpg"
+  },
+  {
+    "user_id": 618,
+    "email": "receptionist.medical@demo.marcopolo.pk",
+    "role": "staff",
+    "designation": "Receptionist",
+    "business_type": "medical",
+    "persona": "reception",
+    "avatar_path": "avatars/demo/user-618.jpg"
+  },
+  {
+    "user_id": 619,
+    "email": "nurse.medical@demo.marcopolo.pk",
+    "role": "staff",
+    "designation": "Nurse",
+    "business_type": "medical",
+    "persona": "nurse",
+    "avatar_path": "avatars/demo/user-619.jpg"
+  },
+  {
+    "user_id": 620,
+    "email": "admin.hotel@demo.marcopolo.pk",
+    "role": "admin",
+    "designation": "Business Admin",
+    "business_type": "hotel",
+    "persona": "admin",
+    "avatar_path": "avatars/demo/user-620.jpg"
+  },
+  {
+    "user_id": 621,
+    "email": "manager.hotel@demo.marcopolo.pk",
+    "role": "manager",
+    "designation": "Hotel Manager",
+    "business_type": "hotel",
+    "persona": "manager",
+    "avatar_path": "avatars/demo/user-621.jpg"
+  },
+  {
+    "user_id": 622,
+    "email": "cashier1.hotel@demo.marcopolo.pk",
+    "role": "cashier",
+    "designation": "Front Desk Cashier",
+    "business_type": "hotel",
+    "persona": "reception",
+    "avatar_path": "avatars/demo/user-622.jpg"
+  },
+  {
+    "user_id": 623,
+    "email": "cashier2.hotel@demo.marcopolo.pk",
+    "role": "cashier",
+    "designation": "Front Desk Cashier",
+    "business_type": "hotel",
+    "persona": "reception",
+    "avatar_path": "avatars/demo/user-623.jpg"
+  },
+  {
+    "user_id": 624,
+    "email": "staff1.hotel@demo.marcopolo.pk",
+    "role": "staff",
+    "designation": "Bell Desk Staff",
+    "business_type": "hotel",
+    "persona": "hospitality",
+    "avatar_path": "avatars/demo/user-624.jpg"
+  },
+  {
+    "user_id": 625,
+    "email": "staff2.hotel@demo.marcopolo.pk",
+    "role": "staff",
+    "designation": "Housekeeping Attendant",
+    "business_type": "hotel",
+    "persona": "housekeeping",
+    "avatar_path": "avatars/demo/user-625.jpg"
+  },
+  {
+    "user_id": 626,
+    "email": "receptionist.hotel@demo.marcopolo.pk",
+    "role": "staff",
+    "designation": "Receptionist",
+    "business_type": "hotel",
+    "persona": "reception",
+    "avatar_path": "avatars/demo/user-626.jpg"
+  },
+  {
+    "user_id": 627,
+    "email": "housekeeping.supervisor.hotel@demo.marcopolo.pk",
+    "role": "staff",
+    "designation": "Housekeeping Supervisor",
+    "business_type": "hotel",
+    "persona": "housekeeping",
+    "avatar_path": "avatars/demo/user-627.jpg"
+  },
+  {
+    "user_id": 628,
+    "email": "room.service.hotel@demo.marcopolo.pk",
+    "role": "staff",
+    "designation": "Room Service Attendant",
+    "business_type": "hotel",
+    "persona": "hospitality",
+    "avatar_path": "avatars/demo/user-628.jpg"
+  },
+  {
+    "user_id": 629,
+    "email": "accountant.hotel@demo.marcopolo.pk",
+    "role": "staff",
+    "designation": "Accountant",
+    "business_type": "hotel",
+    "persona": "office",
+    "avatar_path": "avatars/demo/user-629.jpg"
+  },
+  {
+    "user_id": 630,
+    "email": "night.auditor.hotel@demo.marcopolo.pk",
+    "role": "staff",
+    "designation": "Night Auditor",
+    "business_type": "hotel",
+    "persona": "office",
+    "avatar_path": "avatars/demo/user-630.jpg"
+  },
+  {
+    "user_id": 631,
+    "email": "admin.catering@demo.marcopolo.pk",
+    "role": "admin",
+    "designation": "Business Admin",
+    "business_type": "catering",
+    "persona": "admin",
+    "avatar_path": "avatars/demo/user-631.jpg"
+  },
+  {
+    "user_id": 632,
+    "email": "manager.catering@demo.marcopolo.pk",
+    "role": "manager",
+    "designation": "Operations Manager",
+    "business_type": "catering",
+    "persona": "manager",
+    "avatar_path": "avatars/demo/user-632.jpg"
+  },
+  {
+    "user_id": 633,
+    "email": "cashier1.catering@demo.marcopolo.pk",
+    "role": "cashier",
+    "designation": "Billing Cashier",
+    "business_type": "catering",
+    "persona": "cashier",
+    "avatar_path": "avatars/demo/user-633.jpg"
+  },
+  {
+    "user_id": 634,
+    "email": "cashier2.catering@demo.marcopolo.pk",
+    "role": "cashier",
+    "designation": "Billing Cashier",
+    "business_type": "catering",
+    "persona": "cashier",
+    "avatar_path": "avatars/demo/user-634.jpg"
+  },
+  {
+    "user_id": 635,
+    "email": "staff1.catering@demo.marcopolo.pk",
+    "role": "staff",
+    "designation": "Event Waiter",
+    "business_type": "catering",
+    "persona": "hospitality",
+    "avatar_path": "avatars/demo/user-635.jpg"
+  },
+  {
+    "user_id": 636,
+    "email": "staff2.catering@demo.marcopolo.pk",
+    "role": "staff",
+    "designation": "Service Staff",
+    "business_type": "catering",
+    "persona": "hospitality",
+    "avatar_path": "avatars/demo/user-636.jpg"
+  },
+  {
+    "user_id": 637,
+    "email": "head.chef.catering@demo.marcopolo.pk",
+    "role": "staff",
+    "designation": "Head Chef",
+    "business_type": "catering",
+    "persona": "chef",
+    "avatar_path": "avatars/demo/user-637.jpg"
+  },
+  {
+    "user_id": 638,
+    "email": "kitchen.supervisor.catering@demo.marcopolo.pk",
+    "role": "staff",
+    "designation": "Kitchen Supervisor",
+    "business_type": "catering",
+    "persona": "chef",
+    "avatar_path": "avatars/demo/user-638.jpg"
+  },
+  {
+    "user_id": 639,
+    "email": "order.manager.catering@demo.marcopolo.pk",
+    "role": "staff",
+    "designation": "Order Manager",
+    "business_type": "catering",
+    "persona": "office",
+    "avatar_path": "avatars/demo/user-639.jpg"
+  },
+  {
+    "user_id": 640,
+    "email": "event.coordinator.catering@demo.marcopolo.pk",
+    "role": "staff",
+    "designation": "Event Coordinator",
+    "business_type": "catering",
+    "persona": "hospitality",
+    "avatar_path": "avatars/demo/user-640.jpg"
+  },
+  {
+    "user_id": 641,
+    "email": "rider1.catering@demo.marcopolo.pk",
+    "role": "rider",
+    "designation": "Delivery Rider",
+    "business_type": "catering",
+    "persona": "rider",
+    "avatar_path": "avatars/demo/user-641.jpg"
+  },
+  {
+    "user_id": 642,
+    "email": "rider2.catering@demo.marcopolo.pk",
+    "role": "rider",
+    "designation": "Delivery Rider",
+    "business_type": "catering",
+    "persona": "rider",
+    "avatar_path": "avatars/demo/user-642.jpg"
+  },
+  {
+    "user_id": 643,
+    "email": "admin.wholesale@demo.marcopolo.pk",
+    "role": "admin",
+    "designation": "Business Admin",
+    "business_type": "wholesale",
+    "persona": "admin",
+    "avatar_path": "avatars/demo/user-643.jpg"
+  },
+  {
+    "user_id": 644,
+    "email": "manager.wholesale@demo.marcopolo.pk",
+    "role": "manager",
+    "designation": "Sales Manager",
+    "business_type": "wholesale",
+    "persona": "manager",
+    "avatar_path": "avatars/demo/user-644.jpg"
+  },
+  {
+    "user_id": 645,
+    "email": "cashier1.wholesale@demo.marcopolo.pk",
+    "role": "cashier",
+    "designation": "Counter Cashier",
+    "business_type": "wholesale",
+    "persona": "cashier",
+    "avatar_path": "avatars/demo/user-645.jpg"
+  },
+  {
+    "user_id": 646,
+    "email": "cashier2.wholesale@demo.marcopolo.pk",
+    "role": "cashier",
+    "designation": "Counter Cashier",
+    "business_type": "wholesale",
+    "persona": "cashier",
+    "avatar_path": "avatars/demo/user-646.jpg"
+  },
+  {
+    "user_id": 647,
+    "email": "staff1.wholesale@demo.marcopolo.pk",
+    "role": "staff",
+    "designation": "Warehouse Assistant",
+    "business_type": "wholesale",
+    "persona": "trades",
+    "avatar_path": "avatars/demo/user-647.jpg"
+  },
+  {
+    "user_id": 648,
+    "email": "staff2.wholesale@demo.marcopolo.pk",
+    "role": "staff",
+    "designation": "Accounts Assistant",
+    "business_type": "wholesale",
+    "persona": "office",
+    "avatar_path": "avatars/demo/user-648.jpg"
+  },
+  {
+    "user_id": 649,
+    "email": "salesman1.wholesale@demo.marcopolo.pk",
+    "role": "staff",
+    "designation": "Salesman / Sales Rep",
+    "business_type": "wholesale",
+    "persona": "office",
+    "avatar_path": "avatars/demo/user-649.jpg"
+  },
+  {
+    "user_id": 650,
+    "email": "salesman2.wholesale@demo.marcopolo.pk",
+    "role": "staff",
+    "designation": "Salesman / Sales Rep",
+    "business_type": "wholesale",
+    "persona": "office",
+    "avatar_path": "avatars/demo/user-650.jpg"
+  },
+  {
+    "user_id": 651,
+    "email": "warehouse.manager.wholesale@demo.marcopolo.pk",
+    "role": "staff",
+    "designation": "Warehouse Manager",
+    "business_type": "wholesale",
+    "persona": "trades",
+    "avatar_path": "avatars/demo/user-651.jpg"
+  },
+  {
+    "user_id": 652,
+    "email": "dispatch.officer.wholesale@demo.marcopolo.pk",
+    "role": "staff",
+    "designation": "Dispatch Officer",
+    "business_type": "wholesale",
+    "persona": "office",
+    "avatar_path": "avatars/demo/user-652.jpg"
+  },
+  {
+    "user_id": 653,
+    "email": "accounts.officer.wholesale@demo.marcopolo.pk",
+    "role": "staff",
+    "designation": "Accounts Officer",
+    "business_type": "wholesale",
+    "persona": "office",
+    "avatar_path": "avatars/demo/user-653.jpg"
+  },
+  {
+    "user_id": 654,
+    "email": "admin.electronics@demo.marcopolo.pk",
+    "role": "admin",
+    "designation": "Business Admin",
+    "business_type": "electronics",
+    "persona": "admin",
+    "avatar_path": "avatars/demo/user-654.jpg"
+  },
+  {
+    "user_id": 655,
+    "email": "manager.electronics@demo.marcopolo.pk",
+    "role": "manager",
+    "designation": "Store Manager",
+    "business_type": "electronics",
+    "persona": "manager",
+    "avatar_path": "avatars/demo/user-655.jpg"
+  },
+  {
+    "user_id": 656,
+    "email": "cashier1.electronics@demo.marcopolo.pk",
+    "role": "cashier",
+    "designation": "Cashier",
+    "business_type": "electronics",
+    "persona": "cashier",
+    "avatar_path": "avatars/demo/user-656.jpg"
+  },
+  {
+    "user_id": 657,
+    "email": "cashier2.electronics@demo.marcopolo.pk",
+    "role": "cashier",
+    "designation": "Cashier",
+    "business_type": "electronics",
+    "persona": "cashier",
+    "avatar_path": "avatars/demo/user-657.jpg"
+  },
+  {
+    "user_id": 658,
+    "email": "staff1.electronics@demo.marcopolo.pk",
+    "role": "staff",
+    "designation": "Sales Associate",
+    "business_type": "electronics",
+    "persona": "staff",
+    "avatar_path": "avatars/demo/user-658.jpg"
+  },
+  {
+    "user_id": 659,
+    "email": "staff2.electronics@demo.marcopolo.pk",
+    "role": "staff",
+    "designation": "Customer Service Staff",
+    "business_type": "electronics",
+    "persona": "hospitality",
+    "avatar_path": "avatars/demo/user-659.jpg"
+  },
+  {
+    "user_id": 660,
+    "email": "senior.technician.electronics@demo.marcopolo.pk",
+    "role": "staff",
+    "designation": "Senior Repair Technician",
+    "business_type": "electronics",
+    "persona": "trades",
+    "avatar_path": "avatars/demo/user-660.jpg"
+  },
+  {
+    "user_id": 661,
+    "email": "technician.electronics@demo.marcopolo.pk",
+    "role": "staff",
+    "designation": "Repair Technician",
+    "business_type": "electronics",
+    "persona": "trades",
+    "avatar_path": "avatars/demo/user-661.jpg"
+  },
+  {
+    "user_id": 662,
+    "email": "service.desk.electronics@demo.marcopolo.pk",
+    "role": "staff",
+    "designation": "Service Desk Executive",
+    "business_type": "electronics",
+    "persona": "staff",
+    "avatar_path": "avatars/demo/user-662.jpg"
+  },
+  {
+    "user_id": 663,
+    "email": "inventory.controller.electronics@demo.marcopolo.pk",
+    "role": "staff",
+    "designation": "Inventory Controller",
+    "business_type": "electronics",
+    "persona": "trades",
+    "avatar_path": "avatars/demo/user-663.jpg"
+  },
+  {
+    "user_id": 664,
+    "email": "rider1.electronics@demo.marcopolo.pk",
+    "role": "rider",
+    "designation": "Delivery Rider",
+    "business_type": "electronics",
+    "persona": "rider",
+    "avatar_path": "avatars/demo/user-664.jpg"
+  },
+  {
+    "user_id": 665,
+    "email": "admin.garments@demo.marcopolo.pk",
+    "role": "admin",
+    "designation": "Business Admin",
+    "business_type": "garments",
+    "persona": "admin",
+    "avatar_path": "avatars/demo/user-665.jpg"
+  },
+  {
+    "user_id": 666,
+    "email": "manager.garments@demo.marcopolo.pk",
+    "role": "manager",
+    "designation": "Store Manager",
+    "business_type": "garments",
+    "persona": "manager",
+    "avatar_path": "avatars/demo/user-666.jpg"
+  },
+  {
+    "user_id": 667,
+    "email": "cashier1.garments@demo.marcopolo.pk",
+    "role": "cashier",
+    "designation": "Cashier",
+    "business_type": "garments",
+    "persona": "cashier",
+    "avatar_path": "avatars/demo/user-667.jpg"
+  },
+  {
+    "user_id": 668,
+    "email": "cashier2.garments@demo.marcopolo.pk",
+    "role": "cashier",
+    "designation": "Cashier",
+    "business_type": "garments",
+    "persona": "cashier",
+    "avatar_path": "avatars/demo/user-668.jpg"
+  },
+  {
+    "user_id": 669,
+    "email": "staff1.garments@demo.marcopolo.pk",
+    "role": "staff",
+    "designation": "Sales Associate",
+    "business_type": "garments",
+    "persona": "staff",
+    "avatar_path": "avatars/demo/user-669.jpg"
+  },
+  {
+    "user_id": 670,
+    "email": "staff2.garments@demo.marcopolo.pk",
+    "role": "staff",
+    "designation": "Sales Associate",
+    "business_type": "garments",
+    "persona": "staff",
+    "avatar_path": "avatars/demo/user-670.jpg"
+  },
+  {
+    "user_id": 671,
+    "email": "master.tailor.garments@demo.marcopolo.pk",
+    "role": "staff",
+    "designation": "Master Tailor",
+    "business_type": "garments",
+    "persona": "trades",
+    "avatar_path": "avatars/demo/user-671.jpg"
+  },
+  {
+    "user_id": 672,
+    "email": "alteration.tailor.garments@demo.marcopolo.pk",
+    "role": "staff",
+    "designation": "Alteration Tailor",
+    "business_type": "garments",
+    "persona": "trades",
+    "avatar_path": "avatars/demo/user-672.jpg"
+  },
+  {
+    "user_id": 673,
+    "email": "inventory.controller.garments@demo.marcopolo.pk",
+    "role": "staff",
+    "designation": "Inventory Controller",
+    "business_type": "garments",
+    "persona": "trades",
+    "avatar_path": "avatars/demo/user-673.jpg"
+  },
+  {
+    "user_id": 674,
+    "email": "visual.merchandiser.garments@demo.marcopolo.pk",
+    "role": "staff",
+    "designation": "Visual Merchandiser",
+    "business_type": "garments",
+    "persona": "trades",
+    "avatar_path": "avatars/demo/user-674.jpg"
+  },
+  {
+    "user_id": 675,
+    "email": "admin.general@demo.marcopolo.pk",
+    "role": "admin",
+    "designation": "Business Admin",
+    "business_type": "general",
+    "persona": "admin",
+    "avatar_path": "avatars/demo/user-675.jpg"
+  },
+  {
+    "user_id": 676,
+    "email": "manager.general@demo.marcopolo.pk",
+    "role": "manager",
+    "designation": "Operations Manager",
+    "business_type": "general",
+    "persona": "manager",
+    "avatar_path": "avatars/demo/user-676.jpg"
+  },
+  {
+    "user_id": 677,
+    "email": "cashier1.general@demo.marcopolo.pk",
+    "role": "cashier",
+    "designation": "Cashier",
+    "business_type": "general",
+    "persona": "cashier",
+    "avatar_path": "avatars/demo/user-677.jpg"
+  },
+  {
+    "user_id": 678,
+    "email": "cashier2.general@demo.marcopolo.pk",
+    "role": "cashier",
+    "designation": "Cashier",
+    "business_type": "general",
+    "persona": "cashier",
+    "avatar_path": "avatars/demo/user-678.jpg"
+  },
+  {
+    "user_id": 679,
+    "email": "staff1.general@demo.marcopolo.pk",
+    "role": "staff",
+    "designation": "Service Coordinator",
+    "business_type": "general",
+    "persona": "staff",
+    "avatar_path": "avatars/demo/user-679.jpg"
+  },
+  {
+    "user_id": 680,
+    "email": "staff2.general@demo.marcopolo.pk",
+    "role": "staff",
+    "designation": "Customer Support Staff",
+    "business_type": "general",
+    "persona": "staff",
+    "avatar_path": "avatars/demo/user-680.jpg"
+  },
+  {
+    "user_id": 681,
+    "email": "field.technician.general@demo.marcopolo.pk",
+    "role": "staff",
+    "designation": "Field Technician",
+    "business_type": "general",
+    "persona": "trades",
+    "avatar_path": "avatars/demo/user-681.jpg"
+  },
+  {
+    "user_id": 682,
+    "email": "senior.technician.general@demo.marcopolo.pk",
+    "role": "staff",
+    "designation": "Senior Technician",
+    "business_type": "general",
+    "persona": "trades",
+    "avatar_path": "avatars/demo/user-682.jpg"
+  },
+  {
+    "user_id": 683,
+    "email": "accountant.general@demo.marcopolo.pk",
+    "role": "staff",
+    "designation": "Accountant",
+    "business_type": "general",
+    "persona": "office",
+    "avatar_path": "avatars/demo/user-683.jpg"
+  },
+  {
+    "user_id": 684,
+    "email": "sales.executive.general@demo.marcopolo.pk",
+    "role": "staff",
+    "designation": "Sales Executive",
+    "business_type": "general",
+    "persona": "office",
+    "avatar_path": "avatars/demo/user-684.jpg"
+  }
+]

@@ -61,6 +61,8 @@ class WastageController extends Controller
             'product_id' => 'required|integer|exists:products,id',
             'quantity' => 'required|numeric|gt:0',
             'reason' => 'required|string|max:255',
+            'spoilage_type' => 'nullable|in:spoilage,damaged,expired,trimming,theft,other',
+            'batch_id' => 'nullable|integer|exists:product_batches,id',
             'entry_date' => 'nullable|date',
             'notes' => 'nullable|string|max:1000',
         ]);
@@ -75,7 +77,9 @@ class WastageController extends Controller
             $data['entry_date'] ?? now()->toDateString(),
             (int) $request->user()->id,
             $request->user()->branch_id,
-            $data['notes'] ?? null
+            $data['notes'] ?? null,
+            $data['spoilage_type'] ?? null,
+            $data['batch_id'] ?? null
         );
 
         return response()->json([
@@ -87,6 +91,8 @@ class WastageController extends Controller
 
     public function destroy(Wastage $wastage)
     {
+        $this->assertInActiveBusiness($wastage);
+
         $wastage->delete();
 
         return response()->json([
@@ -105,6 +111,8 @@ class WastageController extends Controller
                 : null,
             'quantity' => $w->quantity,
             'reason' => $w->reason,
+            'spoilage_type' => $w->spoilage_type,
+            'batch_id' => $w->batch_id,
             'value' => $w->value,
             'entry_date' => $w->entry_date?->toDateString(),
             'notes' => $w->notes,

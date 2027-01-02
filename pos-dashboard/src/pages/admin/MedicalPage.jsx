@@ -1,14 +1,27 @@
 import { useCallback, useEffect, useState } from 'react'
 import api from '../../api/client.js'
-import { Card, EmptyState, inputCls, labelCls, PrimaryBtn, GhostBtn, StatusBadge, fmt } from '../../components/ui.jsx'
+import { Card, EmptyState, inputCls, labelCls, PrimaryBtn, GhostBtn, StatusBadge, fmt, ErrorBanner, LoadingState } from '../../components/ui.jsx'
 import { ModuleHeader, ModuleTabs } from '../../components/admin/ModuleShell.jsx'
 import MedicalDashboard from '../../components/admin/medical/MedicalDashboard.jsx'
 import DoctorsTab from '../../components/admin/medical/DoctorsTab.jsx'
 import PatientsTab from '../../components/admin/medical/PatientsTab.jsx'
+import BatchesTab from '../../components/admin/medical/BatchesTab.jsx'
+import CatalogTab from '../../components/admin/medical/CatalogTab.jsx'
+import PatientProfilesTab from '../../components/admin/medical/PatientProfilesTab.jsx'
+import ReturnsTab from '../../components/admin/medical/ReturnsTab.jsx'
+import InsuranceTab from '../../components/admin/medical/InsuranceTab.jsx'
+import ReportsTab from '../../components/admin/medical/ReportsTab.jsx'
 import { Icon } from '../../icons.jsx'
 import { useBusiness } from '../../context/BusinessContext.jsx'
 import { matchesBusinessType } from '../../utils/business.js'
 import { useLocale } from '../../i18n/LocaleContext.jsx'
+import { useCurrency } from '../../utils/currency.js'
+import { useSelectableTable } from '../../hooks/useSelectableTable.js'
+import { SelectionCheckbox } from '../../components/SelectionCheckbox.jsx'
+import { BulkSelectionToolbar } from '../../components/BulkSelectionToolbar.jsx'
+import { BulkConfirmModal } from '../../components/BulkConfirmModal.jsx'
+import { BulkResultModal } from '../../components/BulkResultModal.jsx'
+import { bulk } from '../../utils/bulkApi.js'
 
 // Prescription management for the Medical / Pharmacy vertical.
 // GET /prescriptions · POST|PUT /prescriptions · DELETE /prescriptions/{id}
@@ -17,11 +30,17 @@ import { useLocale } from '../../i18n/LocaleContext.jsx'
 const toList = (d) => (Array.isArray(d) ? d : (d?.items || []))
 const toMeta = (d) => (Array.isArray(d) ? { total: d.length, last_page: 1, current_page: 1 } : (d?.meta || { total: 0, last_page: 1, current_page: 1 }))
 const STATUSES = ['dispensed', 'partial', 'awaiting']
+const VERIFICATION_BADGE = {
+  verified: 'bg-emerald-100 text-emerald-700',
+  rejected: 'bg-rose-100 text-rose-700',
+  unverified: 'bg-slate-100 text-slate-600',
+}
 
 const emptyForm = { patient_name: '', patient_phone: '', doctor_name: '', status: 'dispensed', items: [] }
 const emptyItem = { product_id: '', quantity: '1', unit_price: '' }
 
 export default function MedicalPage() {
+  useCurrency()
   const { businessType } = useBusiness()
   const { t } = useLocale()
   const [tab, setTab] = useState('dashboard')
@@ -36,6 +55,11 @@ export default function MedicalPage() {
   const [form, setForm] = useState(emptyForm)
   const [viewing, setViewing] = useState(null) // row | null
   const [confirmDelete, setConfirmDelete] = useState(null)
+  const [confirmBulk, setConfirmBulk] = useState(false)
+  const [bulkBusy, setBulkBusy] = useState(false)
+  const [bulkResult, setBulkResult] = useState(null)
+
+  const sel = useSelectableTable({ rows, getId: (r) => r.id })
 
   const load = useCallback(async () => {
     setLoading(true)
@@ -111,6 +135,31 @@ export default function MedicalPage() {
     } catch (e) { setError(backendError(e) || t('medical.errDelete')) } finally { setBusy(false) }
   }
 
+  const runBulk = async (action, extra = {}) => {
+    setBulkBusy(true); setError('')
+    try {
+      const res = await bulk('prescriptions', sel.selectedIds, action, extra)
+      sel.clear(); setConfirmBulk(false)
+      setBulkResult(res.data.data)
+      await load()
+    } catch (e) {
+      setError(backendError(e) || t('bulk.error')); setConfirmBulk(false)
+    } finally { setBulkBusy(false) }
+  }
+
+  // Pharmacist verification workflow: verify / reject / reset.
+  const setVerification = async (row, status) => {
+    setBusy(true); setError('')
+    try {
+      await api.patch(`/prescriptions/${row.id}/verify`, { verification_status: status })
+      await load()
+      // Keep the open view modal in sync if it is showing this prescription.
+      if (viewing && viewing.id === row.id) {
+        setViewing((v) => (v ? { ...v, verification_status: status } : v))
+      }
+    } catch (e) { setError(backendError(e) || t('medical.errSave')) } finally { setBusy(false) }
+  }
+
   const lineTotal = (it) => (Number(it.unit_price || 0) || 0) * (Number(it.quantity || 0) || 0)
 
   return (
@@ -126,23 +175,42 @@ export default function MedicalPage() {
         tabs={[
           { id: 'dashboard', label: t('medical.tabDashboard'), icon: 'chart' },
           { id: 'prescriptions', label: t('medical.tabPrescriptions'), icon: 'management' },
+          { id: 'batches', label: t('medical.tabBatches'), icon: 'tag' },
           { id: 'doctors', label: t('medical.tabDoctors'), icon: 'user' },
           { id: 'patients', label: t('medical.tabPatients'), icon: 'users' },
+          { id: 'profiles', label: t('pharmacy.tabProfiles'), icon: 'user' },
+          { id: 'catalog', label: t('pharmacy.tabCatalog'), icon: 'tag' },
+          { id: 'returns', label: t('pharmacy.tabReturns'), icon: 'management' },
+          { id: 'insurance', label: t('pharmacy.tabInsurance'), icon: 'management' },
+          { id: 'reports', label: t('pharmacy.tabReports'), icon: 'chart' },
         ]}
         active={tab}
         onChange={setTab}
       />
 
       {tab === 'dashboard' && <MedicalDashboard />}
+      {tab === 'batches' && <BatchesTab />}
       {tab === 'doctors' && <DoctorsTab />}
       {tab === 'patients' && <PatientsTab />}
+      {tab === 'profiles' && <PatientProfilesTab />}
+      {tab === 'catalog' && <CatalogTab />}
+      {tab === 'returns' && <ReturnsTab />}
+      {tab === 'insurance' && <InsuranceTab />}
+      {tab === 'reports' && <ReportsTab />}
 
       {tab === 'prescriptions' && (
         <>
-      {error && <div className="bg-crimson-50 text-crimson-700 rounded-xl px-4 py-3 text-sm">{error}</div>}
+      {error && <ErrorBanner message={error} />}
+
+      <BulkSelectionToolbar
+        {...sel.toolbarProps}
+        actions={[
+          { key: 'delete', label: t('bulk.delete'), icon: 'trash', tone: 'danger', onClick: () => setConfirmBulk(true) },
+        ]}
+      />
 
       {loading ? (
-        <Card className="grid place-items-center py-16 text-sm text-slate-400">{t('common.loading')}…</Card>
+        <Card><LoadingState /></Card>
       ) : rows.length === 0 ? (
         <Card><EmptyState label={t('medical.empty')} /></Card>
       ) : (
@@ -151,17 +219,20 @@ export default function MedicalPage() {
             <table className="min-w-full divide-y divide-slate-100">
               <thead>
                 <tr className="bg-slate-50 text-xs font-semibold uppercase tracking-wide text-slate-500">
+                  <th className="px-5 py-3 text-start w-10"><SelectionCheckbox {...sel.headerProps} label={t('bulk.selectAll')} /></th>
                   <th className="px-5 py-3 text-start">{t('medical.patient')}</th>
                   <th className="px-5 py-3 text-start">{t('medical.doctor')}</th>
                   <th className="px-5 py-3 text-start">{t('medical.items')}</th>
                   <th className="px-5 py-3 text-start">{t('medical.total')}</th>
                   <th className="px-5 py-3 text-start">{t('common.status')}</th>
+                  <th className="px-5 py-3 text-start">{t('medical.verification')}</th>
                   <th className="px-5 py-3 text-end">{t('common.actions')}</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
                 {rows.map((row) => (
-                  <tr key={row.id} className="hover:bg-slate-50/60">
+                  <tr key={row.id} className={`hover:bg-slate-50/60 ${sel.isSelected(row.id) ? 'bg-navy-50/60' : ''}`}>
+                    <td className="px-5 py-3"><SelectionCheckbox checked={sel.isSelected(row.id)} onChange={() => sel.toggle(row.id)} /></td>
                     <td className="px-5 py-3">
                       <p className="text-sm font-semibold text-slate-800">{row.patient_name}</p>
                       {row.patient_phone && <p className="text-xs text-slate-500">{row.patient_phone}</p>}
@@ -171,7 +242,39 @@ export default function MedicalPage() {
                     <td className="px-5 py-3 text-sm font-semibold text-slate-800">{fmt(row.total)}</td>
                     <td className="px-5 py-3"><StatusBadge value={row.status} /></td>
                     <td className="px-5 py-3">
+                      <span className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${VERIFICATION_BADGE[row.verification_status] || VERIFICATION_BADGE.unverified}`}>
+                        {t(`medical.${row.verification_status === 'unverified' ? 'unverified' : row.verification_status}`)}
+                      </span>
+                    </td>
+                    <td className="px-5 py-3">
                       <div className="flex items-center justify-end gap-2">
+                        {row.verification_status !== 'verified' && (
+                          <button
+                            onClick={() => setVerification(row, 'verified')}
+                            disabled={busy}
+                            className="rounded-lg bg-emerald-50 px-2 py-1 text-[11px] font-semibold text-emerald-700 ring-1 ring-emerald-200 hover:bg-emerald-100"
+                          >
+                            {t('medical.verify')}
+                          </button>
+                        )}
+                        {row.verification_status !== 'rejected' && (
+                          <button
+                            onClick={() => setVerification(row, 'rejected')}
+                            disabled={busy}
+                            className="rounded-lg bg-rose-50 px-2 py-1 text-[11px] font-semibold text-rose-700 ring-1 ring-rose-200 hover:bg-rose-100"
+                          >
+                            {t('medical.reject')}
+                          </button>
+                        )}
+                        {row.verification_status !== 'unverified' && (
+                          <button
+                            onClick={() => setVerification(row, 'unverified')}
+                            disabled={busy}
+                            className="rounded-lg bg-white px-2 py-1 text-[11px] font-semibold text-slate-600 ring-1 ring-slate-200 hover:bg-slate-50"
+                          >
+                            {t('medical.resetVerification')}
+                          </button>
+                        )}
                         <button onClick={() => setViewing(row)} className="rounded-lg bg-white p-1.5 text-slate-500 ring-1 ring-slate-200 hover:text-navy" aria-label={t('medical.view')}>
                           <Icon name="eye" className="h-4 w-4" />
                         </button>
@@ -253,7 +356,7 @@ export default function MedicalPage() {
               </div>
             </div>
 
-            {error && <p className="text-sm text-crimson-600 bg-crimson-50 rounded-lg px-3 py-2 mt-3">{error}</p>}
+            {error && <ErrorBanner message={error} className="mt-3" />}
             <div className="flex justify-end gap-2 mt-5">
               <GhostBtn type="button" onClick={() => setEditing(null)}>{t('common.cancel')}</GhostBtn>
               <PrimaryBtn type="submit" disabled={busy}>{busy ? t('common.saving') : t('medical.savePrescription')}</PrimaryBtn>
@@ -275,6 +378,12 @@ export default function MedicalPage() {
               <p><span className="text-slate-500">{t('medical.patient')}:</span> <span className="font-semibold">{viewing.patient_name}</span>{viewing.patient_phone ? ` · ${viewing.patient_phone}` : ''}</p>
               {viewing.doctor_name && <p><span className="text-slate-500">{t('medical.doctor')}:</span> {viewing.doctor_name}</p>}
               <p><span className="text-slate-500">{t('common.status')}:</span> <StatusBadge value={viewing.status} /></p>
+              <p>
+                <span className="text-slate-500">{t('medical.verification')}:</span>{' '}
+                <span className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${VERIFICATION_BADGE[viewing.verification_status] || VERIFICATION_BADGE.unverified}`}>
+                  {t(`medical.${viewing.verification_status === 'unverified' ? 'unverified' : viewing.verification_status}`)}
+                </span>
+              </p>
               <p className="text-slate-500 pt-2">{t('medical.medicines')}</p>
               <ul className="divide-y divide-slate-100 rounded-xl ring-1 ring-slate-200">
                 {(viewing.items || []).map((it, i) => (
@@ -297,6 +406,16 @@ export default function MedicalPage() {
       )}
         </>
       )}
+
+      <BulkConfirmModal
+        open={confirmBulk}
+        count={sel.selectedCount}
+        message={t('bulk.confirmDelete').replace('{count}', sel.selectedCount)}
+        busy={bulkBusy}
+        onCancel={() => setConfirmBulk(false)}
+        onConfirm={() => runBulk('delete')}
+      />
+      <BulkResultModal result={bulkResult} onClose={() => setBulkResult(null)} />
     </div>
   )
 }

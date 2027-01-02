@@ -9,7 +9,7 @@ const { api } = vi.hoisted(() => ({
 }))
 vi.mock('../api/client.js', () => ({ default: api }))
 vi.mock('../context/BusinessContext.jsx', () => ({
-  useBusiness: () => ({ businessType: 'catering' }),
+  useBusiness: () => ({ businessType: 'catering', activeModules: { events: true, advance_orders: true, bulk_menus: true } }),
 }))
 
 const wrap = (ui) => render(<LocaleProvider>{ui}</LocaleProvider>)

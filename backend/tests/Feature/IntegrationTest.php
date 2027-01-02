@@ -80,12 +80,20 @@ class IntegrationTest extends TestCase
             'purchase_price' => 50,
             'selling_price' => 100,
             'stock_quantity' => 10,
-            'image' => 'products/'.$type.'.png',
         ], $this->productFieldsFor($type), $extra));
 
         $resp->assertStatus(201)->assertJsonPath('success', true);
 
-        return $resp->json('data');
+        // L1 (security-reviewer, 2026-12-15): a client-supplied `image` string is
+        // no longer accepted by StoreProductRequest (the upload endpoint is the
+        // only way to set a product image). Set the path on the model directly so
+        // this test still verifies the image_url accessor end to end.
+        $data = $resp->json('data');
+        $product = \App\Models\Product::findOrFail($data['id']);
+        $product->update(['image' => 'products/'.$type.'.png']);
+        $data['image_url'] = $product->image_url;
+
+        return $data;
     }
 
     /**

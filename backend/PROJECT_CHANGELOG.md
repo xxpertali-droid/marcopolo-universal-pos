@@ -3,6 +3,449 @@
 > Significant modifications, newest first. Backend = `C:\Projects\backend`,
 > Frontend = `C:\Projects\pos-dashboard`.
 
+## 2027-01-01 (Phase 2 backend audit) — cross-business ownership guards + transaction fixes
+
+- **New trait helpers** in `app/Http/Controllers/Concerns/GuardsBusinessType.php`:
+  `assertItemsProductsInActiveBusiness`, `assertProductVariantInActiveBusiness`,
+  `assertCustomerIdInActiveBusiness`, `assertSupplierIdInActiveBusiness`,
+  `assertCategoryIdInActiveBusiness`. All follow the shared rule: NULL
+  `business_type` belongs everywhere; an explicit foreign tag → 403.
+- **Single-record routes now reject foreign records** (previously reachable by id):
+  Bakery recipes show/update/destroy + recipe index scoped through product;
+  bakery ovens/substitutions/overheads/labour-rates, discount rules, production
+  plans (run/status/destroy); cake orders show/update/status/payments/photo/destroy
+  + customer ownership; delivery riders update/destroy + delivery status via order;
+  electronics warranties/repairs/installments/trade-ins/parts + nested part
+  ownership; employees update; expenses destroy; garments tailoring
+  update/status/advance, gift vouchers store/void/redeem; hotel rate rules
+  update/destroy; inventory update/adjust (ownership via product); kitchen
+  stations list scoped + update/destroy; suppliers show/update/destroy;
+  wastages destroy; wholesale price tiers / bulk discounts / customer price lists
+  (CRUD + preview), credit reminder update; grocery shopping list item, deposit
+  return, shopping-list create references.
+- **Reference fields validated on create/update** (product/customer/supplier/
+  category/variant ids): quotations, held orders, service orders, recurring
+  invoices, wholesale sales orders, wholesale challans, catering menu templates,
+  catering packages, electronics bundles, garments lookbooks/bundles,
+  merchandising, garment pricing markdowns, garment production orders/purchase
+  plans, tailoring profiles.
+- **List scoping**: hotel guest-list report, restaurant layout upcoming
+  reservations, kitchen stations, wholesale customer price lists.
+- **Transactions**: modifier group create/update + option sync; garment markdown
+  apply/end; product serial create/delete + stock adjust; kitchen KOT status
+  writes (ticket + audit + mirrored items); restaurant reservation + table
+  status update.
+- **Regression tests**: `tests/Feature/CrossBusinessSingleRecordGuardTest.php`
+  (15 tests, 98 assertions). Full suite on isolated `karachi_food_test_audit2`:
+  **1257 passed (21199 assertions)**.
+- **Not changed (flagged)**: `WholesalePortalController::storeOrder` product
+  ownership (owned by concurrent security session); shared tables without
+  `business_type` (restaurant_tables, hotel_rooms, branches, etc.) remain
+  intentionally unscoped at row level; `tiers()`/`bulkDiscounts()` lists rely on
+  the `business_type` column with NULL = shared.
+
+## 2027-01-01 (functional testing, Phases 1–6) — password recovery + validation/FK fixes
+
+- **Password recovery (new, end-to-end):** `POST /api/v1/auth/forgot-password` and
+  `/api/v1/auth/reset-password` (throttle 6/min, generic response prevents email
+  enumeration, single-use token, revokes all Sanctum tokens on reset; reset link
+  points at the SPA via `ResetPassword::createUrlUsing` + `app.frontend_url`).
+  Frontend: `ForgotPassword` / `ResetPassword` components, `/forgot-password` and
+  `/reset-password` routes, "Forgot password?" link on Login, i18n keys in
+  en/romanUr/ur. Tests: `tests/Feature/PasswordRecoveryTest.php` (8),
+  `src/test/PasswordReset.test.jsx` (5).
+- **Config-load crash:** `config/cors.php` called `app()->environment('production')`
+  while configs load before the container's `env` binding exists; now reads
+  `env('APP_ENV', 'production')`.
+- **Category validation:** `CategoryController` store/update `business_type` list was
+  missing `electronics` and `garments`; now validated against `BusinessType::all()`.
+- **Users phone nullable:** migration `2027_01_01_000001_make_users_phone_nullable` —
+  creating a user without a phone (UI labels it optional) hit NOT NULL and returned
+  500; unique index preserved.
+- **Supplier delete guard:** deleting a supplier with purchases or supplier payment
+  batch items hit FK RESTRICT (500); `SupplierController::destroy` now returns 409
+  with a clear message.
+- **Functional test matrix (new):** `tests/Feature/Functional/` — `FunctionalTestCase`
+  + Phase1–Phase6 (63 tests) covering all 30 features across normal / invalid / empty /
+  permission / boundary / API / persistence / error dimensions. Final run: 71 passed
+  (633 assertions) on isolated DB; frontend 416 passed (69 files); build green.
+- **Note:** live `marcopolo_pos` DB is empty (0 users) — reset by a concurrent
+  session, not by this pass; live browser/API verification not possible.
+
+## 2027-01-01 (session 24) — final completion pass: security + branch-stock + i18n fixes
+
+- **Account security:**
+  - `UserController::update` — only the super owner may modify another super owner
+    account (previously an admin could reset the owner's password / deactivate it
+    without touching `role`); the last-active-admin guard now also covers status
+    changes; bulk deactivate skips self, super owners and the last active admin.
+  - New `EnsureUserIsActive` middleware (alias `active`) on both authenticated route
+    groups — a deactivated account's existing Sanctum token is rejected with 403
+    (login already blocked inactive users).
+  - Tests: `tests/Feature/SecurityAndStockFixTest.php` (new).
+- **Branch stock (`app/Models/Product.php`):**
+  - `availableAt()` — fractional availability rounded to 3 decimals; a branch with no
+    `branch_stock` row now draws from the warehouse pool (`warehouseAt()`) instead of
+    the global stock, so it can no longer sell another branch's allocation.
+  - `removeFromBranchStock()` — no longer subtracts reserved units twice (and returns
+    false when the branch has no row instead of dereferencing null).
+  - `adjustBranchStock()` — accepts `?int $branchId` (branch-less users move only the
+    global stock); fixes the `TypeError` in `ProductController::update`, which now also
+    records `branch_id` on the stock adjustment.
+- **General vertical:** `billing_type` and `service_duration_minutes` added to
+  `Product::$fillable` / casts and `StoreProductRequest` rules (were silently dropped).
+- **Seeders / git hygiene:** `DemoImageSeeder` never overwrites a user-uploaded image
+  (`DemoImageSeederTest` new); `DemoAccountSeeder` never writes the plaintext manifest
+  in production; `BusinessTypeDemoSeeder` uses strong deterministic passwords
+  (`DemoPeopleIsolationTest` new test); `.gitignore` now ignores the demo account
+  manifests and `__pycache__`.
+- **BackupTest (fails only in the complete suite):** root cause — every test process
+  used the shared `storage/app/backups`, and `BackupTest::tearDown()` deletes that
+  directory, so a concurrent `php artisan test` process wiped the zip work directory
+  (`ZipArchive::close()` failure). `BackupService::dir()` now honours
+  `config('backup.dir')` (env `BACKUP_DIR`), the `Backup::path` accessor resolves
+  through it, and `BackupTest::setUp()` isolates the directory per PID
+  (`storage/app/backups-test-<pid>`). Full-suite verification: BackupTest 24/24 passed
+  (snapshot run on isolated `karachi_food_test_audit`; see `VERIFICATION_REPORT.md` §17.1).
+- **Frontend (i18n):** `ProductForm` attribute labels use `productForm.attr.*`;
+  ProductGrid expired / low-stock / in-stock and the mobile cart Close are translated
+  (en / roman-ur / ur); garments tailoring status list includes `measuring`.
+- **Docs:** `CLAUDE.md` / `backend/CLAUDE.md` "No browser automation" statement
+  corrected (Playwright + Edge is available); `VERIFICATION_REPORT.md`,
+  `DEVELOPMENT_STATUS.md`, `SESSION_HANDOFF.md`, `TASK_TRACKER.md` updated.
+- **Incident (not a code change):** a subagent ran `php artisan migrate:fresh --force`
+  against the live `marcopolo_pos` DB at ~13:46 → 135 tables / 0 rows. Restore from
+  `backups/before_reset_20270101_004317.sql` is pending user approval (see
+  `SESSION_HANDOFF.md`).
+
+## 2027-01-01 — Product image audit/fix + role avatars (demo data)
+
+- **Full product image audit & fix:** manual visual review of all 1,014 sourced
+  Commons photos (45 contact sheets) → 491 rejected + 5 unconfirmed medical replaced;
+  518 relevant photos kept; **818 deterministic 800×800 neutral category placeholders**
+  (`scripts/build_placeholder_images.py`) now cover every rejected and previously
+  unsourced item → manifest 1,336 entries = 100% of catalog. `DemoImageSeeder` gained a
+  GD placeholder fallback for fresh checkouts (real photos still never faked). Applied
+  live via `php artisan demo:enrich --only=images` (1,336 applied, 0 missing).
+- **Role avatars:** new `DemoAvatarSeeder` + `scripts/build_role_avatars.py` /
+  `export_demo_users.php` assign 189 demo staff role-specific illustrated avatars
+  (`users.avatar` → `avatars/demo/user-<id>.jpg`; `demo:enrich --only=avatars`,
+  idempotent, never touches super_owner or self-uploaded avatars).
+- **Tests:** `DemoAvatarSeederTest` (new, 1 passed / 484 assertions);
+  `BatchSerialTest` FIFO fixture now uses relative future dates (was hardcoded
+  2026-12-31, which became expired on 2027-01-01) → 6 passed.
+- **Docs:** `deliverables/DEMO_DATA_FINAL_REPORT.md` rebuilt with image-audit and
+  avatar sections.
+
+
+## 2027-01-01 — Exhaustive practical verification fixes (11 verticals)
+
+- **`grocery/units` 500 fixed**: `UnitConversionService::DIMENSION_BASES` listed
+  both `pc` and `piece`; a pre-existing "Piece" unit (symbol `pc`) was missed by the
+  symbol-only existence check and a second "Piece" (symbol `piece`) was inserted →
+  `units_name_unique`. Canonical count units + name-aware existence check.
+  Regression: `GroceryModuleTest::test_grocery_units_endpoint_is_idempotent_with_a_preexisting_piece_unit`.
+- **`pharmacy/reports/purchase-analysis` + `supplier-performance` 500 fixed**:
+  queries filtered `purchases` by `pu.business_type`, a column that does not exist.
+  Now scoped via the supplier (untagged shared) / via purchase items' product type.
+  Regression: `MedicalReportGapTest::test_pharmacy_purchase_reports_do_not_query_a_missing_purchases_business_type_column`.
+- **Purchase → branch stock**: `PurchaseController` (store/receive/return),
+  `StockAdjustmentController::store`, `StockCountController` and
+  `WholesaleReturnController` now pass the branch to `Product::adjustStock`, so
+  `branch_stock` tracks purchased/returned units (sales validate via `availableAt`).
+  Regression: `BranchTest::test_purchase_receive_credits_the_receiving_branch_stock`.
+- **Frontend**: `BusinessContext` keeps `loading` true until the business snapshot
+  arrives, fixing a hard-reload redirect of module-gated vertical routes to the
+  dashboard; regression `requireModuleLoading.test.jsx`.
+- Verified: backend **1125 passed / 11074 assertions**; frontend **397 passed
+  (66 files)**; build green. 103 `QA-` marked test records created in the dev DB.
+
+## 2026-12-31 — Garments API isolation fix (variant-matrix endpoints)
+
+- Gated the five garments-specific variant-matrix endpoints with `module:garments_store`
+  (was the shared `module:variant_matrix`): `GET /garments/reports/size-color-sales`,
+  `GET /garments/variant-stock`, `POST /garments/products/{product}/variant-matrix`,
+  `POST /garments/variants/{variant}/stock`, `POST /garments/variants/{variant}/barcode`.
+  Retail shares `variant_matrix` but uses its own `/retail/products/{product}/variant-matrix`
+  and `/retail/reports/variant-stock`; it is now rejected (403) on the garments endpoints.
+- Regression tests: `GarmentsModuleTest::test_variant_matrix_garments_endpoints_are_isolated_to_garments_vertical`
+  and `RetailModuleTest::test_retail_uses_own_variant_matrix_and_cannot_reach_garments_variant_endpoints`;
+  corrected the stale "garments routes are universal" comment in `GarmentsModuleTest`.
+- Verified: backend 74 tests (GarmentsModule/RetailModule/GarmentsExpansion/ExpirySafety/ModuleGating)
+  pass; frontend vitest 396/396 pass.
+
+## 2026-12-31 — Final verification pass (browser QA, PDF check, isolation, deployment investigation)
+
+- Browser QA with Playwright + Edge over 14 routes: all clean (0 console errors /
+  warnings / HTTP errors / "demo" hits); interactions verified (sidebar nav, product
+  search, tabs, business-type dropdown with 11 options).
+- Fixed System Reset React key warning: `LocaleContext.t()` returns keyed Fragments
+  for React-node interpolation.
+- Renamed i18n key `auth.devDemoAccounts` → `auth.devAccounts`; rebuilt production
+  bundle has 0 "demo" occurrences.
+- Verified all 11 verticals' isolation via `Setting::activeBusinessScope()`:
+  each 100 products / 10 categories / 12 customers / 8 suppliers / 18 orders,
+  0 wrong-type and 0 NULL rows.
+- Verified both PDFs with PyMuPDF (27 + 11 pages; all 11 verticals + sections).
+- Frontend tests **395 passed (65 files)**; build green; frontend package rebuilt.
+- Logs: no live errors (`laravel.log` errors are old testing-env realtime 403 noise
+  and one tinker parse error).
+- Live deployment remains **NOT COMPLETED** (no server credentials/access configured).
+
+## 2026-12-31 — Final delivery: realistic fresh data, Demo-wording removal, PDFs
+
+- `BusinessTypeDemoSeeder` now emits **realistic Pakistani data with no "Demo" markers**:
+  per-vertical SKU prefixes (`RTL/GRC/RST/BAK/MED/HTL/CAT/WHL/ELE/GAR/GEN`),
+  `@marcopolo.pk` emails, real supplier business names, unique phone sequence,
+  realistic references/notes/descriptions, per-vertical device identifiers.
+- Fixed vertical scoping in the seeder: `prescriptions`/`catering_events` now carry
+  `business_type`; registers/shifts/devices/riders query only the current type.
+- `DemoDataController` user-facing messages renamed from "Demo data …" to "Sample data …".
+- Live DB: backup `backups/before_reset_20261231_212152.sql`, 14 additive migrations
+  applied, `demo:seed --all` → 11 verticals / 110 categories / 1,100 products /
+  132 customers / 88 suppliers / 198 orders / 110 purchases / 110 expenses.
+- Frontend: `auth.devDemoAccounts` label → "Dev accounts"; stale hotel module
+  assertion in `business.test.js` fixed.
+- Deliverables: `deliverables/MarcoPolo_POS_Business_Type_Module_Documentation.pdf`
+  (27 pp), `deliverables/MarcoPolo_POS_Client_Presentation_Briefing_Guide.pdf` (11 pp).
+- Tests: backend **1121 passed / 11046 assertions**, frontend **385 passed**, build green.
+- Live server deployment remains **NOT COMPLETED** (no server credentials configured).
+
+## 2026-12-31 — Duplicate businesses under a single Business Type (fixed)
+
+The demo dataset showed the **same named customer/supplier more than once under
+one business type** (e.g. `Tariq Javed`/hotel ×4, `Ahmed Raza`/wholesale ×4).
+
+**Root cause:** `BusinessTypeDemoSeeder::seedPeople()` sampled names with
+`array_rand()` (**with replacement**) from a 12-name pool, so repeated names per
+vertical were effectively guaranteed. Live DB confirmed 35 duplicate
+customer name+business_type groups (85 rows) and 15 supplier groups (31 rows);
+products, categories, branches, `settings` and `BusinessType::all()` were clean.
+
+**Fix:** the seeder now shuffles the name pool and assigns names sequentially
+(no replacement), guaranteeing unique names within each vertical (cross-vertical
+reuse stays isolated by the `business_type` tag).
+
+**Test:** added `test_demo_seeder_creates_uniquely_named_people_per_business_type`
+to `tests/Feature/DemoPeopleIsolationTest.php`. Verified RED (old code → 32
+duplicate customer groups) then GREEN (fixed code → 0). Related suite: 40 tests
+/ 1477 assertions pass. Existing duplicate demo rows were **left in place** per
+the no-delete constraint (they remain until a fresh demo reseed); the live DB was
+not modified.
+
+## 2026-12-31 — GENERAL business vertical completion
+
+The base POS (products, customers, suppliers, inventory, purchasing, sales,
+quotations, invoices, expenses, payments, staff, reports) is universal and
+shared; this adds the genuinely-missing, non-duplicative capabilities for a
+flexible general business, gated as general-only modules so other verticals are
+untouched.
+
+**Added** migrations `2026_12_31_000100_create_custom_field_tables`
+(`custom_field_definitions` + `custom_field_values` EAV, business-scoped),
+`2026_12_31_000101_create_service_orders_table`, `2026_12_31_000102_create_recurring_invoices_table`,
+`2026_12_31_000103_add_billing_type_to_products` (additive `billing_type` +
+`service_duration_minutes` on products).
+
+**Added** `CustomFieldController`, `ServiceOrderController`,
+`RecurringInvoiceController`, models `CustomFieldDefinition` / `CustomFieldValue` /
+`ServiceOrder` / `RecurringInvoice`, and shared services `SaleFromItemsService`
+(create-a-POS-order-from-line-items primitive) and `RecurringInvoiceService`
+(schedule generation + advance); `GenerateRecurringInvoices` command wired to
+`recurring:run` hourly in `routes/console.php`.
+
+**Modules** (BusinessType `general`): `service_orders`, `recurring_invoices`,
+`custom_fields`. Service orders support fixed / hourly / recurring billing and
+convert to a real invoice on completion; service lines never deduct physical
+stock (only a line referencing a tracked product does). Recurring invoices
+generate invoices automatically or on demand (day-of-month overflow-safe).
+Custom fields are validated server-side (required + select option whitelist) so
+custom configuration can never bypass financial/data validation.
+
+**Frontend** `GeneralPage.jsx` (Service Orders / Recurring Invoices / Custom
+Fields tabs) + route `/admin/general` (`module:service_orders`) + nav item;
+`ProductForm.jsx` surfaces `billing_type` / `service_duration_minutes` for the
+general vertical; `general.*` + `productForm.billing*` i18n keys added to
+en/romanUr/ur.
+
+**Tests** `GeneralBusinessVerticalTest` (12 tests): module gating, custom-field
+CRUD/validation/scoping, service-order totals (fixed + hourly), service-order
+convert without stock deduction + tracked-part deduction, business scoping,
+recurring generate/advance + `runDue` + monthly day-of-month snap.
+
+## 2026-12-31 — Garments / clothing vertical completion
+
+**Added** additive migration `2026_12_31_000002_garments_module_expansion`:
+`garment_sizes`, `garment_colors`, `garment_fabrics`, `garment_styles`,
+`garment_collections`, `garment_size_charts`,
+`customer_measurement_profiles`, `garment_alterations`, `garment_custom_orders`,
+`garment_order_payments`, `garment_seasonal_prices`, `garment_markdowns`,
+`garment_lookbooks`/`items`, `garment_outfit_bundles`/`items`,
+`garment_loyalty_tiers`, `garment_fabric_stocks`/`movements`,
+`garment_production_orders`/`items`, `garment_purchase_plans`/`items`,
+`garment_store_transfers`/`items`, `garment_commission_rules`/`records`,
+`garment_consignment_stocks`; nullable `collection_id`/`style_id`/`fabric_id`/
+`size_chart_id` on `products`, `discount_percent` on `product_variants`,
+tailoring extras (`fabric_id`, `style_id`, `measurement_profile_id`,
+`design_instructions`, `quantity`).
+
+**Added** `GarmentsCatalogController`, `GarmentsTailoringController`,
+`GarmentsPricingController`, `GarmentsMerchandisingController`,
+`GarmentsSupplyController`, `GarmentsReportController`,
+`GarmentCommissionService`; extended `GarmentsController` (variant stock +
+barcode, tailoring design/measurements/payment ledger) and `ProductController`
+(variant barcode lookup). New `garments_store` module flag + `discounts_enabled`
+flag for garments; `OrderController` applies variant markdowns and records
+garment commissions; POS preselects a scanned variant.
+
+**Tests** `GarmentsExpansionTest` 15 passed / 181 assertions; related backend
+batch (Garments, ProductVariant, PosOrder, CrossBusinessOrderIsolation,
+BusinessTypeIsolation, BusinessCatalogSeeder, ModuleGating, ProductCatalog) 120
+passed; frontend 381 passed (62 files); build green.
+
+## 2026-12-31 — Wholesale finalisation (weighted cost, commission GL, reminders, portal accounts, reservations)
+
+**Added** migration `2026_12_31_000003_wholesale_finalisation`:
+`customers.portal_password/portal_last_login_at`,
+`distributor_commissions.posted_at/posted_reference`, `products.avg_cost`,
+`branch_stock.reserved_quantity`.
+
+**Added** `WeightedAverageCostService` (purchase receipt updates moving average
+cost; reports/valuation use `Product::costPrice()`), commission status flow with
+general-ledger posting (Commission Expense / Commission Payable / Cash),
+reminder delivery (email + in-app notification), portal password accounts +
+login, BranchStock stock reservations for open shipments, quotation → sales
+order conversion and shipment → delivery challan. Frontend actions for reminder
+send, portal password, challan, distributor create, quotation convert and
+customer payments.
+
+## 2026-12-31 — Wholesale / distribution vertical completion
+
+**Added** additive migration `2026_12_31_000002_wholesale_module_expansion`:
+`territories`, `vehicles`, `product_price_tiers`, `customer_price_lists`,
+`bulk_discounts`, `sales_orders`, `sales_order_items`, `sales_order_shipments`,
+`sales_order_shipment_items`, `sales_returns`, `sales_return_items`,
+`distributor_commissions`, `credit_reminders`; customer fields (is_distributor,
+distributor_commission_percent, territory_id, credit_hold, portal_token),
+`products.distributor_price`, salesman (email, territory_id, monthly_target),
+route (territory_id, day_of_week, vehicle_id), ledger `due_date`.
+
+**Added** `WholesalePricingService` (customer list → tier → bulk discount →
+price level → group discount, validity periods; wired into `Customer::priceFor`
+and POS `linePricing`), `WholesaleDistributionService` (sales orders, partial
+fulfilment/backorders, picking/packing/dispatch/delivery/invoice/AR),
+`WholesaleCreditService` (limits, hold, due dates, aging, reminders, outstanding),
+`WholesaleCommissionService`; controllers for pricing, network, orders, credit,
+returns, inventory, reports and the token B2B portal; batch-aware stock transfers.
+OrderController now enforces credit hold and records distributor commissions.
+
+**Tests** `WholesaleExpansionTest` 10 + `WholesaleModuleTest` 7 = 17 passed /
+176 assertions; frontend 377 passed; build green.
+
+## 2026-12-31 — Catering & event management vertical expansion
+
+**Added** additive migration `2026_12_31_000001_catering_module_expansion`:
+`catering_venues`, `catering_packages`, `catering_event_quotes` (immutable
+versioned quotations), `catering_event_milestones`, `catering_event_costs`,
+`catering_event_recipes`, `catering_production_plans`/`items`,
+`catering_event_reservations`, `catering_consumptions`, `catering_leftovers`,
+`catering_event_invoices`, `catering_event_refunds`, `catering_event_contracts`;
+nullable `customer_id`/`venue_id`/`package_id`/`converted_order_id`/
+`completed_at`/`stock_deducted_at` on `catering_events`;
+`catering_equipment_issues.rental_charge`; `catering_deliveries.scheduled_at/cost/status`.
+
+**Added** `CateringCostingService` (cost breakdown + profitability + quotation
+snapshots + ingredient-need explosion); controllers for venues, packages,
+quotations, milestones, contracts, costing, production/reservations/consumption/
+leftovers, invoices, refunds and the 10-section catering report. Event update
+snapshots a quotation version when guest/menu/pricing changes; `complete`
+deducts stock exactly once; convert is idempotent. Catering now enables the
+`recipes` module for recipe scaling.
+
+**Frontend** — new catering tabs: Calendar, Packages & Venues, Costing & Quotes,
+Production, Billing, Reports; package selector in the event form; i18n keys.
+
+**Tests** — `CateringModuleExpansionTest` 7 (110 assertions; includes linked venue
+rental cost in costing); catering-related suites 64 passed; frontend 373 passed; build green.
+
+**Follow-up** — linked venue rental cost flows into costing; event form selects a
+managed venue + customer; Reports page has a Customer Event History panel.
+
+## 2026-12-28 — Medical / Pharmacy vertical completion
+
+**Added** additive migration `2026_12_28_000100_pharmacy_vertical_completion`:
+pharmacy catalog metadata on `products` (generic_medicine_id, active_ingredient_id,
+dosage_form_id, medicine_strength, manufacturer, requires_cold_chain,
+storage_requirement, dosage_instructions, pack_size); batch fields
+(manufacturing_date, selling_price, storage_requirement, requires_cold_chain,
+location, quarantined_at, quarantine_reason, recall_notice_id, supplier_id,
+branch_id); `users.is_pharmacist`/`pharmacist_license`; `pos_orders.pharmacist_id`/
+`prescription_id`; prescription fields (patient_id, attachment, issued_date,
+valid_until, refills_authorized, refills_used, is_repeat_allowed, pharmacist_id);
+supplier verification fields; controlled-drug register fields (pharmacist_id,
+prescription_no, batch_number, patient_id_no); new tables: generic_medicines,
+active_ingredients, dosage_forms, patients, dosage_records, medicine_returns/
+items, medicine_alternatives, drug_interactions, temperature_records,
+stock_recalls, insurance_providers, insurance_claims.
+
+**Added** `PharmacyGuard` (single medical-only dispensing-safety gate):
+prescription-required/controlled need a valid verified prescription that includes
+the medicine; expired stock blocked by the `pharmacy_block_expired_sales` rule;
+optional `pharmacy_require_pharmacist`; interaction warnings are reference-only
+and never block. Wired into `OrderController::createSale` (no-op outside medical).
+
+**Added** controllers: `PharmacyCatalogController` (generics/ingredients/dosage
+forms/alternatives/interactions), `PatientController` (sensitive PII restricted —
+clinical fields admin/manager only, mutations manager/admin), `PharmacyPosController`
+(medicine search by brand/generic/barcode, sellable FEFO batches, pre-dispense
+check), `PharmacyBatchController` (quarantine/release, cold-chain temperature
+log, stock recall notices, batch traceability), `MedicineReturnController`
+(restock only when the lot is still sellable; expired/recalled written off),
+`InsuranceController` (providers + claims), `PharmacyReportController` (10 reports:
+medicine sales, batch inventory, expiry, supplier performance, purchase analysis,
+prescription sales, stock movement, profitability, valuation, controlled register).
+
+**Changed** `ProductBatchController` accepts the new batch fields (validates
+manufacturing ≤ expiry); `SupplierController` accepts licence fields + verify
+endpoint; `PrescriptionController` adds attachment upload/download, refill
+authorisation, dosage records and patient link; `SettingsController` registers the
+three pharmacy flags; `BusinessType` adds the pharmacy flags (medical only).
+FEFO excludes quarantined lots alongside recalled/expired.
+
+**Frontend**: `PharmacyPosBar` on the POS (prescription picker, patient/prescriber
+identity, pharmacist, dispense check with blocking errors + interaction warnings +
+alternatives); MedicalPage new tabs: Patient profiles, Catalog, Returns, Insurance,
+Reports; i18n keys ×3 locales.
+
+**Tests**: `PharmacyVerticalTest` (20 tests, 125 assertions) — catalogs, patients,
+batches (manufacturing/quarantine/cold-chain/recall/trace), prescriptions
+(dosage/refill/attachment), supplier verification, medicine returns, insurance,
+POS search/dispense-check, and the sale-flow safety gate. Related suites
+(MedicalModule, ExpirySafety, Prescription, BatchRecall, BatchSerial,
+CrossBusinessOrderIsolation, Settings, Purchase, SupplierStatement) — 99 passed.
+Frontend 363 passed; build green.
+
+## 2026-12-28 — Bakery production engine + vertical audit
+
+**Fixed** `StatsController::verticalDashboard()` querying the non-existent
+`wastages.date` column (bakery dashboard 500) → now `entry_date`, scoped to the
+active business. Fixed stale `BakeryModuleTest` wastage gate expectation
+(restaurant intentionally has `wastage`).
+
+**Added** additive migration `2026_12_28_000003_add_bakery_production_engine`
+(recipe_versions, ovens, production_orders/items/stages/reservations/consumptions/
+wastages, bakery_substitutions/overheads/labour_rates/production_costs; nullable
+columns on production_batches/cake_orders/wastages/products/recipes/recipe_ingredients).
+
+**Added** `ProductionEngineService` implementing the full production workflow
+(order → availability → reserve → start → stages → consume → wastage → complete →
+batch → finished goods → POS → profitability), partial/failed handling, duplicate
+deduction prevention, and cost snapshotting. `BakeryProductionController`,
+`BakeryConfigController`, 9 new bakery reports, cake-order customisation +
+production scheduling, recipe versions. Frontend Production / Cake Orders / Reports
+tabs. Tests: `BakeryProductionEngineTest` (16 tests) — full suite 967 passed /
+9859 assertions; frontend 359 passed; build green.
+
 ## 2026-12-15 — Security fix: cashier group now excludes self-registered customers (C1) + refund no longer leaks exception text (H1)
 
 **Security.** A security-review pass found a CRITICAL authorization bypass: the

@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Models\Customer;
+use App\Models\Setting;
 use App\Models\Supplier;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -26,7 +27,7 @@ class AgingReportTest extends TestCase
 
     private function customerWithEntries(float $balance, array $entries): Customer
     {
-        $c = Customer::create(['name' => 'Cust '.rand(100, 999), 'phone' => '+10000001'.rand(100, 999), 'balance' => $balance]);
+        $c = Customer::create(['name' => 'Cust '.rand(100, 999), 'phone' => '+1'.substr(md5(uniqid('', true)), 0, 16), 'balance' => $balance]);
         foreach ($entries as $e) {
             DB::table('customer_ledger_entries')->insert([
                 'customer_id' => $c->id, 'type' => $e['type'], 'amount' => $e['amount'],
@@ -78,7 +79,7 @@ class AgingReportTest extends TestCase
     public function test_payables_are_aged(): void
     {
         $admin = $this->admin();
-        $s = Supplier::create(['name' => 'Sup '.rand(100, 999), 'phone' => '+10000001'.rand(100, 999), 'payable' => 80]);
+        $s = Supplier::create(['name' => 'Sup '.rand(100, 999), 'phone' => '+1'.substr(md5(uniqid('', true)), 0, 16), 'payable' => 80]);
         DB::table('supplier_ledger_entries')->insert([
             'supplier_id' => $s->id, 'type' => 'purchase', 'amount' => 80,
             'balance_after' => 80, 'created_at' => now()->subDays(45), 'updated_at' => now()->subDays(45),
@@ -89,6 +90,35 @@ class AgingReportTest extends TestCase
             ->assertOk()
             ->assertJsonPath('data.payables.totals.total', 80)
             ->assertJsonPath('data.payables.rows.0.days_31_60', 80);
+    }
+
+    public function test_aging_is_scoped_to_the_active_business(): void
+    {
+        Setting::set('business_type', 'restaurant');
+        $admin = $this->admin();
+
+        // Active-business customer with 100 outstanding.
+        $mine = Customer::create(['name' => 'Mine', 'phone' => '+1'.substr(md5(uniqid('', true)), 0, 16), 'balance' => 100, 'business_type' => 'restaurant']);
+        DB::table('customer_ledger_entries')->insert([
+            'customer_id' => $mine->id, 'type' => 'sale', 'amount' => 100, 'balance_after' => 100,
+            'created_at' => now()->subDays(10), 'updated_at' => now()->subDays(10),
+        ]);
+
+        // Other-business customer with 500 outstanding — must be excluded.
+        $theirs = Customer::create(['name' => 'Theirs', 'phone' => '+1'.substr(md5(uniqid('', true)), 0, 16), 'balance' => 500, 'business_type' => 'grocery']);
+        DB::table('customer_ledger_entries')->insert([
+            'customer_id' => $theirs->id, 'type' => 'sale', 'amount' => 500, 'balance_after' => 500,
+            'created_at' => now()->subDays(10), 'updated_at' => now()->subDays(10),
+        ]);
+
+        // Other-business supplier payable — must be excluded.
+        $otherSupplier = Supplier::create(['name' => 'Other Sup', 'phone' => '+1'.substr(md5(uniqid('', true)), 0, 16), 'payable' => 700, 'business_type' => 'grocery']);
+
+        $this->actingAs($admin, 'sanctum')
+            ->getJson('/api/v1/reports/aging')
+            ->assertOk()
+            ->assertJsonPath('data.receivables.totals.total', 100)
+            ->assertJsonPath('data.payables.totals.total', 0);
     }
 
     public function test_aging_is_admin_only(): void

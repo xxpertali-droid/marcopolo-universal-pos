@@ -1,7 +1,7 @@
 {
-  "name": "MarcoPolo POS",
+  "name": "MarcoPolo POS — Universal Business Suite",
   "short_name": "MarcoPolo",
-  "description": "Point-of-sale system for Pakistani businesses",
+  "description": "Universal POS & Business Management System — retail, restaurant, bakery, pharmacy, hotel, catering and more on one platform.",
   "start_url": "/",
   "display": "standalone",
   "background_color": "#f4f5f7",

@@ -1,11 +1,17 @@
 import { useCallback, useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import api from '../../api/client.js'
-import { Card, PageHeader, TableShell, EmptyState, fmt, thCls, tdCls, inputCls, labelCls, PrimaryBtn, GhostBtn } from '../../components/ui.jsx'
+import { Card, PageHeader, TableShell, EmptyState, fmt, thCls, tdCls, inputCls, labelCls, PrimaryBtn, GhostBtn, ErrorBanner } from '../../components/ui.jsx'
 import { Icon } from '../../icons.jsx'
 import { useLocale } from '../../i18n/LocaleContext.jsx'
 import { useCurrency } from '../../utils/currency.js'
 import { formatDateTime } from '../../utils/date.js'
+import { useSelectableTable } from '../../hooks/useSelectableTable.js'
+import { SelectionCheckbox } from '../../components/SelectionCheckbox.jsx'
+import { BulkSelectionToolbar } from '../../components/BulkSelectionToolbar.jsx'
+import { BulkConfirmModal } from '../../components/BulkConfirmModal.jsx'
+import { BulkResultModal } from '../../components/BulkResultModal.jsx'
+import { bulk } from '../../utils/bulkApi.js'
 
 const dt = (iso) => (iso ? formatDateTime(iso, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : '—')
 
@@ -22,6 +28,11 @@ export default function HeldOrdersPage() {
   const [editing, setEditing] = useState(null) // held order being edited
   const [confirmDelete, setConfirmDelete] = useState(null)
   const [busy, setBusy] = useState(false)
+  const [confirmBulk, setConfirmBulk] = useState(false)
+  const [bulkBusy, setBulkBusy] = useState(false)
+  const [bulkResult, setBulkResult] = useState(null)
+
+  const sel = useSelectableTable({ rows, getId: (h) => h.id })
 
   const load = useCallback(async (p = 1) => {
     setLoading(true)
@@ -55,6 +66,18 @@ export default function HeldOrdersPage() {
     } finally { setBusy(false) }
   }
 
+  const runBulk = async () => {
+    setBulkBusy(true); setError('')
+    try {
+      const res = await bulk('held-orders', sel.selectedIds, 'delete')
+      sel.clear(); setConfirmBulk(false)
+      setBulkResult(res.data.data)
+      await load(page)
+    } catch (e) {
+      setError(e.response?.data?.message || t('bulk.error')); setConfirmBulk(false)
+    } finally { setBulkBusy(false) }
+  }
+
   const saveEdit = async (e) => {
     e.preventDefault()
     setBusy(true); setError('')
@@ -80,36 +103,45 @@ export default function HeldOrdersPage() {
     <div className="space-y-6">
       <PageHeader title={t('nav.heldOrders')} subtitle={t('held.subtitle')} />
 
-      {error && <div className="bg-crimson-50 text-crimson-700 rounded-xl px-4 py-3 text-sm">{error}</div>}
+      {error && <ErrorBanner message={error} />}
+
+      <BulkSelectionToolbar
+        {...sel.toolbarProps}
+        actions={[
+          { key: 'delete', label: t('bulk.delete'), icon: 'trash', tone: 'danger', onClick: () => setConfirmBulk(true) },
+        ]}
+      />
 
       <TableShell>
         <thead>
           <tr className="border-b border-slate-100 bg-slate-50/60">
+            <th className={`${thCls} w-10`}><SelectionCheckbox {...sel.headerProps} label={t('bulk.selectAll')} /></th>
             <th className={thCls}>{t('held.heldAt')}</th>
             <th className={thCls}>{t('held.cashier')}</th>
             <th className={thCls}>{t('held.customer')}</th>
-            <th className={`${thCls} text-right`}>{t('orders.items')}</th>
-            <th className={`${thCls} text-right`}>{t('common.total')}</th>
+            <th className={`${thCls} text-end`}>{t('orders.items')}</th>
+            <th className={`${thCls} text-end`}>{t('common.total')}</th>
             <th className={thCls}>{t('common.notes')}</th>
-            <th className={`${thCls} text-right`}>{t('common.actions')}</th>
+            <th className={`${thCls} text-end`}>{t('common.actions')}</th>
           </tr>
         </thead>
         <tbody className="divide-y divide-slate-100">
           {rows.map((h) => (
-            <tr key={h.id} className="hover:bg-slate-50">
+            <tr key={h.id} className={`hover:bg-slate-50 ${sel.isSelected(h.id) ? 'bg-navy-50/60' : ''}`}>
+              <td className={tdCls}><SelectionCheckbox checked={sel.isSelected(h.id)} onChange={() => sel.toggle(h.id)} /></td>
               <td className={`${tdCls} text-slate-500 whitespace-nowrap`}>{dt(h.held_at)}</td>
               <td className={`${tdCls} font-medium text-slate-900`}>{h.cashier || '—'}</td>
               <td className={`${tdCls} text-slate-600`}>{h.customer || t('held.walkIn')}</td>
-              <td className={`${tdCls} text-right`}>{h.items_count}</td>
-              <td className={`${tdCls} text-right font-bold`}>{fmt(h.total)}</td>
+              <td className={`${tdCls} text-end`}>{h.items_count}</td>
+              <td className={`${tdCls} text-end font-bold`}>{fmt(h.total)}</td>
               <td className={`${tdCls} text-slate-500 max-w-[180px] truncate`}>{h.notes || '—'}</td>
-              <td className={`${tdCls} text-right whitespace-nowrap`}>
-                <button onClick={() => setDetail(h)} className="text-xs font-semibold text-slate-500 hover:underline mr-3">{t('common.view')}</button>
-                <button onClick={() => resumeInPos(h.id)} className="text-xs font-semibold text-navy hover:underline mr-3">{t('held.resume')}</button>
-                <button onClick={() => setEditing(h)} className="text-xs font-semibold text-navy hover:underline mr-3">{t('common.edit')}</button>
+              <td className={`${tdCls} text-end whitespace-nowrap`}>
+                <button onClick={() => setDetail(h)} className="text-xs font-semibold text-slate-500 hover:underline me-3">{t('common.view')}</button>
+                <button onClick={() => resumeInPos(h.id)} className="text-xs font-semibold text-navy hover:underline me-3">{t('held.resume')}</button>
+                <button onClick={() => setEditing(h)} className="text-xs font-semibold text-navy hover:underline me-3">{t('common.edit')}</button>
                 {confirmDelete === h.id ? (
                   <>
-                    <button onClick={() => destroy(h.id)} disabled={busy} className="text-xs font-semibold text-crimson-600 mr-2">{t('common.confirm')}</button>
+                    <button onClick={() => destroy(h.id)} disabled={busy} className="text-xs font-semibold text-crimson-600 me-2">{t('common.confirm')}</button>
                     <button onClick={() => setConfirmDelete(null)} className="text-xs text-slate-500">{t('common.cancel')}</button>
                   </>
                 ) : (
@@ -143,16 +175,16 @@ export default function HeldOrdersPage() {
             <TableShell>
               <thead>
                 <tr className="border-b border-slate-100 bg-slate-50/60">
-                  <th className={thCls}>{t('common.product')}</th><th className={`${thCls} text-right`}>{t('held.qty')}</th><th className={`${thCls} text-right`}>{t('common.price')}</th><th className={`${thCls} text-right`}>{t('held.line')}</th>
+                  <th className={thCls}>{t('common.product')}</th><th className={`${thCls} text-end`}>{t('held.qty')}</th><th className={`${thCls} text-end`}>{t('common.price')}</th><th className={`${thCls} text-end`}>{t('held.line')}</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
                 {(detail.items || []).map((it, i) => (
                   <tr key={i}>
                     <td className={`${tdCls} font-medium text-slate-800`}>{it.name}</td>
-                    <td className={`${tdCls} text-right`}>{it.quantity}</td>
-                    <td className={`${tdCls} text-right`}>{fmt(it.unit_price)}</td>
-                    <td className={`${tdCls} text-right font-semibold`}>{fmt(it.line_total)}</td>
+                    <td className={`${tdCls} text-end`}>{it.quantity}</td>
+                    <td className={`${tdCls} text-end`}>{fmt(it.unit_price)}</td>
+                    <td className={`${tdCls} text-end font-semibold`}>{fmt(it.line_total)}</td>
                   </tr>
                 ))}
               </tbody>
@@ -188,12 +220,12 @@ export default function HeldOrdersPage() {
                       const items = editing.items.map((x, xi) => (xi === i ? { ...x, quantity: e.target.value } : x))
                       setEditing({ ...editing, items })
                     }}
-                    className={inputCls + ' w-24 text-right'}
+                    className={inputCls + ' w-24 text-end'}
                   />
                 </div>
               ))}
             </div>
-            {error && <p className="text-sm text-crimson-600 bg-crimson-50 rounded-lg px-3 py-2 mb-3">{error}</p>}
+            {error && <ErrorBanner message={error} className="mb-3" />}
             <div className="flex justify-end gap-2">
               <GhostBtn type="button" onClick={() => setEditing(null)}>{t('common.cancel')}</GhostBtn>
               <PrimaryBtn type="submit" disabled={busy}>{busy ? t('held.saving') : t('held.saveChanges')}</PrimaryBtn>
@@ -201,6 +233,16 @@ export default function HeldOrdersPage() {
           </div>
         </form>
       )}
+
+      <BulkConfirmModal
+        open={confirmBulk}
+        count={sel.selectedCount}
+        message={t('bulk.confirmDelete').replace('{count}', sel.selectedCount)}
+        busy={bulkBusy}
+        onCancel={() => setConfirmBulk(false)}
+        onConfirm={runBulk}
+      />
+      <BulkResultModal result={bulkResult} onClose={() => setBulkResult(null)} />
     </div>
   )
 }

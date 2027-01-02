@@ -3,15 +3,19 @@
 namespace App\Http\Controllers\Api\V1;
 
 use App\Http\Controllers\Concerns\GuardsBusinessType;
+use App\Http\Controllers\Concerns\HandlesBulkActions;
 use App\Http\Controllers\Controller;
 use App\Models\Deal;
 use App\Models\Setting;
 use Illuminate\Http\Request;
+use Illuminate\Support\Collection;
+use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 
 class DealController extends Controller
 {
     use GuardsBusinessType;
+    use HandlesBulkActions;
 
     public function index(Request $request)
     {
@@ -36,6 +40,8 @@ class DealController extends Controller
 
     public function show(Deal $deal)
     {
+        $this->assertInActiveBusiness($deal);
+
         return response()->json([
             'success' => true,
             'message' => 'Deal retrieved',
@@ -74,7 +80,9 @@ class DealController extends Controller
 
     public function update(Request $request, Deal $deal)
     {
-        $data = $this->validateDeal($request);
+        $this->assertInActiveBusiness($deal);
+
+        $data = $this->validateDeal($request, $deal->id);
 
         foreach ($data['items'] ?? [] as $item) {
             $this->assertProductIdInActiveBusiness((int) $item['product_id']);
@@ -104,12 +112,32 @@ class DealController extends Controller
 
     public function destroy(Deal $deal)
     {
+        $this->assertInActiveBusiness($deal);
+
         $deal->delete();
 
         return response()->json([
             'success' => true,
             'message' => 'Deal deleted',
         ]);
+    }
+
+    /**
+     * Bulk deal actions (admin only). Scoped to the active business type.
+     * Supported actions: delete, activate, deactivate, edit.
+     */
+    public function bulk(Request $request)
+    {
+        return $this->bulkAction($request, Deal::query(), [
+            'delete' => fn (Collection $rows) => $this->bulkDelete($rows),
+            'activate' => fn (Collection $rows) => $rows->each->update(['is_active' => true])->count(),
+            'deactivate' => fn (Collection $rows) => $rows->each->update(['is_active' => false])->count(),
+            'edit' => fn (Collection $rows) => $this->bulkEditAction($request, $rows, [
+                'price' => ['type' => 'number'],
+                'is_active' => ['type' => 'bool'],
+                'sort_order' => ['type' => 'number'],
+            ]),
+        ], 'deals');
     }
 
     private function syncItems(Deal $deal, array $items): void
@@ -123,10 +151,12 @@ class DealController extends Controller
         }
     }
 
-    private function validateDeal(Request $request): array
+    private function validateDeal(Request $request, ?int $exceptId = null): array
     {
         return $request->validate([
-            'name' => 'required|string|max:150',
+            'name' => ['required', 'string', 'max:150', Rule::unique('deals', 'name')
+                ->where(fn ($q) => $q->where('business_type', Setting::activeBusinessType()))
+                ->ignore($exceptId)],
             'description' => 'nullable|string|max:1000',
             'price' => 'required|numeric|min:0',
             'is_active' => 'nullable|boolean',

@@ -20,8 +20,12 @@ class Promotion extends Model
         'business_type',
         'type',
         'target_id',
+        'kind',
         'discount_type',
         'discount_value',
+        'buy_qty',
+        'get_qty',
+        'min_quantity',
         'start_date',
         'end_date',
         'is_active',
@@ -29,10 +33,16 @@ class Promotion extends Model
 
     protected $casts = [
         'discount_value' => 'decimal:2',
+        'buy_qty' => 'integer',
+        'get_qty' => 'integer',
+        'min_quantity' => 'integer',
         'start_date' => 'date',
         'end_date' => 'date',
         'is_active' => 'boolean',
     ];
+
+    /** Promotion kinds: standard percent/fixed, buy-X-get-Y, quantity-tier discount. */
+    public const KINDS = ['standard', 'bogo', 'quantity_tier'];
 
     /**
      * Promotions currently in force (active + within their date window).

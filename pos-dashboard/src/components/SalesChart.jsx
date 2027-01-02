@@ -5,25 +5,28 @@ const H = 220
 const P = 24
 
 import { formatMoney, useCurrency } from '../utils/currency.js'
+import { useLocale } from '../i18n/LocaleContext.jsx'
 
 const fmt = formatMoney
 
-export default function SalesChart({ data }) {
+export default function SalesChart({ data, subtitle }) {
   useCurrency()
+  const { t } = useLocale()
   const [hover, setHover] = useState(null)
   const hasData = Array.isArray(data) && data.length > 0 && data.some((d) => Number(d.value) > 0)
+  const caption = subtitle ?? t('salesChart.revenuePerDay')
 
   if (!hasData) {
     return (
-      <section className="bg-white rounded-2xl p-5 shadow-card ring-1 ring-slate-200/70">
-        <div className="flex items-center justify-between mb-4">
+      <section className="bg-white rounded-2xl p-6 shadow-card ring-1 ring-slate-200/70">
+        <div className="flex items-center justify-between mb-5">
           <div>
-            <h2 className="font-semibold">Sales — Last 7 Days</h2>
-            <p className="text-xs text-slate-500">Revenue per day</p>
+            <h2 className="text-base font-bold tracking-tight text-slate-900">{t('salesChart.title')}</h2>
+            <p className="text-xs text-slate-500 mt-0.5">{caption}</p>
           </div>
         </div>
         <div className="h-[180px] grid place-items-center text-sm text-slate-400">
-          No sales yet this week.
+          {t('salesChart.empty')}
         </div>
       </section>
     )
@@ -51,12 +54,15 @@ export default function SalesChart({ data }) {
   }
 
   return (
-    <section className="bg-white rounded-2xl p-5 shadow-card ring-1 ring-slate-200/70">
-      <div className="flex items-center justify-between mb-4">
+    <section className="bg-white rounded-2xl p-6 shadow-card ring-1 ring-slate-200/70">
+      <div className="flex items-center justify-between mb-5">
         <div>
-          <h2 className="font-semibold">Sales — Last 7 Days</h2>
-          <p className="text-xs text-slate-500">Revenue per day</p>
+          <h2 className="text-base font-bold tracking-tight text-slate-900">{t('salesChart.title')}</h2>
+          <p className="text-xs text-slate-500 mt-0.5">{caption}</p>
         </div>
+        <span className="inline-flex items-center gap-1.5 rounded-full bg-slate-100 px-2.5 py-1 text-[11px] font-semibold text-slate-600 ring-1 ring-inset ring-slate-200/70">
+          {t('salesChart.last7Days')}
+        </span>
       </div>
 
       <div className="relative">
@@ -80,7 +86,7 @@ export default function SalesChart({ data }) {
               x2={W - P}
               y1={H - P - (H - P * 2) * f}
               y2={H - P - (H - P * 2) * f}
-              stroke="#e2e8f0"
+              stroke="#eef1f8"
               strokeDasharray="4 4"
             />
           ))}
@@ -90,7 +96,7 @@ export default function SalesChart({ data }) {
             d={line}
             fill="none"
             stroke="#ef3e38"
-            strokeWidth="2.5"
+            strokeWidth="2.75"
             strokeLinecap="round"
             strokeLinejoin="round"
           />
@@ -100,15 +106,16 @@ export default function SalesChart({ data }) {
               key={p.day}
               cx={p.x}
               cy={p.y}
-              r={hover?.day === p.day ? 5 : 3.5}
+              r={hover?.day === p.day ? 5.5 : 3.5}
               fill={hover?.day === p.day ? '#d92f29' : '#fff'}
               stroke="#ef3e38"
               strokeWidth="2"
+              style={{ transition: 'r 0.12s' }}
             />
           ))}
 
           {pts.map((p) => (
-            <text key={p.day} x={p.x} y={H - 6} textAnchor="middle" fontSize="11" fill="#64748b">
+            <text key={p.day} x={p.x} y={H - 6} textAnchor="middle" fontSize="11" fill="#94a3b8" fontWeight="500">
               {p.day}
             </text>
           ))}

@@ -3,11 +3,14 @@
 namespace App\Http\Controllers\Api\V1;
 
 use App\Http\Controllers\Controller;
+use App\Http\Controllers\Concerns\HandlesBulkActions;
 use App\Models\RestaurantTable;
 use Illuminate\Http\Request;
+use Illuminate\Support\Collection;
 
 class RestaurantTableController extends Controller
 {
+    use HandlesBulkActions;
     public function index(Request $request)
     {
         $per = min(max((int) $request->input('per_page', 20), 1), 100);
@@ -49,8 +52,11 @@ class RestaurantTableController extends Controller
             'name' => 'required|string|max:150',
             'code' => 'nullable|string|max:50|unique:restaurant_tables,code',
             'capacity' => 'nullable|integer|min:1',
-            'status' => 'nullable|in:available,occupied,reserved,cleaning',
+            'status' => 'nullable|in:'.implode(',', RestaurantTable::STATUSES),
             'floor' => 'nullable|string|max:100',
+            'section' => 'nullable|string|max:100',
+            'position_x' => 'nullable|integer|min:0',
+            'position_y' => 'nullable|integer|min:0',
             'is_active' => 'nullable|boolean',
         ]);
 
@@ -77,8 +83,11 @@ class RestaurantTableController extends Controller
             'name' => 'required|string|max:150',
             'code' => 'nullable|string|max:50|unique:restaurant_tables,code,'.$restaurantTable->id,
             'capacity' => 'nullable|integer|min:1',
-            'status' => 'nullable|in:available,occupied,reserved,cleaning',
+            'status' => 'nullable|in:'.implode(',', RestaurantTable::STATUSES),
             'floor' => 'nullable|string|max:100',
+            'section' => 'nullable|string|max:100',
+            'position_x' => 'nullable|integer|min:0',
+            'position_y' => 'nullable|integer|min:0',
             'is_active' => 'nullable|boolean',
         ]);
 
@@ -145,6 +154,27 @@ class RestaurantTableController extends Controller
         ]);
     }
 
+    /**
+     * Bulk table actions (admin). Scoped to the active business type; tables are
+     * platform-level rows (no business_type column) so the scope is skipped.
+     * Supported actions: delete, activate, deactivate, edit (capacity / floor /
+     * status / is_active), set-status.
+     */
+    public function bulk(Request $request)
+    {
+        return $this->bulkAction($request, RestaurantTable::query(), [
+            'delete' => fn (Collection $rows) => $this->bulkDelete($rows),
+            'activate' => fn (Collection $rows) => $this->bulkSetActive($rows, true),
+            'deactivate' => fn (Collection $rows) => $this->bulkSetActive($rows, false),
+            'edit' => fn (Collection $rows) => $this->bulkEditAction($request, $rows, [
+                'capacity' => ['type' => 'number'],
+                'floor' => ['type' => 'string'],
+                'status' => ['type' => 'string'],
+                'is_active' => ['type' => 'bool'],
+            ]),
+        ], 'tables', null);
+    }
+
     private function present(RestaurantTable $t): array
     {
         return [
@@ -154,6 +184,9 @@ class RestaurantTableController extends Controller
             'capacity' => $t->capacity,
             'status' => $t->status,
             'floor' => $t->floor,
+            'section' => $t->section,
+            'position_x' => $t->position_x,
+            'position_y' => $t->position_y,
             'is_active' => (bool) $t->is_active,
             'created_at' => $t->created_at,
             'updated_at' => $t->updated_at,

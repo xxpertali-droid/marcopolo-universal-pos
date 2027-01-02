@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { render, screen, fireEvent, waitFor } from '@testing-library/react'
+import { MemoryRouter } from 'react-router-dom'
 import { applyCurrencyConfig } from '../utils/currency.js'
 import { LocaleProvider } from '../i18n/LocaleContext.jsx'
 import SettingsPage from '../pages/admin/SettingsPage.jsx'
@@ -81,7 +82,7 @@ beforeEach(() => {
 
 describe('SettingsPage load (live payload reproduction)', () => {
   it('renders loaded fields and never shows "Failed to load settings"', async () => {
-    render(<LocaleProvider><SettingsPage /></LocaleProvider>)
+    render(<MemoryRouter><LocaleProvider><SettingsPage /></LocaleProvider></MemoryRouter>)
     const nameInput = await screen.findByDisplayValue('Marcopolo Media')
     expect(nameInput).toBeInTheDocument()
     expect(screen.queryByText(/Failed to load settings/i)).not.toBeInTheDocument()
@@ -99,7 +100,7 @@ describe('SettingsPage load (live payload reproduction)', () => {
       if (url === '/settings') return Promise.resolve(settingsIndex)
       return Promise.resolve({ data: { data: {} } })
     })
-    render(<LocaleProvider><SettingsPage /></LocaleProvider>)
+    render(<MemoryRouter><LocaleProvider><SettingsPage /></LocaleProvider></MemoryRouter>)
     expect(await screen.findByText(/Unauthorized - insufficient permissions/i)).toBeInTheDocument()
     expect(screen.queryByText(/Failed to load settings/i)).not.toBeInTheDocument()
   })
@@ -112,14 +113,14 @@ describe('SettingsPage load (live payload reproduction)', () => {
       if (url === '/settings') return Promise.resolve(settingsIndex)
       return Promise.resolve({ data: { data: {} } })
     })
-    render(<LocaleProvider><SettingsPage /></LocaleProvider>)
+    render(<MemoryRouter><LocaleProvider><SettingsPage /></LocaleProvider></MemoryRouter>)
     expect(await screen.findByText(/not in the expected format/i)).toBeInTheDocument()
     expect(screen.queryByText(/Failed to load settings/i)).not.toBeInTheDocument()
   })
 
   it('saves the loaded business/printer/currency settings with the exact payload the backend validates', async () => {
     api.put.mockResolvedValue({ data: { success: true, message: 'Settings updated successfully', data: {} } })
-    render(<LocaleProvider><SettingsPage /></LocaleProvider>)
+    render(<MemoryRouter><LocaleProvider><SettingsPage /></LocaleProvider></MemoryRouter>)
     // Wait for the form to load from the live payload.
     await screen.findByDisplayValue('Marcopolo Media')
     // The Save button (on the active "business" tab).
@@ -131,7 +132,10 @@ describe('SettingsPage load (live payload reproduction)', () => {
     expect(payload.business_address).toBe('Karachi Pakistan')
     expect(payload.business_phone).toBe('03152275905')
     expect(payload.business_email).toBe('abc@gmail.com')
-    expect(payload.currency).toBe('PKR')
+    // The display currency is only sent when the admin explicitly changes it —
+    // a plain save (no currency touched) leaves it to the backend, which
+    // auto-derives it from the detected country (never a manual override).
+    expect(payload.currency).toBeUndefined()
     expect(payload.base_currency).toBe('PKR')
     expect(payload.invoice_prefix).toBe('POS-')
     expect(payload.receipt_width).toBe('58')

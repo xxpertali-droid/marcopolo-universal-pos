@@ -185,6 +185,34 @@ class NotificationSubscriber
         );
     }
 
+    /**
+     * A manual stock adjustment moved an unusual amount. High priority so an
+     * admin can review it promptly; deduped per product + day so repeated edits
+     * do not spam.
+     */
+    public function onUnusualStockAdjustment(\App\Events\UnusualStockAdjustment $e): void
+    {
+        $signed = ($e->change > 0 ? '+' : '') . $e->change;
+        NotificationService::notifyAdmins(
+            'low_stock',
+            'Unusual stock adjustment',
+            "{$e->product->name}: {$e->before} → {$e->after} ({$signed}) · {$e->type}" . ($e->reason ? " · {$e->reason}" : ''),
+            [
+                'product_id' => $e->product->id,
+                'sku' => $e->product->sku,
+                'before' => $e->before,
+                'after' => $e->after,
+                'change' => $e->change,
+                'type' => $e->type,
+                'reason' => $e->reason,
+                'target_url' => '/admin/stock-history',
+            ],
+            'high',
+            null,
+            'unusual-stock-' . $e->product->id . '-' . now()->toDateString(),
+        );
+    }
+
     public function subscribe($events): void
     {
         $events->listen(SaleCompleted::class, [self::class, 'onSaleCompleted']);
@@ -196,5 +224,6 @@ class NotificationSubscriber
         $events->listen(LowStockDetected::class, [self::class, 'onLowStockDetected']);
         $events->listen(UserAccountChanged::class, [self::class, 'onUserAccountChanged']);
         $events->listen(ProductExpiringDetected::class, [self::class, 'onProductExpiringDetected']);
+        $events->listen(\App\Events\UnusualStockAdjustment::class, [self::class, 'onUnusualStockAdjustment']);
     }
 }

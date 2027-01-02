@@ -25,8 +25,8 @@ class NotificationTest extends TestCase
     private function user(string $role, ?int $branchId = null): User
     {
         return User::create([
-            'name' => ucfirst($role), 'email' => $role.'-'.rand(1000, 9999).'@notify.local',
-            'phone' => '+1000'.rand(100000, 999999),
+            'name' => ucfirst($role), 'email' => $role.'-'.substr(md5(uniqid('', true)), 0, 16).'@notify.local',
+            'phone' => '+1'.substr(md5(uniqid('', true)), 0, 16),
             'password' => Hash::make('password123'), 'role' => $role, 'status' => 'active',
             'branch_id' => $branchId,
         ]);
@@ -62,6 +62,22 @@ class NotificationTest extends TestCase
         $this->assertStringContainsString('New sale', $notifications->first()->title);
 
         // The cashier (who made the sale) does not get a notification they don't own.
+        $this->assertSame(0, UserNotification::where('user_id', $cashier->id)->count());
+    }
+
+    public function test_super_owner_receives_admin_notifications(): void
+    {
+        $admin = $this->user('admin');
+        $superOwner = $this->user('super_owner');
+        $cashier = $this->user('cashier');
+
+        $this->sale($cashier, $this->product());
+
+        // A super_owner ranks above admin (RoleHierarchy) and must receive the
+        // same admin notifications — this is the regression that made the
+        // platform owner see "You're all caught up" while every admin had them.
+        $this->assertSame(1, UserNotification::where('user_id', $admin->id)->where('type', 'sale')->count());
+        $this->assertSame(1, UserNotification::where('user_id', $superOwner->id)->where('type', 'sale')->count());
         $this->assertSame(0, UserNotification::where('user_id', $cashier->id)->count());
     }
 

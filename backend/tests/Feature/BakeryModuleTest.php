@@ -488,6 +488,27 @@ class BakeryModuleTest extends TestCase
         $this->assertEquals(100.0, (float) $item->line_total);
     }
 
+    public function test_bakery_dashboard_reports_wastage_today_without_sql_error(): void
+    {
+        $admin = $this->admin();
+        $bread = $this->product(['name' => 'Bread', 'purchase_price' => 40, 'stock_quantity' => 20]);
+
+        // Record today's wastage (uses the real `entry_date` column).
+        $this->actingAs($admin, 'sanctum')
+            ->postJson('/api/v1/wastages', [
+                'product_id' => $bread->id,
+                'quantity' => 2,
+                'reason' => 'unsold',
+            ])->assertStatus(201);
+
+        // The bakery dashboard must not crash with "Unknown column 'date'".
+        $response = $this->actingAs($admin, 'sanctum')
+            ->getJson('/api/v1/stats')
+            ->assertOk();
+
+        $this->assertSame(1, (int) $response->json('data.vertical.wastage_today'));
+    }
+
     // ---- 6. Bakery reports ------------------------------------------------
 
     public function test_recipe_cost_report_shows_unit_cost_and_margin(): void
@@ -604,7 +625,16 @@ class BakeryModuleTest extends TestCase
             ->getJson('/api/v1/wastages')
             ->assertOk();
 
+        // `wastage` is enabled for BOTH bakery (fresh-stock write-offs) and
+        // restaurant (kitchen food waste), so a restaurant is allowed. It is
+        // NOT enabled for a vertical without a kitchen, e.g. hotel — the
+        // isolation gate still blocks that.
         Setting::set('business_type', 'restaurant');
+        $this->actingAs($admin, 'sanctum')
+            ->getJson('/api/v1/wastages')
+            ->assertOk();
+
+        Setting::set('business_type', 'hotel');
         $this->actingAs($admin, 'sanctum')
             ->getJson('/api/v1/wastages')
             ->assertStatus(403);

@@ -61,7 +61,12 @@
 - Restaurant: `restaurant_tables`, **`restaurant_reservations` (added
   2026-12-06)**, `restaurant_categories`, `restaurant_category`,
   `menu_categories`, `menu_items`.
-- Bakery: `recipes` → `recipe_ingredients`, `production_batches`.
+- Bakery: `recipes` → `recipe_ingredients` (+ `recipe_versions` /
+  `recipe_version_ingredients`), `production_batches`, `production_orders` →
+  `production_order_items` / `production_stages` / `production_reservations` /
+  `production_consumptions` / `production_wastages`, `bakery_production_costs`,
+  `ovens`, `bakery_substitutions`, `bakery_overheads`, `bakery_labour_rates`,
+  `cake_orders` → `cake_order_payments`, `wastages`, `bakery_discount_rules`.
 - Medical: `prescriptions`.
 - Hotel: `hotel_rooms`, `hotel_reservations`, `hotel_folios`.
 - Catering: `catering_events`.

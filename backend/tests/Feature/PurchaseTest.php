@@ -18,7 +18,7 @@ class PurchaseTest extends TestCase
     private function user(string $role): User
     {
         return User::create([
-            'name' => ucfirst($role), 'email' => $role.'@purchase.local', 'phone' => '+1000'.rand(100000, 999999),
+            'name' => ucfirst($role), 'email' => $role.'@purchase.local', 'phone' => '+1'.substr(md5(uniqid('', true)), 0, 16),
             'password' => Hash::make('password123'), 'role' => $role, 'status' => 'active',
         ]);
     }
@@ -206,6 +206,34 @@ class PurchaseTest extends TestCase
         ])->assertStatus(401);
     }
 
+    /**
+     * Regression: a purchase whose line total exceeds Rs 99,999,999.99 must not
+     * fail with SQLSTATE[22003] "Out of range value for column 'subtotal'".
+     * decimal(10,2) capped money at ~100M; widened to decimal(12,2) so large
+     * wholesale/catering purchases (unit_cost × quantity) persist.
+     */
+    public function test_purchase_accepts_line_total_beyond_100_million(): void
+    {
+        $admin = $this->user('admin');
+        Sanctum::actingAs($admin);
+        $supplier = Supplier::create(['name' => 'Bulk Co.', 'phone' => '+1000111000']);
+        $product = $this->product(stock: 5);
+
+        // 150,000 units × 1,000 = 150,000,000 — past the old decimal(10,2) cap.
+        $r = $this->postJson('/api/v1/purchases', [
+            'supplier_id' => $supplier->id,
+            'items' => [['product_id' => $product->id, 'quantity' => 150000, 'unit_cost' => 1000]],
+            'paid_amount' => 0,
+            'reference' => 'PUR-BULK',
+        ]);
+
+        $r->assertStatus(201)
+            ->assertJsonPath('data.subtotal', '150000000.00')
+            ->assertJsonPath('data.total', '150000000.00');
+        $this->assertDatabaseHas('purchases', ['reference' => 'PUR-BULK', 'subtotal' => '150000000.00', 'total' => '150000000.00']);
+        $this->assertDatabaseHas('purchase_items', ['purchase_id' => $r->json('data.id'), 'quantity' => 150000, 'unit_cost' => '1000.00', 'line_total' => '150000000.00']);
+    }
+
     public function test_index_filters_purchases_by_supplier(): void
     {
         Sanctum::actingAs($this->user('admin'));
@@ -218,5 +246,48 @@ class PurchaseTest extends TestCase
         $r = $this->getJson('/api/v1/purchases?supplier_id='.$s1->id);
         $r->assertStatus(200)->assertJsonPath('data.meta.total', 1);
         $this->assertSame($s1->id, $r->json('data.items.0.supplier.id'));
+    }
+
+    /**
+     * M2: the purchase list is business-scoped. A purchase whose items reference
+     * another business's products must never surface in this business's list.
+     */
+    public function test_purchase_index_is_scoped_to_active_business(): void
+    {
+        \App\Models\Setting::set('business_type', 'restaurant');
+        $admin = $this->user('admin');
+        Sanctum::actingAs($admin);
+        $supplier = Supplier::create(['name' => 'Fresh Co.', 'phone' => '+1000111000']);
+        $product = $this->product();
+        $this->postJson('/api/v1/purchases', [
+            'supplier_id' => $supplier->id,
+            'items' => [['product_id' => $product->id, 'quantity' => 2, 'unit_cost' => 2.00]],
+            'paid_amount' => 0,
+        ])->assertStatus(201);
+
+        // A grocery purchase (leftover from another period) must not surface.
+        $groCat = Category::create(['name' => 'Gro', 'slug' => 'gro']);
+        $groProduct = Product::create([
+            'category_id' => $groCat->id, 'name' => 'GroItem', 'sku' => 'GROP-'.substr(md5(uniqid('', true)), 0, 12),
+            'selling_price' => 10, 'purchase_price' => 2, 'stock_quantity' => 5,
+            'low_stock_threshold' => 1, 'is_active' => true, 'business_type' => 'grocery',
+        ]);
+        $groPurchase = \App\Models\Purchase::create([
+            'supplier_id' => $supplier->id, 'user_id' => $admin->id,
+            'reference' => 'GRO-PUR', 'subtotal' => 4, 'tax' => 0, 'expenses' => 0,
+            'total' => 4, 'paid_amount' => 0, 'credit_amount' => 4,
+            'status' => 'partial', 'purchase_date' => now()->toDateString(),
+        ]);
+        \App\Models\PurchaseItem::create([
+            'purchase_id' => $groPurchase->id, 'product_id' => $groProduct->id,
+            'product_name' => 'GroItem', 'quantity' => 2, 'received_quantity' => 0,
+            'unit_cost' => 2, 'line_total' => 4,
+        ]);
+
+        $r = $this->getJson('/api/v1/purchases?per_page=100');
+        $r->assertStatus(200);
+        $refs = collect($r->json('data.items'))->pluck('reference')->all();
+        $this->assertNotContains('GRO-PUR', $refs);
+        $this->assertSame(1, $r->json('data.meta.total'));
     }
 }

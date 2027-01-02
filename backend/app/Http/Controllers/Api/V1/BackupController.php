@@ -56,6 +56,12 @@ class BackupController extends Controller
 
         $scope = $data['scope'] ?? 'full';
 
+        // A full backup is a long synchronous job (zipping the database dump and
+        // uploaded files). On a large install or a busy server it can exceed
+        // PHP's default 30s max_execution_time and abort mid-way with a 500, so
+        // lift the limit for this request only.
+        @set_time_limit(0);
+
         try {
             $backup = $this->service->create('manual', $scope, $request->user()->id, 'Manual backup');
             app(AuditService::class)->log('backup.created', $request->user()->id, ['scope' => $scope, 'size' => $backup->size_bytes], 'Backup created', Backup::class, $backup->id);
@@ -177,6 +183,71 @@ class BackupController extends Controller
         return response()->json([
             'success' => true,
             'message' => 'Backup deleted successfully',
+        ]);
+    }
+
+    /**
+     * Bulk-delete backups. Each record is deleted independently inside a
+     * transaction; per-record failures are reported rather than aborting the
+     * whole batch. Idempotent via a client `request_id`.
+     */
+    public function bulk(Request $request)
+    {
+        $data = $request->validate([
+            'ids' => 'required|array|min:1|max:100',
+            'ids.*' => 'required|integer',
+            'action' => 'required|string|in:delete',
+            'request_id' => 'nullable|string|max:64',
+        ]);
+
+        $ids = array_values(array_unique(array_map('intval', $data['ids'])));
+
+        if (! empty($data['request_id'])) {
+            $prior = \Illuminate\Support\Facades\Cache::get('bulk.result.'.$data['request_id']);
+            if ($prior !== null) {
+                return response()->json(['success' => true, 'message' => 'Bulk action already applied (idempotent replay).', 'data' => $prior]);
+            }
+        }
+
+        $rows = Backup::whereIn('id', $ids)->get();
+        if ($rows->count() !== count($ids)) {
+            $found = $rows->pluck('id')->all();
+            $missing = array_values(array_diff($ids, $found));
+            return response()->json([
+                'success' => false,
+                'message' => 'Some selected backups could not be found.',
+                'data' => ['missing' => $missing],
+            ], 404);
+        }
+
+        $processed = 0;
+        $failed = 0;
+        $errors = [];
+
+        \Illuminate\Support\Facades\DB::transaction(function () use ($rows, $request, &$processed, &$failed, &$errors) {
+            foreach ($rows as $row) {
+                try {
+                    $filename = $row->filename;
+                    $this->service->destroy($row);
+                    app(AuditService::class)->log('backup.deleted', $request->user()->id, ['filename' => $filename], 'Backup deleted (bulk)', Backup::class, $row->id);
+                    $processed++;
+                } catch (\Throwable $e) {
+                    $failed++;
+                    $errors[] = "Backup #{$row->id}: {$e->getMessage()}";
+                }
+            }
+        });
+
+        $result = ['processed' => $processed, 'failed' => $failed, 'skipped' => [], 'errors' => $errors];
+
+        if (! empty($data['request_id'])) {
+            \Illuminate\Support\Facades\Cache::put('bulk.result.'.$data['request_id'], $result, now()->addHours(1));
+        }
+
+        return response()->json([
+            'success' => true,
+            'message' => "Deleted {$processed} backup(s)." . ($failed ? " {$failed} failed." : ''),
+            'data' => $result,
         ]);
     }
 

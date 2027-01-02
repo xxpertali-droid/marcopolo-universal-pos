@@ -7,9 +7,9 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class Branch extends Model
 {
-    protected $fillable = ['name', 'code', 'address', 'phone', 'is_active'];
+    protected $fillable = ['name', 'code', 'address', 'phone', 'is_active', 'is_warehouse'];
 
-    protected $casts = ['is_active' => 'boolean'];
+    protected $casts = ['is_active' => 'boolean', 'is_warehouse' => 'boolean'];
 
     public function users(): HasMany
     {

@@ -3,6 +3,7 @@
 namespace App\Console\Commands;
 
 use Database\Seeders\BusinessTypeDemoSeeder;
+use Database\Seeders\SuperOwnerSeeder;
 use Illuminate\Console\Command;
 use App\Support\BusinessType;
 
@@ -14,6 +15,12 @@ class SeedDemoData extends Command
 
     public function handle(): int
     {
+        // Always guarantee the platform owner exists — demo seeding wipes
+        // business data but must never leave the install without a super_owner
+        // (otherwise the Super Admin cannot change the business type and the
+        // Platform nav group stays hidden). Idempotent and non-destructive.
+        app(SuperOwnerSeeder::class)->run();
+
         $type = $this->argument('type');
         $all = (bool) $this->option('all');
 

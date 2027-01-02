@@ -27,40 +27,71 @@ class Product extends Model
         'brand_id',
         'unit_id',
         'business_type',
+        'device_condition',
         'name',
         'sku',
         'barcode',
+        'plu',
+        'food_type',
+        'storage_type',
+        'shelf_life_days',
+        'batch_tracking',
         'description',
         'image',
         'emoji',
         'purchase_price',
+        'avg_cost',
         'selling_price',
         'wholesale_price',
+        'distributor_price',
         'min_order_qty',
         'is_weighable',
         'weight_value',
         'is_loose',
         'perishable',
         'generic_name',
+        'generic_medicine_id',
+        'active_ingredient_id',
+        'dosage_form_id',
+        'medicine_strength',
+        'manufacturer',
+        'requires_cold_chain',
+        'storage_requirement',
+        'dosage_instructions',
+        'pack_size',
         'dosage_strength',
         'is_controlled',
         'prescription_required',
         'kitchen_station_id',
         'season',
+        'collection_id',
+        'style_id',
+        'fabric_id',
+        'size_chart_id',
         'is_clearance',
         'discount_percent',
         'loyalty_points',
         'stock_quantity',
         'tracks_stock',
+        'billing_type',
+        'service_duration_minutes',
         'low_stock_threshold',
         'expiry_date',
+        'shelf_life_days',
+        'is_seasonal',
+        'season_name',
+        'is_packaging',
+        'is_semi_finished',
+        'production_stage',
         'is_active',
     ];
 
     protected $casts = [
         'purchase_price' => 'decimal:2',
+        'avg_cost' => 'decimal:4',
         'selling_price' => 'decimal:2',
         'wholesale_price' => 'decimal:2',
+        'distributor_price' => 'decimal:2',
         'weight_value' => 'decimal:3',
         'discount_percent' => 'decimal:2',
         'is_weighable' => 'boolean',
@@ -68,7 +99,17 @@ class Product extends Model
         'perishable' => 'boolean',
         'is_controlled' => 'boolean',
         'prescription_required' => 'boolean',
+        'requires_cold_chain' => 'boolean',
+        'generic_medicine_id' => 'integer',
+        'active_ingredient_id' => 'integer',
+        'dosage_form_id' => 'integer',
         'tracks_stock' => 'boolean',
+        'service_duration_minutes' => 'integer',
+        'batch_tracking' => 'boolean',
+        'shelf_life_days' => 'integer',
+        'is_seasonal' => 'boolean',
+        'is_packaging' => 'boolean',
+        'is_semi_finished' => 'boolean',
         'is_clearance' => 'boolean',
         'is_active' => 'boolean',
         'min_order_qty' => 'integer',
@@ -81,6 +122,15 @@ class Product extends Model
     protected $appends = ['image_url', 'available_stock'];
 
     protected $saleBranchId = null;
+
+    /**
+     * Serialized "effectively unlimited" availability for a non-inventory
+     * service. `availableAt()` returns PHP_INT_MAX so validation never refuses a
+     * service; this smaller sentinel is what actually reaches clients, so it is
+     * a safe JS number (Number.MAX_SAFE_INTEGER ~ 9e15) and can never render as
+     * a precision-mangled huge digit string in the catalog.
+     */
+    public const UNLIMITED_AVAILABLE_STOCK = 999999;
 
     public function category(): BelongsTo
     {
@@ -114,6 +164,30 @@ class Product extends Model
     public function brand(): BelongsTo
     {
         return $this->belongsTo(Brand::class);
+    }
+
+    /**
+     * The generic / molecule group this medicine belongs to (pharmacy).
+     */
+    public function genericMedicine(): BelongsTo
+    {
+        return $this->belongsTo(GenericMedicine::class, 'generic_medicine_id');
+    }
+
+    /**
+     * The active ingredient / salt (pharmacy; used by interaction reference data).
+     */
+    public function activeIngredient(): BelongsTo
+    {
+        return $this->belongsTo(ActiveIngredient::class, 'active_ingredient_id');
+    }
+
+    /**
+     * The dosage form (tablet / capsule / syrup / injection ...).
+     */
+    public function dosageForm(): BelongsTo
+    {
+        return $this->belongsTo(DosageForm::class, 'dosage_form_id');
     }
 
     public function unit(): BelongsTo
@@ -165,6 +239,11 @@ class Product extends Model
         return $this->hasMany(ProductBatch::class);
     }
 
+    public function priceTiers(): HasMany
+    {
+        return $this->hasMany(ProductPriceTier::class);
+    }
+
     public function serials(): HasMany
     {
         return $this->hasMany(ProductSerial::class);
@@ -183,6 +262,17 @@ class Product extends Model
     public function branchStock(): HasMany
     {
         return $this->hasMany(BranchStock::class);
+    }
+
+    /**
+     * Cost used for COGS / valuation: the weighted-average cost when tracked,
+     * otherwise the product's purchase price.
+     */
+    public function costPrice(): float
+    {
+        $avg = (float) $this->avg_cost;
+
+        return $avg > 0 ? $avg : (float) $this->purchase_price;
     }
 
     public function isLowStock(): bool
@@ -263,7 +353,10 @@ class Product extends Model
     public function availableAt(?int $branchId): float
     {
         if (! $this->tracksStock()) {
-            return PHP_INT_MAX;
+            // A service has no countable on-hand stock; report a large-but-safe
+            // number so validation never refuses it yet the value survives JSON
+            // round-trips and JS parsing without precision loss.
+            return self::UNLIMITED_AVAILABLE_STOCK;
         }
 
         if (! $branchId) {
@@ -276,7 +369,18 @@ class Product extends Model
             $row = BranchStock::where('branch_id', $branchId)->where('product_id', $this->id)->first();
         }
 
-        return $row ? (float) $row->quantity : (float) $this->stock_quantity;
+        if ($row) {
+            // Round to the 3-decimal storage precision: a float subtraction such
+            // as 2.3 - 0.3 must not reject an exact fractional sale.
+            return round(max(0, (float) $row->quantity - (float) $row->reserved_quantity), 3);
+        }
+
+        // The branch has no allocation of its own: it may only draw on the
+        // warehouse pool (global stock minus what is allocated to other
+        // branches), never on stock already allocated to another branch.
+        // When nothing is allocated anywhere, warehouseAt() equals the global
+        // stock, so the legacy behaviour is preserved.
+        return $this->warehouseAt();
     }
 
     /**
@@ -305,9 +409,16 @@ class Product extends Model
      */
     public function warehouseAt(): float
     {
-        $allocated = (float) BranchStock::where('product_id', $this->id)->sum('quantity');
+        // Use the already-eager-loaded branch allocations when available — this
+        // method is reached from the `available_stock` accessor for every product
+        // in a catalog response, so a per-product SUM query would be an N+1.
+        if ($this->relationLoaded('branchStock')) {
+            $allocated = (float) $this->branchStock->sum('quantity');
+        } else {
+            $allocated = (float) BranchStock::where('product_id', $this->id)->sum('quantity');
+        }
 
-        return max(0, (float) $this->stock_quantity - $allocated);
+        return round(max(0, (float) $this->stock_quantity - $allocated), 3);
     }
 
     /**
@@ -346,6 +457,7 @@ class Product extends Model
         StockAdjustment::create([
             'product_id' => $this->id,
             'user_id' => $userId,
+            'branch_id' => $branchId,
             'type' => $type,
             'quantity_change' => round($after - $before, 3),
             'stock_before' => $before,
@@ -368,8 +480,14 @@ class Product extends Model
     /**
      * Mirror a stock change onto a branch's allocation (see adjustStock).
      */
-    public function adjustBranchStock(int $branchId, float $change): void
+    public function adjustBranchStock(?int $branchId, float $change): void
     {
+        // A branch-less user (HQ admin / super owner) moves only the global
+        // stock; there is no branch allocation to mirror the change onto.
+        if (! $branchId) {
+            return;
+        }
+
         $row = BranchStock::where('branch_id', $branchId)->where('product_id', $this->id)->first();
 
         if ($row) {
@@ -387,12 +505,14 @@ class Product extends Model
     /**
      * Add stock to a branch's allocation (used by stock transfers).
      */
-    public function addToBranchStock(int $branchId, int $quantity): void
+    public function addToBranchStock(int $branchId, float $quantity): void
     {
+        $quantity = round($quantity, 3);
         $row = BranchStock::where('branch_id', $branchId)->where('product_id', $this->id)->first();
 
         if ($row) {
-            $row->increment('quantity', $quantity);
+            $row->quantity = round((float) $row->quantity + $quantity, 3);
+            $row->save();
         } else {
             BranchStock::create([
                 'branch_id' => $branchId,
@@ -406,16 +526,26 @@ class Product extends Model
      * Remove stock from a branch's allocation. Returns false if the branch
      * does not hold enough stock to satisfy the request.
      */
-    public function removeFromBranchStock(int $branchId, int $quantity): bool
+    public function removeFromBranchStock(int $branchId, float $quantity): bool
     {
+        $quantity = round($quantity, 3);
         $row = BranchStock::where('branch_id', $branchId)->where('product_id', $this->id)->first();
-        $available = $row ? (int) $row->quantity : 0;
 
-        if ($available < $quantity) {
+        if (! $row) {
             return false;
         }
 
-        $row->decrement('quantity', $quantity);
+        $available = round(max(0, (float) $row->quantity - (float) $row->reserved_quantity), 3);
+
+        if ($available + 0.000001 < $quantity) {
+            return false;
+        }
+
+        // Only the on-hand quantity moves; reserved_quantity is untouched.
+        // (Subtracting `available` here would silently remove the reserved
+        // units from the allocation as well.)
+        $row->quantity = max(0, round((float) $row->quantity - $quantity, 3));
+        $row->save();
 
         return true;
     }

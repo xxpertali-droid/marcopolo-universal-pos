@@ -2,18 +2,21 @@
 
 namespace Database\Seeders;
 
+use Database\Seeders\Concerns\ResolvesSeederCredential;
 use Illuminate\Database\Console\Seeds\WithoutModelEvents;
 use Illuminate\Database\Seeder;
 
 class AdminSeeder extends Seeder
 {
+    use ResolvesSeederCredential;
+
     /**
      * Run the database seeds.
      */
     public function run(): void
     {
         $adminEmail = env('ADMIN_EMAIL', 'admin@karachifood.com');
-        $adminPassword = env('ADMIN_PASSWORD', 'admin123456');
+        $adminPassword = $this->seededCredential('ADMIN_PASSWORD', 'admin123456');
         $adminPhone = env('ADMIN_PHONE', '+923001234567');
 
         $admin = \App\Models\User::updateOrCreate(
@@ -30,7 +33,5 @@ class AdminSeeder extends Seeder
 
         $this->command->info('Admin user created/updated successfully.');
         $this->command->info('Email: ' . $adminEmail);
-        $this->command->info('Password: ' . $adminPassword);
-        $this->command->warn('Please change the admin password in production!');
     }
 }

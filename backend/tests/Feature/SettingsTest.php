@@ -180,12 +180,17 @@ class SettingsTest extends TestCase
             $this->assertTrue(BusinessType::isValid($type));
         }
 
-        // ISOLATED: every vertical activates ONLY its own modules; `general` is
-        // the base POS with no optional modules (its map is intentionally empty).
+        // ISOLATED: every vertical activates ONLY its own modules; `general`
+        // exposes the general-purpose modules (service orders, recurring
+        // invoices, custom fields) on top of the shared base POS.
         $this->assertNotEmpty(BusinessType::modulesFor('retail'));
         $this->assertNotEmpty(BusinessType::modulesFor('restaurant'));
         $this->assertNotEmpty(BusinessType::modulesFor('hotel'));
-        $this->assertSame([], BusinessType::modulesFor('general'));
+        $this->assertNotEmpty(BusinessType::modulesFor('general'));
+        $this->assertSame(
+            ['service_orders' => true, 'recurring_invoices' => true, 'custom_fields' => true],
+            BusinessType::modulesFor('general')
+        );
 
         // Cross-vertical exclusion: a restaurant never sees hotel rooms or
         // medical prescriptions; a hotel never sees restaurant tables.
@@ -198,5 +203,28 @@ class SettingsTest extends TestCase
         $this->assertFalse(BusinessType::isValid('nonsense'));
         $this->assertSame(BusinessType::DEFAULT, BusinessType::resolve(null));
         $this->assertSame('hotel', BusinessType::resolve('hotel'));
+    }
+
+    /**
+     * The general vertical is universal: it exposes every non-pharmacy business
+     * product attribute (wholesale pricing, min order qty, weighing,
+     * perishable/expiry tracking, loyalty) but never pharmacy-only fields.
+     */
+    public function test_general_business_exposes_universal_product_attributes(): void
+    {
+        $attrs = BusinessType::productAttributesFor('general');
+
+        $this->assertContains('wholesale_price', $attrs);
+        $this->assertContains('min_order_qty', $attrs);
+        $this->assertContains('is_weighable', $attrs);
+        $this->assertContains('weight_value', $attrs);
+        $this->assertContains('perishable', $attrs);
+        $this->assertContains('expiry_date', $attrs);
+        $this->assertContains('loyalty_points', $attrs);
+        $this->assertContains('discount_percent', $attrs);
+
+        // Pharmacy-only fields stay isolated to the medical vertical.
+        $this->assertNotContains('generic_name', $attrs);
+        $this->assertNotContains('dosage_strength', $attrs);
     }
 }

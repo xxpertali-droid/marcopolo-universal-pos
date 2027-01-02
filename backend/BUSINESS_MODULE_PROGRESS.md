@@ -62,17 +62,17 @@
 ### 4. Bakery (`bakery`) — **Verified**
 | Module | Status |
 |--------|--------|
-| Bakery Dashboard | **Not Started** (single generic dashboard today) |
+| Bakery Dashboard | Verified (`wastage_today` fixed 2026-12-28; vertical widgets live) |
 | Bakery Products | Verified |
-| Recipe Management | Verified |
+| Recipe Management | Verified (versions + activation) |
 | Raw Materials | Verified (recipes / ingredients) |
-| Production Planning | Implemented (manual batches; forecast pending) |
-| Production Batches | Verified |
-| Batch Costing | Verified |
-| Wastage Management | Verified |
+| Production Planning | Verified (plans + forecast + production orders) |
+| Production Batches | Verified (batch generation, partial/failed, expiry) |
+| Batch Costing | Verified (ingredient snapshot + labour + overhead + packaging) |
+| Wastage Management | Verified (end-of-day + production wastage) |
 | Expiry Tracking | Verified |
 | Finished Goods Inventory | Verified |
-| Bakery Sales Reports | Verified |
+| Bakery Sales Reports | Verified (13 reports incl. profitability, expiry loss) |
 
 ### 5. Pharmacy / Medical (`medical`) — **Verified**
 | Module | Status |

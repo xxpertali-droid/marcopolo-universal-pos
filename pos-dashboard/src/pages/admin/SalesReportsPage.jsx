@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import api from '../../api/client.js'
 import SalesChart from '../../components/SalesChart.jsx'
-import { Card, PageHeader, fmt } from '../../components/ui.jsx'
+import { Card, PageHeader, fmt, ErrorBanner } from '../../components/ui.jsx'
 import { useLocale } from '../../i18n/LocaleContext.jsx'
 import { useCurrency } from '../../utils/currency.js'
 
@@ -31,7 +31,7 @@ export default function SalesReportsPage() {
   return (
     <div className="space-y-6">
       <PageHeader title={t('nav.salesReports')} subtitle={t('salesReports.subtitle')} />
-      {error && <div className="bg-crimson-50 text-crimson-700 rounded-xl px-4 py-3 text-sm">{error}</div>}
+      {error && <ErrorBanner message={error} />}
 
       <div className="grid grid-cols-2 gap-4 lg:grid-cols-3 xl:grid-cols-6">
         {tiles.map((tile) => (

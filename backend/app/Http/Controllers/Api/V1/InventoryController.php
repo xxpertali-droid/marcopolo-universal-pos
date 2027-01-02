@@ -3,13 +3,18 @@
 namespace App\Http\Controllers\Api\V1;
 
 use App\Http\Controllers\Controller;
+use App\Http\Controllers\Concerns\GuardsBusinessType;
+use App\Http\Controllers\Concerns\HandlesBulkActions;
 use App\Models\Inventory;
 use App\Models\Setting;
 use Illuminate\Http\Request;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 
 class InventoryController extends Controller
 {
+    use GuardsBusinessType;
+    use HandlesBulkActions;
     /**
      * Store-wise inventory, filterable by store, product, and low-stock state.
      * Available to both roles (read). Only the ACTIVE business's products
@@ -99,7 +104,7 @@ class InventoryController extends Controller
             ->get()
             ->map(function (Inventory $i) {
                 $cost = (float) ($i->product?->purchase_price ?? 0);
-                $qty = (int) $i->quantity;
+                $qty = round((float) $i->quantity, 3);
                 return [
                     'id' => $i->id,
                     'branch_id' => $i->branch_id,
@@ -138,14 +143,20 @@ class InventoryController extends Controller
      */
     public function update(Request $request, Inventory $inventory)
     {
+        // Inventory rows carry no business_type — ownership is derived from the
+        // product they stock (same rule the index/bulk scoping uses).
+        if ($inventory->product) {
+            $this->assertProductInActiveBusiness($inventory->product);
+        }
+
         $data = $request->validate([
-            'quantity' => 'sometimes|integer|min:0',
-            'reserved_quantity' => 'sometimes|integer|min:0',
-            'reorder_level' => 'sometimes|integer|min:0',
+            'quantity' => 'sometimes|numeric|min:0',
+            'reserved_quantity' => 'sometimes|numeric|min:0',
+            'reorder_level' => 'sometimes|numeric|min:0',
         ]);
 
-        $quantity = $data['quantity'] ?? (int) $inventory->quantity;
-        $reserved = $data['reserved_quantity'] ?? (int) $inventory->reserved_quantity;
+        $quantity = round((float) ($data['quantity'] ?? $inventory->quantity), 3);
+        $reserved = round((float) ($data['reserved_quantity'] ?? $inventory->reserved_quantity), 3);
 
         if ($reserved > $quantity) {
             return response()->json([
@@ -157,7 +168,7 @@ class InventoryController extends Controller
         $inventory->update([
             'quantity' => $quantity,
             'reserved_quantity' => $reserved,
-            'reorder_level' => $data['reorder_level'] ?? (int) $inventory->reorder_level,
+            'reorder_level' => round((float) ($data['reorder_level'] ?? $inventory->reorder_level), 3),
         ]);
 
         return response()->json([
@@ -173,13 +184,17 @@ class InventoryController extends Controller
      */
     public function adjust(Request $request, Inventory $inventory)
     {
+        if ($inventory->product) {
+            $this->assertProductInActiveBusiness($inventory->product);
+        }
+
         $data = $request->validate([
-            'delta' => 'required|integer|not_in:0',
+            'delta' => 'required|numeric|not_in:0',
             'reason' => 'nullable|string|max:255',
         ]);
 
-        $delta = (int) $data['delta'];
-        $after = (int) $inventory->quantity + $delta;
+        $delta = round((float) $data['delta'], 3);
+        $after = round((float) $inventory->quantity + $delta, 3);
 
         if ($after < 0) {
             return response()->json([
@@ -195,6 +210,28 @@ class InventoryController extends Controller
             'message' => 'Inventory adjusted',
             'data' => $inventory->fresh(['product:id,name,sku', 'branch:id,name']),
         ]);
+    }
+
+    /**
+     * Bulk inventory actions (admin). Scoped to rows whose product belongs to the
+     * active business type. Supported: edit (reorder_level / branch_id /
+     * reserved_quantity) and set-stock-status (in_stock / low_stock /
+     * out_of_stock → translated into a quantity change).
+     *
+     * Only the reorder level is safely editable in bulk; quantity changes are
+     * done through explicit stock adjustments so every movement stays auditable.
+     */
+    public function bulk(Request $request)
+    {
+        $query = Inventory::query()
+            ->whereHas('product', fn ($q) => $q->where(Setting::activeBusinessScope()));
+
+        return $this->bulkAction($request, $query, [
+            'edit' => fn (Collection $rows) => $this->bulkEditAction($request, $rows, [
+                'reorder_level' => ['type' => 'number'],
+                'branch_id' => ['type' => 'fk', 'model' => \App\Models\Branch::class, 'scope' => null],
+            ]),
+        ], 'inventory', null);
     }
 
     /**
@@ -271,7 +308,7 @@ class InventoryController extends Controller
             if ($types && ! in_array('sale', $types)) {
                 continue;
             }
-            $movements[] = $this->movementRow($row, 'sale', -1 * (int) $row->qty, null);
+            $movements[] = $this->movementRow($row, 'sale', -1 * (float) $row->qty, null);
         }
 
         // ── 2. PURCHASES ──────────────────────────────────────────────────────
@@ -301,7 +338,7 @@ class InventoryController extends Controller
             if ($types && ! in_array('purchase', $types)) {
                 continue;
             }
-            $movements[] = $this->movementRow($row, 'purchase', (int) $row->qty, null);
+            $movements[] = $this->movementRow($row, 'purchase', round((float) $row->qty, 3), null);
         }
 
         // ── 3. ADJUSTMENTS (single-product header + batch lines) ─────────────
@@ -329,7 +366,7 @@ class InventoryController extends Controller
             if ($types && ! in_array($row->adj_type, $types)) {
                 continue;
             }
-            $movements[] = $this->movementRow($row, $row->adj_type, (int) $row->qty, $row->stock_after !== null ? (int) $row->stock_after : null, $row->reason);
+            $movements[] = $this->movementRow($row, $row->adj_type, round((float) $row->qty, 3), $row->stock_after !== null ? round((float) $row->stock_after, 3) : null, $row->reason);
         }
 
         $batchQ = DB::table('stock_adjustment_items')
@@ -356,7 +393,7 @@ class InventoryController extends Controller
             if ($types && ! in_array($row->adj_type, $types)) {
                 continue;
             }
-            $movements[] = $this->movementRow($row, $row->adj_type, (int) $row->qty, $row->stock_after !== null ? (int) $row->stock_after : null, $row->reason);
+            $movements[] = $this->movementRow($row, $row->adj_type, round((float) $row->qty, 3), $row->stock_after !== null ? round((float) $row->stock_after, 3) : null, $row->reason);
         }
 
         // ── 4. TRANSFERS (one out + one in per transfer) ─────────────────────
@@ -379,10 +416,10 @@ class InventoryController extends Controller
         $dateWindow($transferQ, 'stock_transfers.created_at');
         foreach ($transferQ->get() as $row) {
             if (! $types || (in_array('transfer_in', $types) || in_array('transfer', $types))) {
-                $movements[] = $this->movementRow($row, 'transfer_in', (int) $row->qty, null, $row->notes, $row->to_branch_id, $row->to_branch);
+                $movements[] = $this->movementRow($row, 'transfer_in', round((float) $row->qty, 3), null, $row->notes, $row->to_branch_id, $row->to_branch);
             }
             if (! $types || (in_array('transfer_out', $types) || in_array('transfer', $types))) {
-                $movements[] = $this->movementRow($row, 'transfer_out', -1 * (int) $row->qty, null, $row->notes, $row->from_branch_id, $row->from_branch);
+                $movements[] = $this->movementRow($row, 'transfer_out', -1 * round((float) $row->qty, 3), null, $row->notes, $row->from_branch_id, $row->from_branch);
             }
         }
 
@@ -416,7 +453,7 @@ class InventoryController extends Controller
     /**
      * Normalise a raw movement row into the report shape.
      */
-    private function movementRow(object $row, string $type, int $qty, ?int $stockAfter, ?string $reason = null, $branchId = null, ?string $branch = null): array
+    private function movementRow(object $row, string $type, float $qty, ?float $stockAfter, ?string $reason = null, $branchId = null, ?string $branch = null): array
     {
         $branchId = $branchId ?? ($row->branch_id ?? null);
         $branch = $branch ?? ($row->branch ?? null);
@@ -436,5 +473,159 @@ class InventoryController extends Controller
             'stock_after' => $stockAfter,
             'by' => $row->by ?? null,
         ];
+    }
+
+    /**
+     * Predictive low-stock signals.
+     *
+     * For every in-stock product in the ACTIVE business, aggregate the units
+     * actually sold over a look-back window and project when stock runs out:
+     *
+     *   daily_velocity   = units sold in window / window days
+     *   days_of_cover    = current stock / daily_velocity   (null = no demand)
+     *   recommended_qty  = units to buy so stock covers lead time + safety days
+     *   risk             = critical | soon | watch | ok
+     *
+     * This is a pure read-only aggregation over sales history the app already
+     * writes (paid pos_orders + pos_order_items) — no new tables, no schema
+     * change. A product with no sales in the window has no velocity and is
+     * excluded, so a slow mover is never falsely flagged as about to run out.
+     *
+     * Risk bands (days of cover vs. the reorder lead time):
+     *   critical  cover < lead time           (will run out before a new order lands)
+     *   soon      cover < lead time + safety  (runs out within the safety buffer)
+     *   watch     cover < 2 × (lead+safety)   (approaching the buffer)
+     *   ok        comfortably covered
+     *
+     * NOTE on `branch_id`: it narrows the SALES window to that branch's orders,
+     * but `products.stock_quantity` is a single company-wide on-hand figure (the
+     * platform has no per-branch stock column on `products`; per-branch on-hand
+     * lives in the separate `inventories` table used by the store-wise views).
+     * So a branch-filtered forecast answers "how fast does this branch sell it
+     * against the stock we hold overall" — not branch-local cover. Documented
+     * rather than silently mixing the two.
+     */
+    public function forecast(Request $request)
+    {
+        $data = $request->validate([
+            'days' => 'nullable|integer|min:7|max:180',
+            'lead_time' => 'nullable|integer|min:0|max:120',
+            'safety_days' => 'nullable|integer|min:0|max:60',
+            'branch_id' => 'nullable|integer|exists:branches,id',
+            'limit' => 'nullable|integer|min:1|max:200',
+        ]);
+
+        $days = (int) ($data['days'] ?? 30);
+        $lead = (int) ($data['lead_time'] ?? 7);
+        $safety = (int) ($data['safety_days'] ?? 3);
+        $limit = (int) ($data['limit'] ?? 100);
+        $branchId = $data['branch_id'] ?? null;
+        $windowStart = now()->subDays($days)->startOfDay();
+
+        // Units sold per product within the window, scoped to the active
+        // business through the product (the same attribution key the rest of
+        // the catalog uses) and to paid orders only.
+        $sold = DB::table('pos_order_items')
+            ->join('pos_orders', 'pos_order_items.pos_order_id', '=', 'pos_orders.id')
+            ->join('products', 'pos_order_items.product_id', '=', 'products.id')
+            ->whereNotNull('pos_order_items.product_id')
+            ->where('pos_orders.status', 'paid')
+            ->where('pos_orders.created_at', '>=', $windowStart)
+            ->when($branchId, fn ($q) => $q->where('pos_orders.branch_id', $branchId))
+            ->where(fn ($p) => $p->where('products.business_type', Setting::activeBusinessType())
+                ->orWhereNull('products.business_type'))
+            ->groupBy('pos_order_items.product_id')
+            ->selectRaw('pos_order_items.product_id, SUM(pos_order_items.quantity) as units')
+            ->pluck('units', 'pos_order_items.product_id');
+
+        if ($sold->isEmpty()) {
+            return response()->json([
+                'success' => true,
+                'message' => 'No sales history in the window — nothing to forecast.',
+                'data' => [
+                    'days' => $days, 'lead_time' => $lead, 'safety_days' => $safety,
+                    'items' => [], 'summary' => ['critical' => 0, 'soon' => 0, 'watch' => 0],
+                ],
+            ]);
+        }
+
+        $products = \App\Models\Product::with('category:id,name')
+            ->whereIn('id', $sold->keys())
+            ->where('is_active', true)
+            // A non-inventory product (per-head service, etc.) has no stock to
+            // run out of, so it is never forecast.
+            ->where('tracks_stock', true)
+            ->where(Setting::activeBusinessScope())
+            ->get();
+
+        $items = [];
+        $summary = ['critical' => 0, 'soon' => 0, 'watch' => 0];
+
+        foreach ($products as $p) {
+            $units = (float) ($sold[$p->id] ?? 0);
+            if ($units <= 0) {
+                continue;
+            }
+            $velocity = round($units / $days, 2);
+            $stock = max(0, round((float) $p->stock_quantity, 3));
+            $cover = $velocity > 0 ? round($stock / $velocity, 1) : null;
+
+            $reorderPoint = (int) ceil($velocity * ($lead + $safety));
+            $recommended = max(0, $reorderPoint - $stock);
+
+            if ($cover === null || $cover >= 2 * ($lead + $safety)) {
+                $risk = 'ok';
+            } elseif ($cover < $lead) {
+                $risk = 'critical';
+            } elseif ($cover < $lead + $safety) {
+                $risk = 'soon';
+            } else {
+                $risk = 'watch';
+            }
+
+            if ($risk !== 'ok') {
+                $summary[$risk]++;
+            }
+
+            $items[] = [
+                'product_id' => $p->id,
+                'name' => $p->name,
+                'sku' => $p->sku,
+                'category' => $p->category?->name,
+                'stock_quantity' => $stock,
+                'low_stock_threshold' => (int) $p->low_stock_threshold,
+                'units_sold' => round($units, 3),
+                'daily_velocity' => $velocity,
+                'days_of_cover' => $cover,
+                'reorder_point' => $reorderPoint,
+                'recommended_order_qty' => $recommended,
+                'risk' => $risk,
+            ];
+        }
+
+        // Most urgent first: shortest cover, then highest velocity.
+        usort($items, function ($a, $b) {
+            $rank = ['critical' => 0, 'soon' => 1, 'watch' => 2, 'ok' => 3];
+            $byRank = ($rank[$a['risk']] ?? 3) <=> ($rank[$b['risk']] ?? 3);
+            if ($byRank !== 0) {
+                return $byRank;
+            }
+            $coverA = $a['days_of_cover'] ?? PHP_FLOAT_MAX;
+            $coverB = $b['days_of_cover'] ?? PHP_FLOAT_MAX;
+
+            return $coverA <=> $coverB ?: ($b['daily_velocity'] <=> $a['daily_velocity']);
+        });
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Stock forecast retrieved',
+            'data' => [
+                'days' => $days,
+                'lead_time' => $lead,
+                'safety_days' => $safety,
+                'items' => array_slice($items, 0, $limit),
+                'summary' => $summary,
+            ],
+        ]);
     }
 }

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import api from '../../api/client.js'
-import { Card, PageHeader, EmptyState, thCls, tdCls, PrimaryBtn, GhostBtn } from '../../components/ui.jsx'
+import { Card, PageHeader, EmptyState, thCls, tdCls, PrimaryBtn, GhostBtn, ErrorBanner } from '../../components/ui.jsx'
 import { useLocale } from '../../i18n/LocaleContext.jsx'
 import { useNotifications } from '../../hooks/useNotifications.js'
 import { formatDateTime } from '../../utils/date.js'
@@ -16,7 +16,7 @@ const TYPE_LABELS = {
 export default function NotificationsPage() {
   const { t } = useLocale()
   const navigate = useNavigate()
-  const { prefs, setPreference, unreadCount, markAllRead, clearAll, markRead } = useNotifications()
+  const { prefs, setPreference, unreadCount, markAllRead, clearAll, markRead } = useNotifications({ withPrefs: true })
   const [items, setItems] = useState([])
   const [meta, setMeta] = useState({ current_page: 1, last_page: 1, total: 0 })
   const [filter, setFilter] = useState('all') // all | unread | read
@@ -67,7 +67,7 @@ export default function NotificationsPage() {
         {items.length > 0 && <GhostBtn onClick={clearAll}>{t('notif.clearAll')}</GhostBtn>}
       </PageHeader>
 
-      {error && <div className="bg-crimson-50 text-crimson-700 rounded-xl px-4 py-3 text-sm">{error}</div>}
+      {error && <ErrorBanner message={error} />}
 
       {/* Filters */}
       <div className="flex flex-wrap items-center gap-3">
@@ -128,7 +128,7 @@ export default function NotificationsPage() {
                   <th className={thCls}>{t('notif.message')}</th>
                   <th className={thCls}>{t('notif.category')}</th>
                   <th className={thCls}>{t('notif.date')}</th>
-                  <th className={`${thCls} text-right`}>{t('common.actions')}</th>
+                  <th className={`${thCls} text-end`}>{t('common.actions')}</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
@@ -141,9 +141,9 @@ export default function NotificationsPage() {
                     <td className={`${tdCls} text-slate-500 max-w-xs`}>{n.message}</td>
                     <td className={tdCls}><span className="rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-semibold uppercase text-slate-500">{TYPE_LABELS[n.type] || n.type}</span></td>
                     <td className={`${tdCls} text-slate-500`}>{dateStr(n.created_at)}</td>
-                    <td className={`${tdCls} text-right whitespace-nowrap`}>
-                      <button onClick={() => openItem(n)} className="text-xs font-semibold text-navy hover:underline mr-3">{t('notif.open')}</button>
-                      {!n.read && <button onClick={() => { markRead(n.id); setItems((xs) => xs.map((x) => (x.id === n.id ? { ...x, read: true } : x))) }} className="text-xs text-slate-500 hover:underline mr-3">{t('notif.markRead')}</button>}
+                    <td className={`${tdCls} text-end whitespace-nowrap`}>
+                      <button onClick={() => openItem(n)} className="text-xs font-semibold text-navy hover:underline me-3">{t('notif.open')}</button>
+                      {!n.read && <button onClick={() => { markRead(n.id); setItems((xs) => xs.map((x) => (x.id === n.id ? { ...x, read: true } : x))) }} className="text-xs text-slate-500 hover:underline me-3">{t('notif.markRead')}</button>}
                     </td>
                   </tr>
                 ))}

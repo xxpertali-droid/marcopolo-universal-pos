@@ -5,6 +5,8 @@ import {
   canManageBusinessConfig,
   modulesForBusinessType,
   productAttributesForBusinessType,
+  PRODUCT_ATTRIBUTES,
+  PRODUCT_ATTRIBUTE_LABELS,
   BUSINESS_FLAG_LABELS,
   businessTypeLabel,
   normalizeBusinessType,
@@ -55,11 +57,14 @@ describe('business type metadata', () => {
     expect(medical.expiry_alerts).toBe(true)
     expect(medical.tables).toBeUndefined()
 
-    // Hotel: hotel modules only.
+    // Hotel: hotel modules only — including the banquet/event engine it shares
+    // with catering (hotel.events + advance_orders), but never restaurant ones.
     const hotel = modulesForBusinessType('hotel')
     expect(hotel.rooms).toBe(true)
     expect(hotel.folio_billing).toBe(true)
-    expect(hotel.events).toBeUndefined()
+    expect(hotel.events).toBe(true)
+    expect(hotel.advance_orders).toBe(true)
+    expect(hotel.tables).toBeUndefined()
   })
 
   it('isolates modules for the wholesale and general verticals', () => {
@@ -84,9 +89,9 @@ describe('business type metadata', () => {
   })
 
   it('surfaces only the relevant product attributes per vertical (isolated product form)', () => {
-    // Grocery: weight + perishable/expiry, never medical or wholesale fields.
+    // Grocery: weight + perishable/expiry + minimum order quantity, never medical or wholesale-only fields.
     expect(productAttributesForBusinessType('grocery')).toEqual(
-      expect.arrayContaining(['is_weighable', 'weight_value', 'perishable', 'expiry_date'])
+      expect.arrayContaining(['is_weighable', 'weight_value', 'perishable', 'expiry_date', 'min_order_qty'])
     )
     expect(productAttributesForBusinessType('grocery')).not.toContain('generic_name')
     expect(productAttributesForBusinessType('grocery')).not.toContain('dosage_strength')
@@ -120,6 +125,48 @@ describe('business type metadata', () => {
 
     // Unknown type resolves to an empty list (fail closed).
     expect(productAttributesForBusinessType('nonsense')).toEqual([])
+
+    // General is universal: it surfaces wholesale pricing, min order qty,
+    // weighing, perishable/expiry tracking and loyalty points (never the
+    // pharmacy-only fields).
+    const general = productAttributesForBusinessType('general')
+    expect(general).toEqual(
+      expect.arrayContaining(['wholesale_price', 'min_order_qty', 'is_weighable', 'weight_value', 'perishable', 'expiry_date', 'loyalty_points', 'discount_percent'])
+    )
+    expect(general).not.toContain('generic_name')
+    expect(general).not.toContain('dosage_strength')
+  })
+
+  it('surfaces grocery catalog + bakery production attributes, isolated per vertical', () => {
+    // Grocery: PLU / food type / storage type / shelf life / batch tracking.
+    const grocery = productAttributesForBusinessType('grocery')
+    expect(grocery).toEqual(
+      expect.arrayContaining(['plu', 'food_type', 'storage_type', 'shelf_life_days', 'batch_tracking'])
+    )
+    expect(grocery).not.toContain('production_stage') // bakery-only
+    expect(grocery).not.toContain('is_seasonal')
+
+    // Bakery: shelf life + seasonal / packaging / semi-finished / production stage.
+    const bakery = productAttributesForBusinessType('bakery')
+    expect(bakery).toEqual(
+      expect.arrayContaining(['shelf_life_days', 'is_seasonal', 'season_name', 'is_packaging', 'is_semi_finished', 'production_stage'])
+    )
+    expect(bakery).not.toContain('plu') // grocery-only
+    expect(bakery).not.toContain('food_type')
+
+    // Isolation: no other vertical surfaces the grocery/bakery metadata.
+    for (const t of ['retail', 'medical', 'hotel', 'electronics', 'garments', 'restaurant', 'catering', 'wholesale', 'general']) {
+      const attrs = productAttributesForBusinessType(t)
+      expect(attrs, `${t} must not expose plu`).not.toContain('plu')
+      expect(attrs, `${t} must not expose production_stage`).not.toContain('production_stage')
+      expect(attrs, `${t} must not expose is_seasonal`).not.toContain('is_seasonal')
+    }
+
+    // Every surfaced attribute has a human label (never a raw key).
+    const labeled = new Set(Object.keys(PRODUCT_ATTRIBUTE_LABELS))
+    for (const attrs of Object.values(PRODUCT_ATTRIBUTES)) {
+      for (const a of attrs) expect(labeled.has(a), `${a} must have a label`).toBe(true)
+    }
   })
 
   it('labels every business configuration flag', () => {

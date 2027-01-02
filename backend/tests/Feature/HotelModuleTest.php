@@ -36,7 +36,7 @@ class HotelModuleTest extends TestCase
     private function room(array $attrs = []): HotelRoom
     {
         return HotelRoom::create(array_merge([
-            'number' => 'R'.rand(100, 999),
+            'number' => 'R'.substr(md5(uniqid('', true)), 0, 8),
             'floor' => '1',
             'type' => 'double',
             'rate_per_night' => 5000,
@@ -125,7 +125,7 @@ class HotelModuleTest extends TestCase
     public function test_room_change_moves_booking(): void
     {
         $roomA = $this->room();
-        $roomB = $this->room(['number' => 'R'.rand(100, 999)]);
+        $roomB = $this->room();
         [$id] = $this->reservation($roomA);
 
         $this->actingAs($this->admin(), 'sanctum')

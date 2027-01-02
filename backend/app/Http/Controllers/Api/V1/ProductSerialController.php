@@ -7,6 +7,7 @@ use App\Http\Controllers\Controller;
 use App\Models\Product;
 use App\Models\ProductSerial;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 
 class ProductSerialController extends Controller
 {
@@ -42,19 +43,33 @@ class ProductSerialController extends Controller
             $existing = ProductSerial::whereIn('serial_number', $serials)->pluck('serial_number')->flip();
             $created = 0;
             $errors = [];
-            foreach ($serials as $s) {
-                $s = trim((string) $s);
-                if ($s === '' || isset($existing[$s])) {
-                    $errors[] = "Serial \"{$s}\" already exists or is empty";
-                    continue;
+
+            // Serial rows + stock movement commit together — never leave a
+            // serial registered without its matching stock adjustment.
+            DB::transaction(function () use ($serials, $existing, &$created, &$errors, $product, $request) {
+                foreach ($serials as $s) {
+                    $s = trim((string) $s);
+                    if ($s === '' || isset($existing[$s])) {
+                        $errors[] = "Serial \"{$s}\" already exists or is empty";
+                        continue;
+                    }
+                    $serial = $product->serials()->create(['serial_number' => $s, 'status' => ProductSerial::IN_STOCK]);
+                    if (\App\Models\Setting::activeBusinessType() === 'electronics') {
+                        app(\App\Services\Electronics\DeviceLifecycleService::class)->record(
+                            $serial,
+                            'registered',
+                            'Serial added in bulk to product '.$product->name,
+                            [],
+                            $request->user()?->id
+                        );
+                    }
+                    $existing[$s] = true;
+                    $created++;
                 }
-                $product->serials()->create(['serial_number' => $s, 'status' => ProductSerial::IN_STOCK]);
-                $existing[$s] = true;
-                $created++;
-            }
-            if ($created > 0) {
-                $product->adjustStock($created, 'restock', 'Serials added', $request->user()->id, $request->user()->branch_id);
-            }
+                if ($created > 0) {
+                    $product->adjustStock($created, 'restock', 'Serials added', $request->user()->id, $request->user()->branch_id);
+                }
+            });
 
             return response()->json([
                 'success' => true,
@@ -66,8 +81,22 @@ class ProductSerialController extends Controller
         $data = $request->validate([
             'serial_number' => 'required|string|max:128|unique:product_serials,serial_number',
         ]);
-        $serial = $product->serials()->create(['serial_number' => $data['serial_number'], 'status' => ProductSerial::IN_STOCK]);
-        $product->adjustStock(1, 'restock', 'Serial added', $request->user()->id, $request->user()->branch_id);
+
+        $serial = DB::transaction(function () use ($product, $data, $request) {
+            $serial = $product->serials()->create(['serial_number' => $data['serial_number'], 'status' => ProductSerial::IN_STOCK]);
+            if (\App\Models\Setting::activeBusinessType() === 'electronics') {
+                app(\App\Services\Electronics\DeviceLifecycleService::class)->record(
+                    $serial,
+                    'registered',
+                    'Serial added to product '.$product->name,
+                    [],
+                    $request->user()?->id
+                );
+            }
+            $product->adjustStock(1, 'restock', 'Serial added', $request->user()->id, $request->user()->branch_id);
+
+            return $serial;
+        });
 
         return response()->json([
             'success' => true,
@@ -79,7 +108,9 @@ class ProductSerialController extends Controller
     public function destroy(ProductSerial $serial)
     {
         // Ownership: only the active business's serial/product may be removed.
-        $this->assertProductInActiveBusiness($serial->product);
+        if ($serial->product) {
+            $this->assertProductInActiveBusiness($serial->product);
+        }
 
         if ($serial->status !== ProductSerial::IN_STOCK) {
             return response()->json([
@@ -88,8 +119,13 @@ class ProductSerialController extends Controller
             ], 409);
         }
         $product = $serial->product;
-        $serial->delete();
-        $product->adjustStock(-1, 'adjustment', 'Serial removed', null, null);
+
+        DB::transaction(function () use ($serial, $product) {
+            $serial->delete();
+            if ($product) {
+                $product->adjustStock(-1, 'adjustment', 'Serial removed', null, null);
+            }
+        });
 
         return response()->json([
             'success' => true,

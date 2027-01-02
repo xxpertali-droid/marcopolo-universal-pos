@@ -3,17 +3,20 @@
 namespace App\Http\Controllers\Api\V1;
 
 use App\Http\Controllers\Concerns\GuardsBusinessType;
+use App\Http\Controllers\Concerns\HandlesBulkActions;
 use App\Http\Controllers\Controller;
 use App\Models\Delivery;
 use App\Models\PosOrder;
 use App\Models\Rider;
 use App\Models\Setting;
 use Illuminate\Http\Request;
+use Illuminate\Support\Collection;
 use Illuminate\Validation\ValidationException;
 
 class DeliveryController extends Controller
 {
     use GuardsBusinessType;
+    use HandlesBulkActions;
 
     /**
      * Delivery list (optionally filtered by status / source).
@@ -61,6 +64,12 @@ class DeliveryController extends Controller
         ]);
 
         $order = PosOrder::findOrFail($data['pos_order_id']);
+
+        // Ownership: a delivery record can only be created for an order of the
+        // active business. A grocery order is never reachable from a
+        // restaurant session (or vice versa) by guessing its ID.
+        $this->assertInActiveBusiness($order);
+
         if ($order->order_type !== 'delivery') {
             throw ValidationException::withMessages([
                 'pos_order_id' => 'Only a delivery order can have a delivery record.',
@@ -104,6 +113,12 @@ class DeliveryController extends Controller
      */
     public function status(Request $request, Delivery $delivery)
     {
+        // A delivery belongs to the business of its order; never mutate another
+        // vertical's delivery by guessing its id.
+        if ($delivery->posOrder) {
+            $this->assertInActiveBusiness($delivery->posOrder);
+        }
+
         $data = $request->validate([
             'status' => 'required|in:'.implode(',', Delivery::STATUSES),
         ]);
@@ -192,6 +207,8 @@ class DeliveryController extends Controller
 
     public function updateRider(Request $request, Rider $rider)
     {
+        $this->assertInActiveBusiness($rider);
+
         $data = $request->validate([
             'name' => 'required|string|max:150',
             'phone' => 'nullable|string|max:30',
@@ -212,12 +229,34 @@ class DeliveryController extends Controller
 
     public function destroyRider(Rider $rider)
     {
+        $this->assertInActiveBusiness($rider);
         $rider->delete();
 
         return response()->json([
             'success' => true,
             'message' => 'Rider deleted',
         ]);
+    }
+
+    /**
+     * Bulk rider actions (admin), scoped to the active business type.
+     * Supported: delete, activate, deactivate, edit (status / vehicle_type /
+     * vehicle_number / phone).
+     */
+    public function bulkRiders(Request $request)
+    {
+        return $this->bulkAction($request, Rider::query(), [
+            'delete' => fn (Collection $rows) => $this->bulkDelete($rows),
+            'activate' => fn (Collection $rows) => $this->bulkSetActive($rows, true),
+            'deactivate' => fn (Collection $rows) => $this->bulkSetActive($rows, false),
+            'edit' => fn (Collection $rows) => $this->bulkEditAction($request, $rows, [
+                'status' => ['type' => 'string'],
+                'vehicle_type' => ['type' => 'string'],
+                'vehicle_number' => ['type' => 'string'],
+                'phone' => ['type' => 'string'],
+                'is_active' => ['type' => 'bool'],
+            ]),
+        ], 'riders');
     }
 
     private function present(Delivery $d): array

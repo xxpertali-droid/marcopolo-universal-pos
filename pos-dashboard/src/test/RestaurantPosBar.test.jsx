@@ -1,7 +1,12 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { render, screen, waitFor, fireEvent } from '@testing-library/react'
 import { applyCurrencyConfig } from '../utils/currency.js'
+import { LocaleProvider } from '../i18n/LocaleContext.jsx'
 import RestaurantPosBar from '../components/RestaurantPosBar.jsx'
+
+// RestaurantPosBar uses useLocale(); wrap so the hook resolves (a missing
+// provider makes useLocale() return null and crash the render).
+const wrap = (ui) => render(<LocaleProvider>{ui}</LocaleProvider>)
 
 const { api } = vi.hoisted(() => ({
   api: { get: vi.fn(), post: vi.fn(), put: vi.fn(), patch: vi.fn(), delete: vi.fn() },
@@ -29,7 +34,7 @@ beforeEach(() => {
 
 describe('RestaurantPosBar', () => {
   it('renders order type buttons and the table picker', async () => {
-    render(<RestaurantPosBar onContextChange={() => {}} lastOrderId={null} autoSendKot={false} kitchenDisplayEnabled={false} />)
+    wrap(<RestaurantPosBar onContextChange={() => {}} lastOrderId={null} autoSendKot={false} kitchenDisplayEnabled={false} />)
     expect(await screen.findByText('Dine-in')).toBeInTheDocument()
     expect(screen.getByText('Takeaway')).toBeInTheDocument()
     expect(screen.getByText('Delivery')).toBeInTheDocument()
@@ -39,7 +44,7 @@ describe('RestaurantPosBar', () => {
 
   it('emits table context on selection', async () => {
     const onChange = vi.fn()
-    render(<RestaurantPosBar onContextChange={onChange} lastOrderId={null} autoSendKot={false} kitchenDisplayEnabled={false} />)
+    wrap(<RestaurantPosBar onContextChange={onChange} lastOrderId={null} autoSendKot={false} kitchenDisplayEnabled={false} />)
     fireEvent.click(await screen.findByText('T1'))
     await waitFor(() => expect(onChange).toHaveBeenCalledWith({
       orderType: 'dine_in', restaurantTableId: 1, tableName: 'T1', floor: 'Ground', section: 'Main', openOrderId: null,
@@ -48,14 +53,14 @@ describe('RestaurantPosBar', () => {
 
   it('posts a KOT when auto-send is off and an order exists', async () => {
     api.post.mockResolvedValue({ data: { message: 'KOT sent' } })
-    render(<RestaurantPosBar onContextChange={() => {}} lastOrderId={42} autoSendKot={false} kitchenDisplayEnabled={false} />)
+    wrap(<RestaurantPosBar onContextChange={() => {}} lastOrderId={42} autoSendKot={false} kitchenDisplayEnabled={false} />)
     await screen.findByText('T1')
     fireEvent.click(screen.getByText('Send to Kitchen'))
     await waitFor(() => expect(api.post).toHaveBeenCalledWith('/kitchen/orders/42/kot'))
   })
 
   it('hides the Send to Kitchen button when auto-send is on', async () => {
-    render(<RestaurantPosBar onContextChange={() => {}} lastOrderId={42} autoSendKot={true} kitchenDisplayEnabled={false} />)
+    wrap(<RestaurantPosBar onContextChange={() => {}} lastOrderId={42} autoSendKot={true} kitchenDisplayEnabled={false} />)
     await screen.findByText('T1')
     expect(screen.queryByText('Send to Kitchen')).not.toBeInTheDocument()
   })

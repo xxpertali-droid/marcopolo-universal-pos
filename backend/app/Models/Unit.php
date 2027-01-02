@@ -10,7 +10,12 @@ class Unit extends Model
 {
     use HasFactory;
 
-    protected $fillable = ['name', 'symbol', 'business_type'];
+    protected $fillable = ['name', 'symbol', 'dimension', 'base_factor', 'is_system', 'business_type'];
+
+    protected $casts = [
+        'base_factor' => 'decimal:9',
+        'is_system' => 'boolean',
+    ];
 
     public function products(): HasMany
     {

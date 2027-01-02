@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import api from '../../api/client.js'
-import { Card, PageHeader, inputCls, labelCls, fmt, fmtNum } from '../../components/ui.jsx'
+import { Card, PageHeader, inputCls, labelCls, fmt, fmtNum, ErrorBanner } from '../../components/ui.jsx'
 import { useLocale } from '../../i18n/LocaleContext.jsx'
 import { useCurrency } from '../../utils/currency.js'
 
@@ -31,7 +31,7 @@ export default function ProfitLossPage() {
   return (
     <div className="space-y-6">
       <PageHeader title={t('nav.profitLoss')} subtitle={t('profitLoss.subtitle')} />
-      {err && <div className="bg-crimson-50 text-crimson-700 rounded-xl px-4 py-3 text-sm">{err}</div>}
+      {err && <ErrorBanner message={err} />}
 
       <div className="flex flex-wrap items-end gap-3 bg-white rounded-2xl p-4 ring-1 ring-slate-200/60 max-w-xl">
         <div className="w-40"><label className={labelCls}>{t('reports.from')}</label><input type="date" value={from} onChange={(e) => setFrom(e.target.value)} className={inputCls} /></div>

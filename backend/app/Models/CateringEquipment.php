@@ -16,7 +16,7 @@ class CateringEquipment extends Model
 
     public const TYPES = ['deg', 'crockery', 'tents', 'chairs', 'other'];
 
-    protected $fillable = ['name', 'type', 'quantity', 'unit', 'notes', 'is_active'];
+    protected $fillable = ['name', 'type', 'quantity', 'unit', 'notes', 'is_active', 'business_type'];
 
     protected $casts = [
         'quantity' => 'integer',

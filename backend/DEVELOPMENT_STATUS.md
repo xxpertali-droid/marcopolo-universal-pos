@@ -1,6 +1,79 @@
 # MarcoPolo POS — Development Status
 
-Last updated: 2026-12-05
+> **Note (2027-01-01, session 24):** older entries below that say "no browser
+> automation available" describe the environment at the time of that session.
+> Playwright + Microsoft Edge headless **is** available and has been used (see
+> `VERIFICATION_REPORT.md` §14 and the root `CLAUDE.md`); physical printing,
+> offline mode and realtime fan-out end-to-end remain build/test-verified only.
+> Current status is kept in the root `DEVELOPMENT_STATUS.md`.
+
+Last updated: 2027-01-01
+
+## LATEST WORK (2027-01-01) — Phase 2 backend audit
+
+- Cross-business single-record guards added across ~34 controllers; 5 new helpers in
+  `GuardsBusinessType` (items/variant/customer/supplier/category ownership).
+- Reference validation added to order/quote/service/recurring/wholesale/catering/
+  electronics/garments create/update paths; list scoping fixed for hotel guest list,
+  restaurant layout reservations, kitchen stations, wholesale price lists.
+- Transactions added: modifiers, garment markdowns, product serials, kitchen KOT
+  status, restaurant reservations.
+- Tests: `tests/Feature/CrossBusinessSingleRecordGuardTest.php` (15 tests, 98
+  assertions). Full suite on isolated `karachi_food_test_audit2`: **1257 passed
+  (21199 assertions)**. No commit/push/deploy/System Reset; live DB untouched.
+- Open: `WholesalePortalController::storeOrder` product ownership (peer session).
+
+## LATEST WORK (2026-12-28) — Bakery production engine + vertical audit
+
+- **Live bug fixed**: `StatsController::verticalDashboard()` queried `wastages.date`
+  (non-existent column) → 500 on the bakery dashboard. Now uses `entry_date`, scoped
+  to the active business. Regression test:
+  `BakeryModuleTest::test_bakery_dashboard_reports_wastage_today_without_sql_error`.
+- **Stale test fixed**: `test_wastage_available_across_business_types` expected 403
+  for restaurant, but restaurant intentionally has the `wastage` module. Now asserts
+  restaurant is allowed and hotel (no kitchen) is still blocked.
+- **Additive migration** `2026_12_28_000003_add_bakery_production_engine` (new tables
+  only + nullable/defaulted columns; no rename/drop): recipe_versions,
+  recipe_version_ingredients, ovens, production_orders, production_order_items,
+  production_stages, production_reservations, production_consumptions,
+  production_wastages, bakery_substitutions, bakery_overheads, bakery_labour_rates,
+  bakery_production_costs; enriched production_batches / cake_orders / wastages /
+  products / recipes / recipe_ingredients.
+- **Production engine** (`ProductionEngineService`): recipe → order → availability →
+  reserve → start → stages (mixing/baking/cooling/finishing) → consume → wastage →
+  complete → batch generation → finished goods → POS sale → profitability. Handles
+  partial production (`partially_completed`) and failed batches (`failed`), prevents
+  duplicate ingredient deduction, snapshots ingredient costs at consumption time.
+- **Cake orders**: size, filling, toppings, decoration instructions, scheduled_for,
+  wholesale flag, `POST /cake-orders/{id}/schedule-production` links a production order.
+- **API**: `BakeryProductionController` (orders/workflow/versions/forecast),
+  `BakeryConfigController` (ovens/substitutions/overheads/labour), 9 new reports on
+  `BakeryReportController`; recipe-cost report now includes packaging/labour/full cost.
+- **Frontend**: `BakeryPage` gains Production / Cake Orders / Reports tabs
+  (`BakeryProductionTab.jsx`, `BakeryCakesTab.jsx`, `BakeryReportsTab.jsx`);
+  i18n keys added to en / roman-ur / ur.
+- **Tests**: `BakeryProductionEngineTest` (16 tests, 166 assertions); full backend
+  suite **967 passed / 9859 assertions**; frontend **359 passed**; `npm run build` OK.
+- **Committed**: `a473437 feat(bakery): production engine, cake-order customisation and vertical audit` (41 files) — pushed to `origin/feat/system-reset-backend`.
+- **Live data preserved** after migration: 10 recipes, 30 ingredients, 6 batches,
+  100 bakery products, 264 POS orders.
+
+## LATEST WORK (2026-12-27) — Global real-time currency engine
+
+- **`CurrencyService`** is the single source of truth: `SUPPORTED` (PKR/USD/GBP/EUR/AED/SAR),
+  `config()`, `convert()` (base-anchored incl. foreign→foreign), `convertWithRate()`
+  (sale-time snapshot), `setRates()` (JSON blob + `exchange_rates` decimal table),
+  provider refresh with retry/lock/log, auto-refresh scheduler (`currency:refresh`).
+- **Realtime zero-refresh propagation**: `SettingObserver::saved` →
+  `BusinessConfigChanged` → `PushBusinessConfigChanged` → `RealtimeService::publish`
+  → WebSocket `business.config.changed` → frontend `BusinessContext` →
+  `CurrencySync` → `applyCurrencyConfig` → `useCurrency` store notifies every
+  mounted component. No browser refresh, no remount.
+- **Sale-time snapshots**: `pos_orders.currency` + `exchange_rate`; a later rate
+  change never rewrites stored values or the snapshot.
+- **New test**: `CurrencyTest::test_cross_currency_conversion_chains`
+  (PKR→USD, USD→GBP, GBP→AED, EUR→SAR, missing-rate null guards).
+- **Full suite**: `php artisan test` → **837 passed / 9168 assertions**.
 
 ## LATEST WORK (2026-12-05) — realistic demo catalog for all 9 business types
 

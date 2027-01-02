@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import api from '../../api/client.js'
-import { Card, PageHeader, fmt, EmptyState } from '../../components/ui.jsx'
+import { Card, PageHeader, fmt, EmptyState, ErrorBanner, LoadingState } from '../../components/ui.jsx'
 import ReportToolbar from '../../components/admin/ReportToolbar.jsx'
 import { useLocale } from '../../i18n/LocaleContext.jsx'
 import { useCurrency } from '../../utils/currency.js'
@@ -42,7 +42,7 @@ export default function ComparisonReportsPage() {
   return (
     <div className="space-y-6">
       <PageHeader title={t('nav.comparisonReports')} subtitle={t('comparisonReports.subtitle')} />
-      {error && <div className="bg-crimson-50 text-crimson-700 rounded-xl px-4 py-3 text-sm">{error}</div>}
+      {error && <ErrorBanner message={error} />}
 
       <ReportToolbar
         from={from} to={to}
@@ -71,21 +71,21 @@ export default function ComparisonReportsPage() {
           <h2 className="font-semibold text-slate-800">{t('comparisonReports.byBranch')}</h2>
         </div>
         {loading ? (
-          <div className="grid place-items-center py-16 text-sm text-slate-400">Loading…</div>
+          <LoadingState />
         ) : rows.length === 0 ? (
           <EmptyState label={t('comparisonReports.empty')} />
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full text-sm">
               <thead>
-                <tr className="bg-slate-50 text-left text-xs uppercase tracking-wide text-slate-500">
+                <tr className="bg-slate-50 text-start text-xs uppercase tracking-wide text-slate-500">
                   <th className="px-5 py-3">{t('comparisonReports.branch')}</th>
                   <th className="px-5 py-3">{t('comparisonReports.orders')}</th>
-                  <th className="px-5 py-3 text-right">{t('comparisonReports.revenue')}</th>
-                  <th className="px-5 py-3 text-right">{t('comparisonReports.tax')}</th>
-                  <th className="px-5 py-3 text-right">{t('comparisonReports.discount')}</th>
-                  <th className="px-5 py-3 text-right">{t('comparisonReports.cogs')}</th>
-                  <th className="px-5 py-3 text-right">{t('comparisonReports.grossProfit')}</th>
+                  <th className="px-5 py-3 text-end">{t('comparisonReports.revenue')}</th>
+                  <th className="px-5 py-3 text-end">{t('comparisonReports.tax')}</th>
+                  <th className="px-5 py-3 text-end">{t('comparisonReports.discount')}</th>
+                  <th className="px-5 py-3 text-end">{t('comparisonReports.cogs')}</th>
+                  <th className="px-5 py-3 text-end">{t('comparisonReports.grossProfit')}</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
@@ -93,11 +93,11 @@ export default function ComparisonReportsPage() {
                   <tr key={r.branch_id}>
                     <td className="px-5 py-3 font-medium">{r.branch}</td>
                     <td className="px-5 py-3">{r.orders_count}</td>
-                    <td className="px-5 py-3 text-right">{fmt(r.revenue)}</td>
-                    <td className="px-5 py-3 text-right">{fmt(r.tax)}</td>
-                    <td className="px-5 py-3 text-right">{fmt(r.discount)}</td>
-                    <td className="px-5 py-3 text-right">{fmt(r.cogs)}</td>
-                    <td className="px-5 py-3 text-right font-semibold text-emerald-700">{fmt(r.gross_profit)}</td>
+                    <td className="px-5 py-3 text-end">{fmt(r.revenue)}</td>
+                    <td className="px-5 py-3 text-end">{fmt(r.tax)}</td>
+                    <td className="px-5 py-3 text-end">{fmt(r.discount)}</td>
+                    <td className="px-5 py-3 text-end">{fmt(r.cogs)}</td>
+                    <td className="px-5 py-3 text-end font-semibold text-emerald-700">{fmt(r.gross_profit)}</td>
                   </tr>
                 ))}
               </tbody>

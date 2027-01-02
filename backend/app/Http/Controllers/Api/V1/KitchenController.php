@@ -2,18 +2,26 @@
 
 namespace App\Http\Controllers\Api\V1;
 
+use App\Http\Controllers\Concerns\GuardsBusinessType;
+use App\Http\Controllers\Concerns\HandlesBulkActions;
 use App\Http\Controllers\Controller;
 use App\Models\KitchenStation;
 use App\Models\KitchenTicket;
+use App\Models\KitchenTicketItem;
 use App\Models\PosOrder;
 use App\Models\PosOrderItem;
 use App\Services\AuditService;
 use App\Services\RestaurantService;
 use Illuminate\Http\Request;
+use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
 class KitchenController extends Controller
 {
+    use GuardsBusinessType;
+    use HandlesBulkActions;
+
     public function __construct(private RestaurantService $restaurant) {}
 
     /**
@@ -26,7 +34,7 @@ class KitchenController extends Controller
 
         $query = PosOrder::inActiveBusiness()->where('kitchen_status', 'preparing')
             ->whereIn('status', ['paid', 'pending'])
-            ->with(['items.modifiers', 'table:id,name,code', 'waiter:id,name']);
+            ->with(['items.modifiers', 'table:id,name,code', 'waiter:id,name', 'kitchenTickets.station']);
 
         if ($request->has('station_id')) {
             $query->whereHas('kitchenTickets', fn ($q) => $q->where('kitchen_station_id', $request->input('station_id')));
@@ -54,6 +62,8 @@ class KitchenController extends Controller
      */
     public function complete(PosOrder $order)
     {
+        $this->assertInActiveBusiness($order);
+
         if ($order->kitchen_status === 'served') {
             return response()->json([
                 'success' => true,
@@ -66,10 +76,21 @@ class KitchenController extends Controller
         $order->served_at = now();
         $order->save();
 
+        // Close the open KOT tickets for this order so the kitchen queue (and
+        // the POS "order ready" feed) stays in sync with the KDS.
+        $openTicketIds = $order->kitchenTickets()
+            ->whereIn('status', ['pending', 'preparing', 'ready'])
+            ->pluck('id');
+        if ($openTicketIds->isNotEmpty()) {
+            $order->kitchenTickets()->whereIn('id', $openTicketIds)->update(['status' => 'served']);
+            KitchenTicketItem::whereIn('kitchen_ticket_id', $openTicketIds)->update(['status' => 'served']);
+        }
+        $order->items()->whereIn('kot_status', ['pending', 'preparing', 'ready'])->update(['kot_status' => 'served']);
+
         return response()->json([
             'success' => true,
             'message' => 'Order marked as served',
-            'data' => $this->present($order->fresh()),
+            'data' => $this->present($order->fresh(['items.modifiers', 'table:id,name,code', 'waiter:id,name', 'kitchenTickets.station'])),
         ]);
     }
 
@@ -79,6 +100,8 @@ class KitchenController extends Controller
      */
     public function generateKot(Request $request, PosOrder $order)
     {
+        $this->assertInActiveBusiness($order);
+
         $data = $request->validate([
             'kitchen_station_id' => 'nullable|integer|exists:kitchen_stations,id',
             'notes' => 'nullable|string|max:1000',
@@ -122,6 +145,10 @@ class KitchenController extends Controller
      */
     public function reprintKot(KitchenTicket $ticket)
     {
+        if ($ticket->order) {
+            $this->assertInActiveBusiness($ticket->order);
+        }
+
         $this->restaurant->reprintKot($ticket, (int) request()->user()->id);
 
         app(AuditService::class)->log(
@@ -145,36 +172,50 @@ class KitchenController extends Controller
      */
     public function kotStatus(Request $request, KitchenTicket $ticket)
     {
+        if ($ticket->order) {
+            $this->assertInActiveBusiness($ticket->order);
+        }
+
         $data = $request->validate([
             'status' => 'required|in:'.implode(',', KitchenTicket::STATUSES),
         ]);
 
-        $ticket->update(['status' => $data['status']]);
-
-        app(AuditService::class)->log(
-            'kitchen.kot_status',
-            request()->user()->id,
-            ['kot' => $ticket->kot_number, 'status' => $data['status']],
-            'KOT '.$ticket->kot_number.' → '.$data['status'],
-            KitchenTicket::class,
-            $ticket->id
-        );
-
-        // Mirror the status onto the ticket's order lines for the KDS.
-        if ($data['status'] === 'served') {
-            $ticket->items()->update(['status' => 'served']);
-            PosOrderItem::whereIn('id', $ticket->items()->pluck('pos_order_item_id'))
-                ->update(['kot_status' => 'served']);
-        } elseif ($data['status'] === 'ready') {
-            $ticket->items()->update(['status' => 'ready']);
-            PosOrderItem::whereIn('id', $ticket->items()->pluck('pos_order_item_id'))
-                ->update(['kot_status' => 'ready']);
-        } elseif ($data['status'] === 'preparing') {
-            $ticket->items()->update(['status' => 'preparing']);
-            PosOrderItem::whereIn('id', $ticket->items()->pluck('pos_order_item_id'))
-                ->whereNull('kot_status')
-                ->update(['kot_status' => 'preparing']);
+        $updates = ['status' => $data['status']];
+        if ($data['status'] === 'preparing' && ! $ticket->started_at) {
+            $updates['started_at'] = now();
         }
+        if ($data['status'] === 'ready' && ! $ticket->ready_at) {
+            $updates['ready_at'] = now();
+        }
+        // Ticket, audit row and mirrored order-line statuses commit together.
+        DB::transaction(function () use ($ticket, $updates, $data) {
+            $ticket->update($updates);
+
+            app(AuditService::class)->log(
+                'kitchen.kot_status',
+                request()->user()->id,
+                ['kot' => $ticket->kot_number, 'status' => $data['status']],
+                'KOT '.$ticket->kot_number.' → '.$data['status'],
+                KitchenTicket::class,
+                $ticket->id
+            );
+
+            // Mirror the status onto the ticket's order lines for the KDS.
+            if ($data['status'] === 'served') {
+                $ticket->items()->update(['status' => 'served']);
+                PosOrderItem::whereIn('id', $ticket->items()->pluck('pos_order_item_id'))
+                    ->update(['kot_status' => 'served']);
+            } elseif ($data['status'] === 'ready') {
+                $ticket->items()->update(['status' => 'ready']);
+                PosOrderItem::whereIn('id', $ticket->items()->pluck('pos_order_item_id'))
+                    ->update(['kot_status' => 'ready']);
+            } elseif ($data['status'] === 'preparing') {
+                $ticket->items()->update(['status' => 'preparing']);
+                PosOrderItem::whereIn('id', $ticket->items()->pluck('pos_order_item_id'))
+                    ->whereNull('kot_status')
+                    ->update(['kot_status' => 'preparing']);
+            }
+        });
 
         return response()->json([
             'success' => true,
@@ -188,6 +229,8 @@ class KitchenController extends Controller
      */
     public function cancelItem(Request $request, PosOrder $order, PosOrderItem $item)
     {
+        $this->assertInActiveBusiness($order);
+
         if ((int) $item->pos_order_id !== (int) $order->id) {
             throw ValidationException::withMessages([
                 'item' => 'This item does not belong to the given order.',
@@ -224,7 +267,9 @@ class KitchenController extends Controller
         return response()->json([
             'success' => true,
             'message' => 'Kitchen stations retrieved',
-            'data' => KitchenStation::where('is_active', true)->orderBy('sort_order')->orderBy('name')->get()
+            'data' => KitchenStation::where('is_active', true)
+                ->where(\App\Models\Setting::activeBusinessScope())
+                ->orderBy('sort_order')->orderBy('name')->get()
                 ->map(fn ($s) => ['id' => $s->id, 'name' => $s->name, 'sort_order' => $s->sort_order, 'is_active' => (bool) $s->is_active])
                 ->values(),
         ]);
@@ -254,6 +299,8 @@ class KitchenController extends Controller
 
     public function updateStation(Request $request, KitchenStation $station)
     {
+        $this->assertInActiveBusiness($station);
+
         $data = $request->validate([
             'name' => 'required|string|max:150',
             'sort_order' => 'nullable|integer|min:0',
@@ -271,12 +318,32 @@ class KitchenController extends Controller
 
     public function destroyStation(KitchenStation $station)
     {
+        $this->assertInActiveBusiness($station);
+
         $station->delete();
 
         return response()->json([
             'success' => true,
             'message' => 'Kitchen station deleted',
         ]);
+    }
+
+    /**
+     * Bulk kitchen-station actions (admin). Scoped to the active business type.
+     * Supported: delete, activate, deactivate, edit (name / sort_order / is_active).
+     */
+    public function bulkStations(Request $request)
+    {
+        return $this->bulkAction($request, KitchenStation::query(), [
+            'delete' => fn (Collection $rows) => $this->bulkDelete($rows),
+            'activate' => fn (Collection $rows) => $this->bulkSetActive($rows, true),
+            'deactivate' => fn (Collection $rows) => $this->bulkSetActive($rows, false),
+            'edit' => fn (Collection $rows) => $this->bulkEditAction($request, $rows, [
+                'name' => ['type' => 'string'],
+                'sort_order' => ['type' => 'number'],
+                'is_active' => ['type' => 'bool'],
+            ]),
+        ], 'kitchen stations');
     }
 
     private function present(PosOrder $o): array
@@ -296,11 +363,14 @@ class KitchenController extends Controller
             'guests_count' => $o->guests_count,
             'waiter' => $o->waiter ? ['id' => $o->waiter->id, 'name' => $o->waiter->name] : null,
             'items' => $o->items->map(fn ($i) => [
+                'id' => $i->id,
                 'product_name' => $i->product_name,
                 'quantity' => $i->quantity,
                 'unit_price' => $i->unit_price,
                 'line_total' => $i->line_total,
                 'kot_status' => $i->kot_status,
+                'course' => $i->course,
+                'seat_number' => $i->seat_number,
                 'is_cancelled' => (bool) $i->is_cancelled,
                 'cancellation_reason' => $i->cancellation_reason,
                 'modifiers' => $i->modifiers->map(fn ($m) => [
@@ -311,9 +381,19 @@ class KitchenController extends Controller
             'items_count' => $o->items->where('is_cancelled', false)->sum('quantity'),
             'total' => $o->total,
             'status' => $o->status,
+            'priority' => $o->priority ?: 'normal',
+            'channel' => $o->channel ?: 'pos',
             'kitchen_status' => $o->kitchen_status,
             'elapsed_minutes' => $elapsed,
             'created_at' => $o->created_at,
+            'kitchen_tickets' => ($o->relationLoaded('kitchenTickets') ? $o->kitchenTickets : collect())
+                ->map(fn (KitchenTicket $t) => [
+                    'id' => $t->id,
+                    'kot_number' => $t->kot_number,
+                    'status' => $t->status,
+                    'station' => $t->station ? ['id' => $t->station->id, 'name' => $t->station->name] : null,
+                    'reprinted_count' => (int) $t->reprinted_count,
+                ])->values(),
         ];
     }
 
@@ -326,10 +406,13 @@ class KitchenController extends Controller
             'order_number' => $t->order?->order_number,
             'station' => $t->station ? ['id' => $t->station->id, 'name' => $t->station->name] : null,
             'status' => $t->status,
+            'priority' => $t->priority ?: 'normal',
             'printed_at' => $t->printed_at,
             'printed_by' => $t->printed_by,
             'reprinted_count' => $t->reprinted_count,
             'last_reprinted_at' => $t->last_reprinted_at,
+            'started_at' => $t->started_at?->toIso8601String(),
+            'ready_at' => $t->ready_at?->toIso8601String(),
             'notes' => $t->notes,
             'items' => $t->items->map(fn ($i) => [
                 'id' => $i->id,

@@ -11,6 +11,7 @@ class DeliveryZone extends Model
 
     protected $fillable = [
         'name',
+        'business_type',
         'city',
         'status',
         'delivery_fee',

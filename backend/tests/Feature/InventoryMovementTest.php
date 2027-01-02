@@ -86,7 +86,7 @@ class InventoryMovementTest extends TestCase
     {
         $supplier = Supplier::create(['name' => 'Supplier', 'phone' => '+1000000999']);
         $purchase = Purchase::create([
-            'supplier_id' => $supplier->id, 'user_id' => $user->id, 'reference' => 'PUR-MV'.rand(1000, 9999),
+            'supplier_id' => $supplier->id, 'user_id' => $user->id, 'reference' => 'PUR-MV'.substr(md5(uniqid('', true)), 0, 16),
             'subtotal' => $qty * 50, 'tax' => 0, 'total' => $qty * 50,
             'paid_amount' => 0, 'credit_amount' => $qty * 50, 'status' => 'received',
             'purchase_date' => now()->toDateString(),

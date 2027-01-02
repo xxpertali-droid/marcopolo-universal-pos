@@ -1,94 +1,123 @@
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom'
-import { useEffect } from 'react'
+import { useEffect, Suspense, lazy } from 'react'
 import { AuthProvider, useAuth } from './context/AuthContext.jsx'
-import { BusinessProvider } from './context/BusinessContext.jsx'
+import { BusinessProvider, useBusiness } from './context/BusinessContext.jsx'
 import { LocaleProvider, useLocale } from './i18n/LocaleContext.jsx'
-import { applyCurrencyConfig } from './utils/currency.js'
-import api from './api/client.js'
+import { FontSizeProvider } from './i18n/FontSizeContext.jsx'
+import { applyCurrencyConfig, resetCurrencyConfig } from './utils/currency.js'
 import ProtectedRoute from './components/ProtectedRoute.jsx'
 import RequireModule from './components/RequireModule.jsx'
 import HomeRedirect from './components/HomeRedirect.jsx'
 import Login from './components/Login.jsx'
+import { ForgotPassword, ResetPassword } from './components/PasswordReset.jsx'
+import AppErrorBoundary from './components/AppErrorBoundary.jsx'
+import NoAccessPage from './pages/NoAccessPage.jsx'
 
-// Admin console
+// Admin console shell (kept static — the frame is needed on first paint; the
+// pages it renders are code-split below).
 import AdminLayout from './components/admin/AdminLayout.jsx'
-import AdminDashboard from './pages/admin/AdminDashboard.jsx'
-import OrdersPage from './pages/admin/OrdersPage.jsx'
-import ProductsPage from './pages/ProductsPage.jsx'
-import LowStockPage from './pages/admin/LowStockPage.jsx'
-import StockTransfersPage from './pages/admin/StockTransfersPage.jsx'
-import StockCountsPage from './pages/admin/StockCountsPage.jsx'
-import CustomersPage from './pages/admin/CustomersPage.jsx'
-import SuppliersPage from './pages/admin/SuppliersPage.jsx'
-import CustomerUdhaarPage from './pages/admin/CustomerUdhaarPage.jsx'
-import SupplierPayablesPage from './pages/admin/SupplierPayablesPage.jsx'
-import PaymentsPage from './pages/admin/PaymentsPage.jsx'
-import ExpensesPage from './pages/admin/ExpensesPage.jsx'
-import SalesReportsPage from './pages/admin/SalesReportsPage.jsx'
-import CustomerReportsPage from './pages/admin/CustomerReportsPage.jsx'
-import ProfitLossPage from './pages/admin/ProfitLossPage.jsx'
-import InventoryReportsPage from './pages/admin/InventoryReportsPage.jsx'
-import SupplierReportsPage from './pages/admin/SupplierReportsPage.jsx'
-import ExpenseReportsPage from './pages/admin/ExpenseReportsPage.jsx'
-import PaymentReportsPage from './pages/admin/PaymentReportsPage.jsx'
-import CashierPerformancePage from './pages/admin/CashierPerformancePage.jsx'
-import PurchaseReportsPage from './pages/admin/PurchaseReportsPage.jsx'
-import TaxReportsPage from './pages/admin/TaxReportsPage.jsx'
-import ComparisonReportsPage from './pages/admin/ComparisonReportsPage.jsx'
-import AgingReportsPage from './pages/admin/AgingReportsPage.jsx'
-import StaffPage from './pages/admin/StaffPage.jsx'
-import NewPurchasePage from './pages/admin/NewPurchasePage.jsx'
-import HeldOrdersPage from './pages/admin/HeldOrdersPage.jsx'
-import QuotationsPage from './pages/admin/QuotationsPage.jsx'
-import PurchaseHistoryPage from './pages/admin/PurchaseHistoryPage.jsx'
-import CashRegisterPage from './pages/admin/CashRegisterPage.jsx'
-import AccountsPage from './pages/admin/AccountsPage.jsx'
-import BranchesPage from './pages/admin/BranchesPage.jsx'
-import NotificationsPage from './pages/admin/NotificationsPage.jsx'
-import IncomePage from './pages/admin/IncomePage.jsx'
-import SettingsPage from './pages/admin/SettingsPage.jsx'
-import ReturnsPage from './pages/admin/ReturnsPage.jsx'
-import UsersPage from './pages/UsersPage.jsx'
-import RestaurantTablesPage from './pages/admin/RestaurantTablesPage.jsx'
-import KitchenDisplayPage from './pages/admin/KitchenDisplayPage.jsx'
-import DeliveryPage from './pages/admin/DeliveryPage.jsx'
-import ModifiersPage from './pages/admin/ModifiersPage.jsx'
-import DealsPage from './pages/admin/DealsPage.jsx'
-import KitchenStationsPage from './pages/admin/KitchenStationsPage.jsx'
-import RidersManagementPage from './pages/admin/RidersManagementPage.jsx'
-import RestaurantReportsPage from './pages/admin/RestaurantReportsPage.jsx'
-import RecipesPage from './pages/admin/RecipesPage.jsx'
-import BakeryPage from './pages/admin/BakeryPage.jsx'
-import MedicalPage from './pages/admin/MedicalPage.jsx'
-import HotelPage from './pages/admin/HotelPage.jsx'
-import CateringPage from './pages/admin/CateringPage.jsx'
-import CateringLayout from './pages/admin/catering/CateringLayout.jsx'
-import CateringDashboard from './pages/admin/catering/CateringDashboard.jsx'
-import EnquiriesPage from './pages/admin/catering/EnquiriesPage.jsx'
-import GroceryPage from './pages/admin/GroceryPage.jsx'
-import RetailPage from './pages/admin/RetailPage.jsx'
-import ElectronicsPage from './pages/admin/ElectronicsPage.jsx'
-import WholesalePage from './pages/admin/WholesalePage.jsx'
-import GarmentsPage from './pages/admin/GarmentsPage.jsx'
-import BackupRestorePage from './pages/admin/BackupRestorePage.jsx'
-import AuditLogsPage from './pages/admin/AuditLogsPage.jsx'
-import SetupWizardPage from './pages/admin/SetupWizardPage.jsx'
-import SystemResetPage from './pages/admin/SystemResetPage.jsx'
+
+// Code-split every page so the initial bundle carries only the shell + the
+// first route's chunk, not all ~60 pages. Build-time resolved; route chunks
+// load on demand (and are cached after the first visit).
+const AdminDashboard = lazy(() => import('./pages/admin/AdminDashboard.jsx'))
+const OrdersPage = lazy(() => import('./pages/admin/OrdersPage.jsx'))
+const ProductsPage = lazy(() => import('./pages/ProductsPage.jsx'))
+const LowStockPage = lazy(() => import('./pages/admin/LowStockPage.jsx'))
+const StockTransfersPage = lazy(() => import('./pages/admin/StockTransfersPage.jsx'))
+const StockCountsPage = lazy(() => import('./pages/admin/StockCountsPage.jsx'))
+const CustomersPage = lazy(() => import('./pages/admin/CustomersPage.jsx'))
+const SuppliersPage = lazy(() => import('./pages/admin/SuppliersPage.jsx'))
+const CustomerUdhaarPage = lazy(() => import('./pages/admin/CustomerUdhaarPage.jsx'))
+const SupplierPayablesPage = lazy(() => import('./pages/admin/SupplierPayablesPage.jsx'))
+const PaymentsPage = lazy(() => import('./pages/admin/PaymentsPage.jsx'))
+const ExpensesPage = lazy(() => import('./pages/admin/ExpensesPage.jsx'))
+const SalesReportsPage = lazy(() => import('./pages/admin/SalesReportsPage.jsx'))
+const CustomerReportsPage = lazy(() => import('./pages/admin/CustomerReportsPage.jsx'))
+const ProfitLossPage = lazy(() => import('./pages/admin/ProfitLossPage.jsx'))
+const InventoryReportsPage = lazy(() => import('./pages/admin/InventoryReportsPage.jsx'))
+const SupplierReportsPage = lazy(() => import('./pages/admin/SupplierReportsPage.jsx'))
+const ExpenseReportsPage = lazy(() => import('./pages/admin/ExpenseReportsPage.jsx'))
+const PaymentReportsPage = lazy(() => import('./pages/admin/PaymentReportsPage.jsx'))
+const CashierPerformancePage = lazy(() => import('./pages/admin/CashierPerformancePage.jsx'))
+const PurchaseReportsPage = lazy(() => import('./pages/admin/PurchaseReportsPage.jsx'))
+const TaxReportsPage = lazy(() => import('./pages/admin/TaxReportsPage.jsx'))
+const ComparisonReportsPage = lazy(() => import('./pages/admin/ComparisonReportsPage.jsx'))
+const AgingReportsPage = lazy(() => import('./pages/admin/AgingReportsPage.jsx'))
+const BiReportsPage = lazy(() => import('./pages/admin/BiReportsPage.jsx'))
+const StaffPage = lazy(() => import('./pages/admin/StaffPage.jsx'))
+const NewPurchasePage = lazy(() => import('./pages/admin/NewPurchasePage.jsx'))
+const HeldOrdersPage = lazy(() => import('./pages/admin/HeldOrdersPage.jsx'))
+const QuotationsPage = lazy(() => import('./pages/admin/QuotationsPage.jsx'))
+const PurchaseHistoryPage = lazy(() => import('./pages/admin/PurchaseHistoryPage.jsx'))
+const CashRegisterPage = lazy(() => import('./pages/admin/CashRegisterPage.jsx'))
+const AccountsPage = lazy(() => import('./pages/admin/AccountsPage.jsx'))
+const BranchesPage = lazy(() => import('./pages/admin/BranchesPage.jsx'))
+const DeviceHubPage = lazy(() => import('./pages/admin/DeviceHubPage.jsx'))
+const NotificationsPage = lazy(() => import('./pages/admin/NotificationsPage.jsx'))
+const IncomePage = lazy(() => import('./pages/admin/IncomePage.jsx'))
+const SettingsPage = lazy(() => import('./pages/admin/SettingsPage.jsx'))
+const ReturnsPage = lazy(() => import('./pages/admin/ReturnsPage.jsx'))
+const UsersPage = lazy(() => import('./pages/UsersPage.jsx'))
+const RestaurantTablesPage = lazy(() => import('./pages/admin/RestaurantTablesPage.jsx'))
+const KitchenDisplayPage = lazy(() => import('./pages/admin/KitchenDisplayPage.jsx'))
+const DeliveryPage = lazy(() => import('./pages/admin/DeliveryPage.jsx'))
+const ModifiersPage = lazy(() => import('./pages/admin/ModifiersPage.jsx'))
+const DealsPage = lazy(() => import('./pages/admin/DealsPage.jsx'))
+const KitchenStationsPage = lazy(() => import('./pages/admin/KitchenStationsPage.jsx'))
+const RidersManagementPage = lazy(() => import('./pages/admin/RidersManagementPage.jsx'))
+const RestaurantReportsPage = lazy(() => import('./pages/admin/RestaurantReportsPage.jsx'))
+const RestaurantOperationsPage = lazy(() => import('./pages/admin/RestaurantOperationsPage.jsx'))
+const RecipesPage = lazy(() => import('./pages/admin/RecipesPage.jsx'))
+const BakeryPage = lazy(() => import('./pages/admin/BakeryPage.jsx'))
+const MedicalPage = lazy(() => import('./pages/admin/MedicalPage.jsx'))
+const HotelPage = lazy(() => import('./pages/admin/HotelPage.jsx'))
+const CateringPage = lazy(() => import('./pages/admin/CateringPage.jsx'))
+const CateringLayout = lazy(() => import('./pages/admin/catering/CateringLayout.jsx'))
+const CateringDashboard = lazy(() => import('./pages/admin/catering/CateringDashboard.jsx'))
+const EnquiriesPage = lazy(() => import('./pages/admin/catering/EnquiriesPage.jsx'))
+const MenuTemplatesPage = lazy(() => import('./pages/admin/catering/MenuTemplatesPage.jsx'))
+const CateringCalendarPage = lazy(() => import('./pages/admin/catering/CateringCalendarPage.jsx'))
+const CateringSetupPage = lazy(() => import('./pages/admin/catering/CateringSetupPage.jsx'))
+const CateringCostingPage = lazy(() => import('./pages/admin/catering/CateringCostingPage.jsx'))
+const CateringProductionPage = lazy(() => import('./pages/admin/catering/CateringProductionPage.jsx'))
+const CateringBillingPage = lazy(() => import('./pages/admin/catering/CateringBillingPage.jsx'))
+const CateringReportsPage = lazy(() => import('./pages/admin/catering/CateringReportsPage.jsx'))
+const GroceryPage = lazy(() => import('./pages/admin/GroceryPage.jsx'))
+const RetailPage = lazy(() => import('./pages/admin/RetailPage.jsx'))
+const ElectronicsPage = lazy(() => import('./pages/admin/ElectronicsPage.jsx'))
+const WholesalePage = lazy(() => import('./pages/admin/WholesalePage.jsx'))
+const GarmentsPage = lazy(() => import('./pages/admin/GarmentsPage.jsx'))
+const GeneralPage = lazy(() => import('./pages/admin/GeneralPage.jsx'))
+const BackupRestorePage = lazy(() => import('./pages/admin/BackupRestorePage.jsx'))
+const AuditLogsPage = lazy(() => import('./pages/admin/AuditLogsPage.jsx'))
+const SetupWizardPage = lazy(() => import('./pages/admin/SetupWizardPage.jsx'))
+const SystemResetPage = lazy(() => import('./pages/admin/SystemResetPage.jsx'))
 import { isSuperOwner } from './utils/business.js'
 
 // Cashier POS
-import PosPage from './pages/pos/PosPage.jsx'
+const PosPage = lazy(() => import('./pages/pos/PosPage.jsx'))
 
 export default function App() {
   return (
     <AuthProvider>
       <BusinessProvider>
       <LocaleProvider>
+        <FontSizeProvider>
         <LocaleSync />
         <CurrencySync />
+        {/* Boundary lives INSIDE every provider so its fallback (which calls
+            useLocale) can read the locale context. Mounting it outside the
+            providers would make useLocale() return null and crash the fallback
+            into a white screen. */}
+        <AppErrorBoundary>
         <BrowserRouter>
+        <Suspense fallback={<PageLoader />}>
         <Routes>
           <Route path="/login" element={<Login />} />
+          <Route path="/forgot-password" element={<ForgotPassword />} />
+          <Route path="/reset-password" element={<ResetPassword />} />
+          <Route path="/no-access" element={<NoAccessPage />} />
           <Route path="/" element={<HomeRedirect />} />
 
           {/* Dedicated cashier POS — accessible to cashiers and admins */}
@@ -119,23 +148,32 @@ export default function App() {
               <Route path="modifiers" element={<RequireModule module="modifiers"><ModifiersPage /></RequireModule>} />
               <Route path="deals" element={<RequireModule module="deals"><DealsPage /></RequireModule>} />
               <Route path="restaurant-reports" element={<RequireModule module="tables"><RestaurantReportsPage /></RequireModule>} />
+              <Route path="restaurant-operations" element={<RequireModule module="tables"><RestaurantOperationsPage /></RequireModule>} />
               <Route path="recipes" element={<RequireModule module="recipes"><RecipesPage /></RequireModule>} />
               {/* Gated by cake_orders (bakery-unique) so a Restaurant install never
                   sees/opens the Bakery page (recipes is shared with restaurant). */}
               <Route path="bakery" element={<RequireModule module="cake_orders"><BakeryPage /></RequireModule>} />
               <Route path="medical" element={<RequireModule module="prescriptions"><MedicalPage /></RequireModule>} />
               <Route path="hotel" element={<RequireModule module="rooms"><HotelPage /></RequireModule>} />
-              <Route path="catering" element={<RequireModule module="events"><CateringLayout /></RequireModule>}>
+              <Route path="catering" element={<RequireModule module="bulk_menus"><CateringLayout /></RequireModule>}>
                 <Route index element={<Navigate to="dashboard" replace />} />
                 <Route path="dashboard" element={<CateringDashboard />} />
                 <Route path="enquiries" element={<EnquiriesPage />} />
                 <Route path="events" element={<CateringPage />} />
+                <Route path="calendar" element={<CateringCalendarPage />} />
+                <Route path="setup" element={<CateringSetupPage />} />
+                <Route path="costing" element={<CateringCostingPage />} />
+                <Route path="production" element={<CateringProductionPage />} />
+                <Route path="billing" element={<CateringBillingPage />} />
+                <Route path="reports" element={<CateringReportsPage />} />
+                <Route path="menu-templates" element={<RequireModule module="bulk_menus"><MenuTemplatesPage /></RequireModule>} />
               </Route>
               <Route path="grocery" element={<RequireModule module="grocery_store"><GroceryPage /></RequireModule>} />
               <Route path="retail" element={<RequireModule module="retail_store"><RetailPage /></RequireModule>} />
               <Route path="electronics" element={<RequireModule module="electronics_store"><ElectronicsPage /></RequireModule>} />
               <Route path="wholesale" element={<RequireModule module="wholesale_store"><WholesalePage /></RequireModule>} />
-              <Route path="garments" element={<RequireModule module="variant_matrix"><GarmentsPage /></RequireModule>} />
+              <Route path="garments" element={<RequireModule module="garments_store"><GarmentsPage /></RequireModule>} />
+              <Route path="general" element={<RequireModule module="service_orders"><GeneralPage /></RequireModule>} />
 
               {/* Inventory */}
               <Route path="products" element={<ProductsPage />} />
@@ -176,12 +214,14 @@ export default function App() {
               <Route path="tax-reports" element={<TaxReportsPage />} />
               <Route path="comparison-reports" element={<ComparisonReportsPage />} />
               <Route path="aging-reports" element={<AgingReportsPage />} />
+              <Route path="bi-reports" element={<BiReportsPage />} />
 
               {/* Management */}
               <Route path="notifications" element={<NotificationsPage />} />
               <Route path="users" element={<UsersPage />} />
               <Route path="staff" element={<StaffPage />} />
               <Route path="branches" element={<BranchesPage />} />
+              <Route path="devices" element={<DeviceHubPage />} />
               <Route path="business-settings" element={<SettingsPage />} />
               <Route path="printer-settings" element={<SettingsPage />} />
               <Route path="general-settings" element={<SettingsPage />} />
@@ -198,7 +238,10 @@ export default function App() {
 
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
+        </Suspense>
       </BrowserRouter>
+      </AppErrorBoundary>
+      </FontSizeProvider>
       </LocaleProvider>
       </BusinessProvider>
     </AuthProvider>
@@ -213,24 +256,35 @@ function LocaleSync() {
   return null
 }
 
-// Load the business currency configuration once when authenticated so every
-// monetary value renders with the correct symbol/precision/locale.
+// Keep the active currency configuration in sync. Reads from the shared
+// BusinessContext so a realtime config change (currency symbol/precision/
+// locale) applies instantly, and so every monetary value renders correctly
+// without a browser refresh or a per-mount fetch.
 function CurrencySync() {
   const { user } = useAuth()
+  const { settings } = useBusiness()
   useEffect(() => {
-    if (!user) return
-    let cancelled = false
-    // Read synchronously from the module default (persisted) first.
-    api.get('/settings')
-      .then((r) => {
-        if (cancelled || !r?.data?.data) return
-        const cfg = r.data.data.currency_config || r.data.data.currency
-        if (cfg) applyCurrencyConfig(cfg)
-      })
-      .catch(() => { /* non-fatal; keep the persisted/default config */ })
-    return () => { cancelled = true }
-  }, [user])
+    if (!user) {
+      // Session ended: drop the previous session's display currency so it can
+      // never leak into the next user / business that logs in on this browser.
+      resetCurrencyConfig()
+      return
+    }
+    const cfg = settings?.currency_config || settings?.currency
+    if (cfg) applyCurrencyConfig(cfg)
+  }, [user, settings])
   return null
+}
+
+// Minimal full-screen loader shown while a code-split route chunk is fetched
+// (first visit only; after that the chunk is cached and this never appears).
+function PageLoader() {
+  const { t } = useLocale()
+  return (
+    <div className="flex min-h-screen items-center justify-center">
+      <div className="h-8 w-8 animate-spin rounded-full border-4 border-gray-200 border-t-blue-600" aria-label={t('common.loading')} />
+    </div>
+  )
 }
 
 // Guards a platform-configuration route: only the Super Owner may open it.

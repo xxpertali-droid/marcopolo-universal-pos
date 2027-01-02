@@ -50,7 +50,11 @@ return [
     |
     */
 
-    'expiration' => null,
+    // Bearer tokens expire after 30 days (override with SANCTUM_EXPIRATION,
+    // in minutes; set to null/empty only for a deliberately non-expiring
+    // install). The SPA handles a 401 by clearing the stored token and
+    // redirecting to login.
+    'expiration' => env('SANCTUM_EXPIRATION', 43200),
 
     /*
     |--------------------------------------------------------------------------

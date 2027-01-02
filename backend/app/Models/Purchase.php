@@ -29,7 +29,7 @@ class Purchase extends Model
      */
     public function isFullyReceived(): bool
     {
-        return $this->items->every(fn ($i) => (int) $i->received_quantity >= (int) $i->quantity);
+        return $this->items->every(fn ($i) => (float) $i->received_quantity >= (float) $i->quantity);
     }
 
     public function supplier(): BelongsTo

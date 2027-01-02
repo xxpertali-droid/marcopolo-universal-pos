@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import api from '../../api/client.js'
-import { Card, PageHeader, fmt, EmptyState } from '../../components/ui.jsx'
+import { Card, PageHeader, fmt, EmptyState, ErrorBanner, LoadingState } from '../../components/ui.jsx'
 import ReportToolbar from '../../components/admin/ReportToolbar.jsx'
 import { useLocale } from '../../i18n/LocaleContext.jsx'
 import { useCurrency } from '../../utils/currency.js'
@@ -23,14 +23,14 @@ function AgingTable({ title, total, rows, columns, emptyLabel, tone }) {
         <div className="overflow-x-auto">
           <table className="w-full text-sm">
             <thead>
-              <tr className="bg-slate-50 text-left text-xs uppercase tracking-wide text-slate-500">
+              <tr className="bg-slate-50 text-start text-xs uppercase tracking-wide text-slate-500">
                 <th className="px-5 py-3">{t('aging.party')}</th>
                 <th className="px-5 py-3">{t('aging.phone')}</th>
-                <th className="px-5 py-3 text-right">{t('aging.current')}</th>
-                <th className="px-5 py-3 text-right">31–60 {t('aging.days')}</th>
-                <th className="px-5 py-3 text-right">61–90 {t('aging.days')}</th>
-                <th className="px-5 py-3 text-right">90+ {t('aging.days')}</th>
-                <th className="px-5 py-3 text-right">{t('aging.total')}</th>
+                <th className="px-5 py-3 text-end">{t('aging.current')}</th>
+                <th className="px-5 py-3 text-end">31–60 {t('aging.days')}</th>
+                <th className="px-5 py-3 text-end">61–90 {t('aging.days')}</th>
+                <th className="px-5 py-3 text-end">90+ {t('aging.days')}</th>
+                <th className="px-5 py-3 text-end">{t('aging.total')}</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
@@ -38,11 +38,11 @@ function AgingTable({ title, total, rows, columns, emptyLabel, tone }) {
                 <tr key={r.id}>
                   <td className="px-5 py-3 font-medium">{r.name}</td>
                   <td className="px-5 py-3 text-slate-500">{r.phone || '—'}</td>
-                  <td className="px-5 py-3 text-right">{fmt(r.current)}</td>
-                  <td className="px-5 py-3 text-right">{fmt(r.days_31_60)}</td>
-                  <td className="px-5 py-3 text-right">{fmt(r.days_61_90)}</td>
-                  <td className="px-5 py-3 text-right">{fmt(r.days_90_plus)}</td>
-                  <td className="px-5 py-3 text-right font-semibold">{fmt(r.total)}</td>
+                  <td className="px-5 py-3 text-end">{fmt(r.current)}</td>
+                  <td className="px-5 py-3 text-end">{fmt(r.days_31_60)}</td>
+                  <td className="px-5 py-3 text-end">{fmt(r.days_61_90)}</td>
+                  <td className="px-5 py-3 text-end">{fmt(r.days_90_plus)}</td>
+                  <td className="px-5 py-3 text-end font-semibold">{fmt(r.total)}</td>
                 </tr>
               ))}
             </tbody>
@@ -86,7 +86,7 @@ export default function AgingReportsPage() {
   return (
     <div className="space-y-6">
       <PageHeader title={t('nav.agingReports')} subtitle={t('aging.subtitle')} />
-      {error && <div className="bg-crimson-50 text-crimson-700 rounded-xl px-4 py-3 text-sm">{error}</div>}
+      {error && <ErrorBanner message={error} />}
 
       <div className="flex flex-wrap items-end gap-3 bg-white rounded-2xl p-4 ring-1 ring-slate-200/60">
         <div className="w-40">
@@ -100,7 +100,7 @@ export default function AgingReportsPage() {
       </div>
 
       {loading ? (
-        <Card className="grid place-items-center py-16 text-sm text-slate-400">Loading…</Card>
+        <Card><LoadingState /></Card>
       ) : (
         <>
           <AgingTable

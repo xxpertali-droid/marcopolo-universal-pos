@@ -3,8 +3,11 @@ import api from '../../api/client.js'
 import { useLocale } from '../../i18n/LocaleContext.jsx'
 import { Card, EmptyState, inputCls, labelCls, PrimaryBtn, GhostBtn, fmt } from '../../components/ui.jsx'
 import { ModuleHeader, ModuleTabs } from '../../components/admin/ModuleShell.jsx'
+import VariantMatrixTab from '../../components/admin/VariantMatrixTab.jsx'
+import { CatalogTab, PricingTab, MerchandisingTab, SupplyTab, TailoringExtrasTab } from '../../components/admin/garments/GarmentsExpansionTabs.jsx'
 import { useBusiness } from '../../context/BusinessContext.jsx'
 import { matchesBusinessType } from '../../utils/business.js'
+import { useCurrency } from '../../utils/currency.js'
 
 // Garments vertical (module: variant_matrix / season_collections / exchange_policy
 // / tailoring / gift_vouchers):
@@ -17,13 +20,18 @@ import { matchesBusinessType } from '../../utils/business.js'
 const toList = (d) => (Array.isArray(d) ? d : (d?.rows || d?.items || d?.products || []))
 const TABS = [
   { id: 'matrix', key: 'garments.tabMatrix', icon: 'box' },
+  { id: 'catalog', key: 'garments.tabCatalog', icon: 'tag' },
   { id: 'collections', key: 'garments.tabCollections', icon: 'tag' },
+  { id: 'pricing', key: 'garments.tabPricing', icon: 'tag' },
   { id: 'exchange', key: 'garments.tabExchange', icon: 'refund' },
   { id: 'tailoring', key: 'garments.tabTailoring', icon: 'clipboard' },
+  { id: 'tailoringExtras', key: 'garments.tabTailoringExtras', icon: 'clipboard' },
+  { id: 'merchandising', key: 'garments.tabMerchandising', icon: 'tag' },
+  { id: 'supply', key: 'garments.tabSupply', icon: 'purchase' },
   { id: 'vouchers', key: 'garments.tabVouchers', icon: 'purchase' },
   { id: 'reports', key: 'garments.tabReports', icon: 'reports' },
 ]
-const TAILOR_STATUS = ['received', 'in_progress', 'ready', 'delivered', 'cancelled']
+const TAILOR_STATUS = ['received', 'measuring', 'in_progress', 'ready', 'delivered', 'cancelled']
 const SEASONS = ['Summer', 'Winter', 'Eid', 'Wedding', 'Spring', 'Autumn', 'Casual', 'Formal']
 
 export default function GarmentsPage() {
@@ -33,68 +41,18 @@ export default function GarmentsPage() {
     <div className="p-6 max-w-7xl mx-auto space-y-6">
       <ModuleHeader accent="garments" icon="box" title={t('garments.title')} subtitle={t('garments.subtitle')} />
       <ModuleTabs tabs={TABS.map((x) => ({ id: x.id, label: t(x.key), icon: x.icon }))} active={tab} onChange={setTab} accent="garments" />
-      {tab === 'matrix' && <MatrixTab />}
+      {tab === 'matrix' && <VariantMatrixTab endpointBase="/garments/products" />}
+      {tab === 'catalog' && <CatalogTab />}
       {tab === 'collections' && <CollectionsTab />}
+      {tab === 'pricing' && <PricingTab />}
       {tab === 'exchange' && <ExchangeTab />}
       {tab === 'tailoring' && <TailoringTab />}
+      {tab === 'tailoringExtras' && <TailoringExtrasTab />}
+      {tab === 'merchandising' && <MerchandisingTab />}
+      {tab === 'supply' && <SupplyTab />}
       {tab === 'vouchers' && <VouchersTab />}
       {tab === 'reports' && <ReportsTab />}
     </div>
-  )
-}
-
-// ---- Variant matrix --------------------------------------------------------
-function MatrixTab() {
-  const { t } = useLocale()
-  const { businessType } = useBusiness()
-  const [products, setProducts] = useState([])
-  const [form, setForm] = useState({ product_id: '', sizes: 'S,M,L', colors: 'Red,Blue', stock: '1', price: '' })
-  const [submitting, setSubmitting] = useState(false)
-  const [error, setError] = useState('')
-  const [msg, setMsg] = useState('')
-
-  useEffect(() => {
-    api.get('/products', { params: { per_page: 200, ...(businessType ? { business_type: businessType } : {}) } })
-      .then((r) => setProducts(toList(r.data?.data).filter((x) => matchesBusinessType(x, businessType))))
-      .catch((e) => setError(e.response?.data?.message || t('garments.errLoadProducts')))
-  }, [t, businessType])
-
-  const create = async (e) => {
-    e.preventDefault(); if (submitting) return
-    setSubmitting(true); setError(''); setMsg('')
-    try {
-      const sizes = form.sizes.split(',').map((s) => s.trim()).filter(Boolean)
-      const colors = form.colors.split(',').map((c) => c.trim()).filter(Boolean)
-      const cells = []
-      for (const size of sizes) for (const color of colors) {
-        cells.push({ size, color, stock: Number(form.stock) || 0, price: form.price ? Number(form.price) : null })
-      }
-      const r = await api.post(`/garments/products/${form.product_id}/variant-matrix`, { sizes, colors, cells })
-      setMsg(r.data?.message || t('garments.msgMatrixCreated'))
-    } catch (e2) { setError(e2.response?.data?.message || t('garments.errCreateMatrix')) } finally { setSubmitting(false) }
-  }
-
-  return (
-    <Card className="p-5">
-      <h3 className="text-base font-semibold text-slate-800 mb-4">{t('garments.bulkMatrixTitle')}</h3>
-      <p className="text-xs text-slate-400 mb-4">{t('garments.bulkMatrixHint')}</p>
-      <form onSubmit={create} className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-        <div>
-          <label className={labelCls} htmlFor="gm-product">{t('common.product')}</label>
-          <select id="gm-product" className={inputCls} value={form.product_id} onChange={(e) => setForm({ ...form, product_id: e.target.value })} required>
-            <option value="">{t('common.select')}</option>
-            {products.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
-          </select>
-        </div>
-        <div><label className={labelCls} htmlFor="gm-sizes">{t('garments.sizesHint')}</label><input id="gm-sizes" className={inputCls} value={form.sizes} onChange={(e) => setForm({ ...form, sizes: e.target.value })} /></div>
-        <div><label className={labelCls} htmlFor="gm-colors">{t('garments.coloursHint')}</label><input id="gm-colors" className={inputCls} value={form.colors} onChange={(e) => setForm({ ...form, colors: e.target.value })} /></div>
-        <div><label className={labelCls} htmlFor="gm-stock">{t('garments.stockPerVariant')}</label><input id="gm-stock" type="number" min="0" className={inputCls} value={form.stock} onChange={(e) => setForm({ ...form, stock: e.target.value })} /></div>
-        <div><label className={labelCls} htmlFor="gm-price">{t('garments.pricePerVariant')}</label><input id="gm-price" type="number" step="any" className={inputCls} value={form.price} onChange={(e) => setForm({ ...form, price: e.target.value })} /></div>
-        <div className="flex items-end"><PrimaryBtn disabled={submitting}>{submitting ? t('garments.creating') : t('garments.createMatrix')}</PrimaryBtn></div>
-      </form>
-      {msg && <p className="text-sm text-emerald-600 mt-3">{msg}</p>}
-      {error && <p className="text-sm text-rose-600 mt-3">{error}</p>}
-    </Card>
   )
 }
 
@@ -189,6 +147,7 @@ function CollectionsTab() {
 
 // ---- Exchange --------------------------------------------------------------
 function ExchangeTab() {
+  useCurrency()
   const { t } = useLocale()
   const [days, setDays] = useState('7')
   const [rows, setRows] = useState([])
@@ -223,16 +182,16 @@ function ExchangeTab() {
       {error && <p className="text-sm text-rose-600 mb-3">{error}</p>}
       <div className="overflow-auto rounded-lg border border-slate-200">
         <div className="overflow-x-auto"><table className="w-full text-sm">
-          <thead className="bg-slate-50 text-slate-500 text-left">
-            <tr><th className="px-3 py-2 font-medium">{t('common.product')}</th><th className="px-3 py-2 font-medium">{t('garments.type')}</th><th className="px-3 py-2 font-medium text-right">{t('garments.refund')}</th><th className="px-3 py-2 font-medium text-right">{t('garments.collected')}</th><th className="px-3 py-2 font-medium">{t('common.status')}</th></tr>
+          <thead className="bg-slate-50 text-slate-500 text-start">
+            <tr><th className="px-3 py-2 font-medium">{t('common.product')}</th><th className="px-3 py-2 font-medium">{t('garments.type')}</th><th className="px-3 py-2 font-medium text-end">{t('garments.refund')}</th><th className="px-3 py-2 font-medium text-end">{t('garments.collected')}</th><th className="px-3 py-2 font-medium">{t('common.status')}</th></tr>
           </thead>
           <tbody>
             {rows.map((r, i) => (
               <tr key={r.id || i} className="border-t border-slate-100">
                 <td className="px-3 py-2 text-slate-700">{r.product?.name || '—'}</td>
                 <td className="px-3 py-2 text-slate-500">{r.exchange_type}</td>
-                <td className="px-3 py-2 text-right">{fmt(r.refund_amount)}</td>
-                <td className="px-3 py-2 text-right">{fmt(r.collected_amount)}</td>
+                <td className="px-3 py-2 text-end">{fmt(r.refund_amount)}</td>
+                <td className="px-3 py-2 text-end">{fmt(r.collected_amount)}</td>
                 <td className="px-3 py-2 text-slate-500">{t(`electronics.status.${r.status}`)}</td>
               </tr>
             ))}
@@ -246,6 +205,7 @@ function ExchangeTab() {
 
 // ---- Tailoring -------------------------------------------------------------
 function TailoringTab() {
+  useCurrency()
   const { t } = useLocale()
   const [rows, setRows] = useState([])
   const [form, setForm] = useState({ customer_name: '', customer_phone: '', description: '', charges: '0', advance_paid: '0', delivery_date: '' })
@@ -293,16 +253,16 @@ function TailoringTab() {
       {error && <p className="text-sm text-rose-600 mt-3">{error}</p>}
       <div className="mt-6 overflow-auto rounded-lg border border-slate-200">
         <div className="overflow-x-auto"><table className="w-full text-sm">
-          <thead className="bg-slate-50 text-slate-500 text-left">
-            <tr><th className="px-3 py-2 font-medium">{t('garments.order')}</th><th className="px-3 py-2 font-medium">{t('common.customer')}</th><th className="px-3 py-2 font-medium text-right">{t('garments.charges')}</th><th className="px-3 py-2 font-medium text-right">{t('common.balance')}</th><th className="px-3 py-2 font-medium">{t('common.status')}</th></tr>
+          <thead className="bg-slate-50 text-slate-500 text-start">
+            <tr><th className="px-3 py-2 font-medium">{t('garments.order')}</th><th className="px-3 py-2 font-medium">{t('common.customer')}</th><th className="px-3 py-2 font-medium text-end">{t('garments.charges')}</th><th className="px-3 py-2 font-medium text-end">{t('common.balance')}</th><th className="px-3 py-2 font-medium">{t('common.status')}</th></tr>
           </thead>
           <tbody>
             {rows.map((o) => (
               <tr key={o.id} className="border-t border-slate-100">
                 <td className="px-3 py-2 font-mono text-slate-700">{o.order_number}</td>
                 <td className="px-3 py-2 text-slate-500">{o.customer_name}</td>
-                <td className="px-3 py-2 text-right">{fmt(o.charges)}</td>
-                <td className="px-3 py-2 text-right font-semibold text-navy">{fmt(o.balance_due)}</td>
+                <td className="px-3 py-2 text-end">{fmt(o.charges)}</td>
+                <td className="px-3 py-2 text-end font-semibold text-navy">{fmt(o.balance_due)}</td>
                 <td className="px-3 py-2">
                   <select className={inputCls} value={o.status} onChange={(e) => setStatus(o, e.target.value)}>
                     {TAILOR_STATUS.map((s) => <option key={s} value={s}>{t(`electronics.status.${s}`)}</option>)}
@@ -320,6 +280,7 @@ function TailoringTab() {
 
 // ---- Gift vouchers ---------------------------------------------------------
 function VouchersTab() {
+  useCurrency()
   const { t } = useLocale()
   const [rows, setRows] = useState([])
   const [form, setForm] = useState({ issued_to: '', value: '', expiry_date: '' })
@@ -378,15 +339,15 @@ function VouchersTab() {
           <h3 className="text-base font-semibold text-slate-800 mb-4">{t('garments.voucherRegister')}</h3>
           <div className="overflow-auto rounded-lg border border-slate-200">
             <div className="overflow-x-auto"><table className="w-full text-sm">
-              <thead className="bg-slate-50 text-slate-500 text-left">
-                <tr><th className="px-3 py-2 font-medium">{t('garments.code')}</th><th className="px-3 py-2 font-medium">{t('garments.issuedTo')}</th><th className="px-3 py-2 font-medium text-right">{t('common.balance')}</th><th className="px-3 py-2 font-medium">{t('common.status')}</th></tr>
+              <thead className="bg-slate-50 text-slate-500 text-start">
+                <tr><th className="px-3 py-2 font-medium">{t('garments.code')}</th><th className="px-3 py-2 font-medium">{t('garments.issuedTo')}</th><th className="px-3 py-2 font-medium text-end">{t('common.balance')}</th><th className="px-3 py-2 font-medium">{t('common.status')}</th></tr>
               </thead>
               <tbody>
                 {rows.map((v) => (
                   <tr key={v.id} className="border-t border-slate-100">
                     <td className="px-3 py-2 font-mono text-slate-700">{v.code}</td>
                     <td className="px-3 py-2 text-slate-500">{v.issued_to || '—'}</td>
-                    <td className="px-3 py-2 text-right">{fmt(v.balance)}</td>
+                    <td className="px-3 py-2 text-end">{fmt(v.balance)}</td>
                     <td className="px-3 py-2 text-slate-500">{v.status}</td>
                   </tr>
                 ))}
@@ -403,7 +364,25 @@ function VouchersTab() {
 }
 
 // ---- Reports ---------------------------------------------------------------
+const REPORT_TABS = [
+  { id: 'size', key: 'garments.reportSizePerformance', path: '/garments/reports/size-performance' },
+  { id: 'colour', key: 'garments.reportColourPerformance', path: '/garments/reports/colour-performance' },
+  { id: 'collectionSales', key: 'garments.reportCollectionSales', path: '/garments/reports/collection-sales' },
+  { id: 'seasonalSales', key: 'garments.reportSeasonalSales', path: '/garments/reports/seasonal-sales' },
+  { id: 'slow', key: 'garments.reportSlowMoving', path: '/garments/reports/slow-moving-variants' },
+  { id: 'valuation', key: 'garments.reportStockValuation', path: '/garments/reports/stock-valuation' },
+  { id: 'tailoring', key: 'garments.reportTailoring', path: '/garments/reports/tailoring-orders' },
+  { id: 'alteration', key: 'garments.reportAlteration', path: '/garments/reports/alteration-revenue' },
+  { id: 'profitability', key: 'garments.reportProfitability', path: '/garments/reports/product-profitability' },
+  { id: 'branch', key: 'garments.reportBranch', path: '/garments/reports/branch-performance' },
+  { id: 'sizeColour', key: 'garments.reportSizeColour', path: '/garments/reports/size-color-sales' },
+  { id: 'collection', key: 'garments.reportCollectionStock', path: '/garments/reports/collection-stock' },
+  { id: 'exchange', key: 'garments.tabExchange', path: '/garments/reports/exchange' },
+  { id: 'dead', key: 'garments.reportDeadStock', path: '/garments/reports/dead-stock' },
+]
+
 function ReportsTab() {
+  useCurrency()
   const { t } = useLocale()
   const [days, setDays] = useState(30)
   const [tab, setTab] = useState('size')
@@ -414,32 +393,43 @@ function ReportsTab() {
   const load = useCallback(async () => {
     setLoading(true); setError('')
     try {
-      const path = { size: '/garments/reports/size-color-sales', collection: '/garments/reports/collection-stock', exchange: '/garments/reports/exchange', dead: '/garments/reports/dead-stock' }[tab]
-      const r = await api.get(path, tab === 'dead' ? { params: { days } } : {})
+      const def = REPORT_TABS.find((x) => x.id === tab) || REPORT_TABS[0]
+      const params = ['dead', 'slow'].includes(tab) ? { days } : {}
+      const r = await api.get(def.path, { params })
       setRows(toList(r.data?.data))
     } catch (e) { setError(e.response?.data?.message || t('garments.errLoadReport')) } finally { setLoading(false) }
   }, [tab, days, t])
   useEffect(() => { load() }, [load])
 
-  const reportTabs = [
-    { id: 'size', key: 'garments.reportSizeColour' },
-    { id: 'collection', key: 'garments.reportCollectionStock' },
-    { id: 'exchange', key: 'garments.tabExchange' },
-    { id: 'dead', key: 'garments.reportDeadStock' },
-  ]
+  const salesCols = (
+    <>
+      <th className="px-3 py-2 font-medium">{tab === 'size' ? t('garments.size') : tab === 'colour' ? t('garments.colour') : tab === 'branch' ? t('garments.branch') : tab === 'collectionSales' ? t('garments.collection') : t('garments.season')}</th>
+      <th className="px-3 py-2 font-medium text-end">{t('garments.qty')}</th>
+      <th className="px-3 py-2 font-medium text-end">{t('garments.revenue')}</th>
+      <th className="px-3 py-2 font-medium text-end">{t('garments.profit')}</th>
+    </>
+  )
+  const salesCell = (r) => (
+    <>
+      <td className="px-3 py-2 text-slate-700">{r.size || r.color || r.branch || r.collection || r.season}</td>
+      <td className="px-3 py-2 text-end">{r.qty}</td>
+      <td className="px-3 py-2 text-end">{fmt(r.revenue)}</td>
+      <td className="px-3 py-2 text-end">{fmt(r.profit)}</td>
+    </>
+  )
 
   return (
     <Card className="p-5">
       <div className="flex items-center justify-between mb-4 flex-wrap gap-3">
         <h3 className="text-base font-semibold text-slate-800">{t('garments.reportsTitle')}</h3>
-        <div className="flex items-center gap-2">
-          {reportTabs.map((rt) => (
+        <div className="flex items-center gap-2 flex-wrap">
+          {REPORT_TABS.map((rt) => (
             <button key={rt.id} onClick={() => setTab(rt.id)}
               className={`px-3 py-1.5 rounded-lg text-xs font-medium ${tab === rt.id ? 'bg-navy text-white' : 'bg-slate-50 text-slate-600 border border-slate-200'}`}>
               {t(rt.key)}
             </button>
           ))}
-          {tab === 'dead' && <input type="number" min="7" className={inputCls} value={days} onChange={(e) => setDays(Number(e.target.value) || 30)} />}
+          {['dead', 'slow'].includes(tab) && <input aria-label={t('garments.days')} type="number" min="7" className={inputCls} value={days} onChange={(e) => setDays(Number(e.target.value) || 30)} />}
           <PrimaryBtn onClick={load}>{t('common.load')}</PrimaryBtn>
         </div>
       </div>
@@ -448,21 +438,29 @@ function ReportsTab() {
         rows.length === 0 ? <EmptyState label={t('common.noData')} /> : (
           <div className="overflow-auto rounded-lg border border-slate-200">
             <div className="overflow-x-auto"><table className="w-full text-sm">
-              <thead className="bg-slate-50 text-slate-500 text-left">
+              <thead className="bg-slate-50 text-slate-500 text-start">
                 <tr>
-                  {tab === 'size' && <><th className="px-3 py-2 font-medium">{t('garments.size')}</th><th className="px-3 py-2 font-medium">{t('garments.colour')}</th><th className="px-3 py-2 font-medium text-right">{t('garments.qty')}</th><th className="px-3 py-2 font-medium text-right">{t('garments.revenue')}</th></>}
-                  {tab === 'collection' && <><th className="px-3 py-2 font-medium">{t('garments.season')}</th><th className="px-3 py-2 font-medium text-right">{t('garments.stock')}</th><th className="px-3 py-2 font-medium text-right">{t('garments.reportValue')}</th></>}
-                  {tab === 'exchange' && <><th className="px-3 py-2 font-medium">{t('common.product')}</th><th className="px-3 py-2 font-medium">{t('garments.type')}</th><th className="px-3 py-2 font-medium text-right">{t('garments.refund')}</th></>}
-                  {tab === 'dead' && <><th className="px-3 py-2 font-medium">{t('common.product')}</th><th className="px-3 py-2 font-medium text-right">{t('garments.stock')}</th><th className="px-3 py-2 font-medium text-right">{t('garments.reportValue')}</th></>}
+                  {['size', 'colour', 'collectionSales', 'seasonalSales', 'branch'].includes(tab) && salesCols}
+                  {tab === 'profitability' && <><th className="px-3 py-2 font-medium">{t('common.product')}</th><th className="px-3 py-2 font-medium text-end">{t('garments.qty')}</th><th className="px-3 py-2 font-medium text-end">{t('garments.revenue')}</th><th className="px-3 py-2 font-medium text-end">{t('garments.profit')}</th><th className="px-3 py-2 font-medium text-end">{t('garments.margin')}</th></>}
+                  {['slow', 'valuation'].includes(tab) && <><th className="px-3 py-2 font-medium">{t('common.product')}</th><th className="px-3 py-2 font-medium">{t('garments.variant')}</th><th className="px-3 py-2 font-medium text-end">{t('garments.stock')}</th><th className="px-3 py-2 font-medium text-end">{t('garments.reportValue')}</th></>}
+                  {['tailoring', 'alteration'].includes(tab) && <><th className="px-3 py-2 font-medium">{t('garments.order')}</th><th className="px-3 py-2 font-medium">{t('common.customer')}</th><th className="px-3 py-2 font-medium text-end">{t('garments.charges')}</th><th className="px-3 py-2 font-medium">{t('common.status')}</th></>}
+                  {tab === 'sizeColour' && <><th className="px-3 py-2 font-medium">{t('garments.size')}</th><th className="px-3 py-2 font-medium">{t('garments.colour')}</th><th className="px-3 py-2 font-medium text-end">{t('garments.qty')}</th><th className="px-3 py-2 font-medium text-end">{t('garments.revenue')}</th></>}
+                  {tab === 'collection' && <><th className="px-3 py-2 font-medium">{t('garments.season')}</th><th className="px-3 py-2 font-medium text-end">{t('garments.stock')}</th><th className="px-3 py-2 font-medium text-end">{t('garments.reportValue')}</th></>}
+                  {tab === 'exchange' && <><th className="px-3 py-2 font-medium">{t('common.product')}</th><th className="px-3 py-2 font-medium">{t('garments.type')}</th><th className="px-3 py-2 font-medium text-end">{t('garments.refund')}</th></>}
+                  {tab === 'dead' && <><th className="px-3 py-2 font-medium">{t('common.product')}</th><th className="px-3 py-2 font-medium text-end">{t('garments.stock')}</th><th className="px-3 py-2 font-medium text-end">{t('garments.reportValue')}</th></>}
                 </tr>
               </thead>
               <tbody>
                 {rows.map((r, i) => (
-                  <tr key={r.id || i} className="border-t border-slate-100">
-                    {tab === 'size' && <><td className="px-3 py-2 text-slate-700">{r.size}</td><td className="px-3 py-2 text-slate-500">{r.color}</td><td className="px-3 py-2 text-right">{r.qty}</td><td className="px-3 py-2 text-right">{fmt(r.revenue)}</td></>}
-                    {tab === 'collection' && <><td className="px-3 py-2 text-slate-700">{r.season}</td><td className="px-3 py-2 text-right">{r.stock_quantity}</td><td className="px-3 py-2 text-right">{fmt(r.stock_value)}</td></>}
-                    {tab === 'exchange' && <><td className="px-3 py-2 text-slate-700">{r.product?.name || '—'}</td><td className="px-3 py-2 text-slate-500">{r.exchange_type}</td><td className="px-3 py-2 text-right">{fmt(r.refund_amount)}</td></>}
-                    {tab === 'dead' && <><td className="px-3 py-2 text-slate-700">{r.name}</td><td className="px-3 py-2 text-right">{r.stock_quantity}</td><td className="px-3 py-2 text-right">{fmt(r.stock_value)}</td></>}
+                  <tr key={r.id || r.variant_id || i} className="border-t border-slate-100">
+                    {['size', 'colour', 'collectionSales', 'seasonalSales', 'branch'].includes(tab) && salesCell(r)}
+                    {tab === 'profitability' && <><td className="px-3 py-2 text-slate-700">{r.product}</td><td className="px-3 py-2 text-end">{r.qty}</td><td className="px-3 py-2 text-end">{fmt(r.revenue)}</td><td className="px-3 py-2 text-end">{fmt(r.profit)}</td><td className="px-3 py-2 text-end">{r.margin_percent}%</td></>}
+                    {['slow', 'valuation'].includes(tab) && <><td className="px-3 py-2 text-slate-700">{r.product}</td><td className="px-3 py-2 text-slate-500">{r.variant || [r.color, r.size].filter(Boolean).join(' / ') || '—'}</td><td className="px-3 py-2 text-end">{r.stock_quantity}</td><td className="px-3 py-2 text-end">{fmt(r.stock_value)}</td></>}
+                    {['tailoring', 'alteration'].includes(tab) && <><td className="px-3 py-2 font-mono text-slate-700">{r.order_number}</td><td className="px-3 py-2 text-slate-500">{r.customer_name}</td><td className="px-3 py-2 text-end">{fmt(tab === 'tailoring' ? r.charges : r.charges)}</td><td className="px-3 py-2 text-slate-500">{r.status}</td></>}
+                    {tab === 'sizeColour' && <><td className="px-3 py-2 text-slate-700">{r.size}</td><td className="px-3 py-2 text-slate-500">{r.color}</td><td className="px-3 py-2 text-end">{r.qty}</td><td className="px-3 py-2 text-end">{fmt(r.revenue)}</td></>}
+                    {tab === 'collection' && <><td className="px-3 py-2 text-slate-700">{r.season}</td><td className="px-3 py-2 text-end">{r.stock_quantity}</td><td className="px-3 py-2 text-end">{fmt(r.stock_value)}</td></>}
+                    {tab === 'exchange' && <><td className="px-3 py-2 text-slate-700">{r.product?.name || '—'}</td><td className="px-3 py-2 text-slate-500">{r.exchange_type}</td><td className="px-3 py-2 text-end">{fmt(r.refund_amount)}</td></>}
+                    {tab === 'dead' && <><td className="px-3 py-2 text-slate-700">{r.name}</td><td className="px-3 py-2 text-end">{r.stock_quantity}</td><td className="px-3 py-2 text-end">{fmt(r.stock_value)}</td></>}
                   </tr>
                 ))}
               </tbody>

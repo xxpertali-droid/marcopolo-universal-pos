@@ -55,87 +55,22 @@ class GarmentsController extends Controller
     {
         $this->assertProductInActiveBusiness($product);
 
-        $data = $request->validate([
-            'sizes' => 'required|array|min:1|max:40',
-            'sizes.*' => 'required|string|max:20',
-            'colors' => 'required|array|min:1|max:40',
-            'colors.*' => 'required|string|max:40',
-            'cells' => 'required|array|min:1',
-            'cells.*.size' => 'required|string|max:20',
-            'cells.*.color' => 'required|string|max:40',
-            'cells.*.stock' => 'required|integer|min:0',
-            'cells.*.price' => 'nullable|numeric|min:0',
-            'cells.*.purchase_price' => 'nullable|numeric|min:0',
-            'cells.*.barcode' => 'nullable|string|max:64',
-        ]);
+        $data = $request->validate(\App\Services\VariantMatrixService::rules());
 
-        $created = [];
-        $totalStock = 0;
-
-        // Reject duplicate size×colour cells and duplicate barcodes so the
-        // matrix never creates two "Red / M" variants or two variants that
-        // scan to the same barcode (ambiguous POS lookup).
-        $seen = [];
-        foreach ($data['cells'] as $cell) {
-            $key = strtolower(trim($cell['size'])).'|'.strtolower(trim($cell['color']));
-            if (isset($seen[$key])) {
-                return response()->json([
-                    'success' => false,
-                    'message' => "Duplicate size/colour cell: {$cell['size']} / {$cell['color']}.",
-                ], 422);
-            }
-            $seen[$key] = true;
-            if (! empty($cell['barcode'])) {
-                $dupeInPayload = collect($data['cells'])->filter(fn ($c) => ($c['barcode'] ?? '') === $cell['barcode'])->count() > 1;
-                $dupeInDb = $product->variants()->where('barcode', $cell['barcode'])->exists();
-                if ($dupeInPayload || $dupeInDb) {
-                    return response()->json([
-                        'success' => false,
-                        'message' => "Barcode \"{$cell['barcode']}\" is already in use for this product.",
-                    ], 422);
-                }
-            }
-        }
-
-        DB::transaction(function () use ($data, $product, &$created, &$totalStock) {
-            foreach ($data['cells'] as $idx => $cell) {
-                $size = $cell['size'];
-                $color = $cell['color'];
-                $stock = (int) $cell['stock'];
-                $totalStock += $stock;
-
-                $variant = $product->variants()->create([
-                    'name' => $color.' / '.$size,
-                    'size' => $size,
-                    'color' => $color,
-                    'sku' => $product->sku ? $product->sku.'-'.($idx + 1) : null,
-                    'barcode' => $cell['barcode'] ?? ($product->barcode ? $product->barcode.'-'.($idx + 1) : null),
-                    'price' => $cell['price'] ?? null,
-                    'purchase_price' => $cell['purchase_price'] ?? null,
-                    'stock_quantity' => $stock,
-                    'is_active' => true,
-                ]);
-                $created[] = $variant;
-            }
-
-            // Mirror the total variant stock onto the product's aggregate pool so
-            // variant sales (which decrement both) never desync the aggregate.
-            if ($totalStock > 0) {
-                $product->adjustStock($totalStock, 'restock', 'Variant matrix created', request()->user()->id, request()->user()->branch_id);
-            }
-        });
+        $result = app(\App\Services\VariantMatrixService::class)->create(
+            $product,
+            $data,
+            $request->user()->id,
+            $request->user()->branch_id
+        );
 
         return response()->json([
             'success' => true,
-            'message' => 'Variant matrix created — '.count($created).' variant(s)',
+            'message' => 'Variant matrix created — '.$result['created'].' variant(s)',
             'data' => [
-                'created' => count($created),
-                'total_stock' => $totalStock,
-                'variants' => collect($created)->map(fn ($v) => [
-                    'id' => $v->id, 'name' => $v->name, 'size' => $v->size, 'color' => $v->color,
-                    'sku' => $v->sku, 'barcode' => $v->barcode, 'price' => $v->price,
-                    'purchase_price' => $v->purchase_price, 'stock_quantity' => $v->stock_quantity,
-                ])->values(),
+                'created' => $result['created'],
+                'total_stock' => $result['total_stock'],
+                'variants' => $result['variants'],
             ],
         ], 201);
     }
@@ -368,7 +303,12 @@ class GarmentsController extends Controller
             'customer_name' => 'required|string|max:150',
             'customer_phone' => 'nullable|string|max:30',
             'product_id' => 'nullable|integer|exists:products,id',
+            'fabric_id' => 'nullable|integer|exists:garment_fabrics,id',
+            'style_id' => 'nullable|integer|exists:garment_styles,id',
+            'measurement_profile_id' => 'nullable|integer|exists:customer_measurement_profiles,id',
             'description' => 'nullable|string|max:500',
+            'design_instructions' => 'nullable|string|max:1000',
+            'quantity' => 'nullable|integer|min:1|max:500',
             'measurements' => 'nullable|array',
             'delivery_date' => 'nullable|date',
             'charges' => 'nullable|numeric|min:0',
@@ -379,16 +319,31 @@ class GarmentsController extends Controller
         if (! empty($data['product_id'])) {
             $this->assertProductIdInActiveBusiness((int) $data['product_id']);
         }
+        $data['measurements'] = $this->resolveMeasurements($data);
 
         $order = TailoringOrder::create(array_merge($data, [
             'order_number' => $this->nextNumber('TLR'),
             'status' => 'received',
+            'quantity' => $data['quantity'] ?? 1,
             'charges' => $data['charges'] ?? 0,
             'advance_paid' => $data['advance_paid'] ?? 0,
             'business_type' => Setting::activeBusinessType(),
             'created_by' => $request->user()->id,
         ]));
         $order->recomputeBalance();
+
+        if ((float) $order->advance_paid > 0) {
+            \App\Models\GarmentOrderPayment::create([
+                'business_type' => Setting::activeBusinessType(),
+                'order_type' => 'tailoring',
+                'order_id' => $order->id,
+                'amount' => (float) $order->advance_paid,
+                'method' => 'cash',
+                'paid_at' => now(),
+                'notes' => 'Advance on creation',
+                'created_by' => $request->user()->id,
+            ]);
+        }
 
         return response()->json([
             'success' => true,
@@ -399,11 +354,18 @@ class GarmentsController extends Controller
 
     public function updateTailoring(Request $request, TailoringOrder $order)
     {
+        $this->assertInActiveBusiness($order);
+
         $data = $request->validate([
             'customer_name' => 'required|string|max:150',
             'customer_phone' => 'nullable|string|max:30',
             'product_id' => 'nullable|integer|exists:products,id',
+            'fabric_id' => 'nullable|integer|exists:garment_fabrics,id',
+            'style_id' => 'nullable|integer|exists:garment_styles,id',
+            'measurement_profile_id' => 'nullable|integer|exists:customer_measurement_profiles,id',
             'description' => 'nullable|string|max:500',
+            'design_instructions' => 'nullable|string|max:1000',
+            'quantity' => 'nullable|integer|min:1|max:500',
             'measurements' => 'nullable|array',
             'delivery_date' => 'nullable|date',
             'charges' => 'nullable|numeric|min:0',
@@ -413,6 +375,9 @@ class GarmentsController extends Controller
 
         if (! empty($data['product_id'])) {
             $this->assertProductIdInActiveBusiness((int) $data['product_id']);
+        }
+        if (empty($data['measurements'])) {
+            unset($data['measurements']);
         }
 
         $order->update($data);
@@ -427,6 +392,8 @@ class GarmentsController extends Controller
 
     public function tailoringStatus(Request $request, TailoringOrder $order)
     {
+        $this->assertInActiveBusiness($order);
+
         $data = $request->validate(['status' => ['required', Rule::in(TailoringOrder::STATUSES)]]);
         $order->update(['status' => $data['status']]);
 
@@ -439,14 +406,120 @@ class GarmentsController extends Controller
 
     public function tailoringAdvance(Request $request, TailoringOrder $order)
     {
+        $this->assertInActiveBusiness($order);
+
         $data = $request->validate(['amount' => 'required|numeric|gt:0']);
         $order->advance_paid = round((float) $order->advance_paid + (float) $data['amount'], 2);
         $order->recomputeBalance();
+        \App\Models\GarmentOrderPayment::create([
+            'business_type' => Setting::activeBusinessType(),
+            'order_type' => 'tailoring',
+            'order_id' => $order->id,
+            'amount' => round((float) $data['amount'], 2),
+            'method' => 'cash',
+            'paid_at' => now(),
+            'notes' => 'Advance payment',
+            'created_by' => $request->user()->id,
+        ]);
 
         return response()->json([
             'success' => true,
             'message' => 'Advance recorded',
             'data' => $this->presentTailoring($order->fresh('customer:id,name', 'product:id,name')),
+        ]);
+    }
+
+    // ---- Variant stock + barcode --------------------------------------------
+
+    /**
+     * Per-variant stock list (size / colour matrix stock for the vertical).
+     */
+    public function variantStock(Request $request)
+    {
+        $query = ProductVariant::with('product:id,name,sku,business_type')
+            ->whereHas('product', fn ($q) => $q->where(Setting::activeBusinessScope()));
+        if ($request->filled('product_id')) {
+            $query->where('product_id', $request->input('product_id'));
+        }
+        if ($request->filled('search')) {
+            $search = $request->input('search');
+            $query->where(fn ($q) => $q->where('name', 'like', "%{$search}%")
+                ->orWhere('sku', 'like', "%{$search}%")
+                ->orWhere('barcode', 'like', "%{$search}%"));
+        }
+        if ($request->boolean('low_stock')) {
+            $query->whereHas('product', fn ($q) => $q->whereColumn('products.low_stock_threshold', '>=', 'product_variants.stock_quantity'));
+        }
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Variant stock retrieved',
+            'data' => $query->orderBy('product_id')->orderBy('size')->orderBy('color')->limit(1000)->get(),
+        ]);
+    }
+
+    /**
+     * Adjust one variant's stock (both the variant and the product aggregate).
+     */
+    public function adjustVariantStock(Request $request, ProductVariant $variant)
+    {
+        $this->assertProductInActiveBusiness($variant->product);
+        $data = $request->validate([
+            'change' => 'required|integer|not_in:0',
+            'reason' => 'nullable|string|max:255',
+        ]);
+
+        $change = (int) $data['change'];
+        $newQty = (int) $variant->stock_quantity + $change;
+        if ($newQty < 0) {
+            throw ValidationException::withMessages([
+                'change' => "Cannot reduce stock below zero (only {$variant->stock_quantity} left).",
+            ]);
+        }
+
+        DB::transaction(function () use ($variant, $newQty, $change, $data, $request) {
+            $variant->stock_quantity = $newQty;
+            $variant->save();
+            $variant->product->adjustStock(
+                $change,
+                $change > 0 ? 'restock' : 'adjustment',
+                $data['reason'] ?? 'Variant stock adjustment',
+                $request->user()->id,
+                $request->user()->branch_id
+            );
+        });
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Variant stock updated',
+            'data' => $variant->fresh(),
+        ]);
+    }
+
+    /**
+     * Ensure a variant has a unique barcode (generates one from the product
+     * barcode/SKU when missing).
+     */
+    public function generateVariantBarcode(ProductVariant $variant)
+    {
+        $this->assertProductInActiveBusiness($variant->product);
+
+        if (! $variant->barcode) {
+            $base = $variant->product->barcode ?: ($variant->product->sku ?: 'GV'.$variant->product_id);
+            $n = 1;
+            do {
+                $candidate = $base.'-'.$n;
+                $exists = ProductVariant::where('barcode', $candidate)->exists();
+                $n++;
+            } while ($exists);
+            $variant->barcode = $candidate;
+            $variant->save();
+        }
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Variant barcode ready',
+            'data' => ['id' => $variant->id, 'barcode' => $variant->barcode, 'sku' => $variant->sku],
         ]);
     }
 
@@ -480,6 +553,8 @@ class GarmentsController extends Controller
             'code' => 'nullable|string|max:64',
         ]);
 
+        $this->assertCustomerIdInActiveBusiness(isset($data['customer_id']) ? (int) $data['customer_id'] : null);
+
         $voucher = GiftVoucher::create([
             'code' => $data['code'] ?? $this->nextNumber('GV'),
             'customer_id' => $data['customer_id'] ?? null,
@@ -511,6 +586,7 @@ class GarmentsController extends Controller
         if (! $voucher) {
             throw ValidationException::withMessages(['code' => 'Voucher not found.']);
         }
+        $this->assertInActiveBusiness($voucher);
         try {
             $voucher->redeem((float) $data['amount']);
         } catch (\InvalidArgumentException $e) {
@@ -526,6 +602,8 @@ class GarmentsController extends Controller
 
     public function voidGiftVoucher(GiftVoucher $giftVoucher)
     {
+        $this->assertInActiveBusiness($giftVoucher);
+
         $giftVoucher->update(['status' => 'void']);
 
         return response()->json([
@@ -663,6 +741,24 @@ class GarmentsController extends Controller
         return [$from, $to];
     }
 
+    /**
+     * A measurement profile supplies the measurements unless the order carries
+     * its own copy (so later profile edits never rewrite history).
+     */
+    private function resolveMeasurements(array $data): ?array
+    {
+        if (! empty($data['measurements'])) {
+            return $data['measurements'];
+        }
+        if (! empty($data['measurement_profile_id'])) {
+            $profile = \App\Models\CustomerMeasurementProfile::find($data['measurement_profile_id']);
+
+            return $profile?->measurements;
+        }
+
+        return null;
+    }
+
     private function nextNumber(string $prefix): string
     {
         $base = $prefix.'-'.now()->format('ymd');
@@ -710,7 +806,12 @@ class GarmentsController extends Controller
             'customer_name' => $o->customer_name,
             'customer_phone' => $o->customer_phone,
             'product' => $o->relationLoaded('product') && $o->product ? ['id' => $o->product->id, 'name' => $o->product->name] : null,
+            'fabric_id' => $o->fabric_id,
+            'style_id' => $o->style_id,
+            'measurement_profile_id' => $o->measurement_profile_id,
             'description' => $o->description,
+            'design_instructions' => $o->design_instructions,
+            'quantity' => (int) $o->quantity,
             'measurements' => $o->measurements,
             'delivery_date' => $o->delivery_date?->toDateString(),
             'status' => $o->status,

@@ -22,7 +22,9 @@ class SupplierGroup extends Model
 
     public function suppliers(): HasMany
     {
-        return $this->hasMany(Supplier::class);
+        // The suppliers table stores the FK as `group_id` (not the default
+        // `supplier_group_id`), so the relation must name it explicitly.
+        return $this->hasMany(Supplier::class, 'group_id');
     }
 
     public function scopeActive($query)

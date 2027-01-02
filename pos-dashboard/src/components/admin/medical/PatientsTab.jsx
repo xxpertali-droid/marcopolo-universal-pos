@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useState } from 'react'
 import api from '../../../api/client.js'
-import { Card, EmptyState, PrimaryBtn, inputCls, fmt } from '../../ui.jsx'
+import { Card, EmptyState, PrimaryBtn, inputCls, fmt, ErrorBanner, LoadingState } from '../../ui.jsx'
 import { ModuleTable } from '../ModuleShell.jsx'
 import { useLocale } from '../../../i18n/LocaleContext.jsx'
+import { useCurrency } from '../../../utils/currency.js'
 
 // Patients for the Medical vertical. A patient is a customer record carrying
 // pharmacy purchase history + outstanding balance. Search + list + open the
@@ -12,6 +13,7 @@ const toList = (d) => (Array.isArray(d) ? d : (d?.items || []))
 const toMeta = (d) => (Array.isArray(d) ? { total: d.length, last_page: 1, current_page: 1 } : (d?.meta || { total: 0, last_page: 1, current_page: 1 }))
 
 export default function PatientsTab() {
+  useCurrency()
   const { t } = useLocale()
   const [rows, setRows] = useState([])
   const [meta, setMeta] = useState({ total: 0, last_page: 1, current_page: 1 })
@@ -39,10 +41,10 @@ export default function PatientsTab() {
         <PrimaryBtn onClick={() => window.location.assign('/admin/customers')}>+ {t('medical.addPatient')}</PrimaryBtn>
       </div>
 
-      {error && <div className="bg-crimson-50 text-crimson-700 rounded-xl px-4 py-3 text-sm">{error}</div>}
+      {error && <ErrorBanner message={error} />}
 
       {loading ? (
-        <Card className="grid place-items-center py-16 text-sm text-slate-400">{t('common.loading')}…</Card>
+        <Card><LoadingState /></Card>
       ) : rows.length === 0 ? (
         <Card><EmptyState label={t('medical.noPatients')} /></Card>
       ) : (
@@ -54,7 +56,7 @@ export default function PatientsTab() {
               </td>
               <td className="px-4 py-3 text-sm text-slate-600">{row.phone || '—'}</td>
               <td className="px-4 py-3 text-sm text-slate-600">{row.email || '—'}</td>
-              <td className="px-4 py-3 text-sm font-semibold text-slate-800 text-right">{fmt(row.balance ?? row.outstanding ?? 0)}</td>
+              <td className="px-4 py-3 text-sm font-semibold text-slate-800 text-end">{fmt(row.balance ?? row.outstanding ?? 0)}</td>
               <td className="px-4 py-3 text-sm text-slate-600">{row.status || 'active'}</td>
             </tr>
           ))}

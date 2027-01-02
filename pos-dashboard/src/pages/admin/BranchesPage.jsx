@@ -1,10 +1,15 @@
 import { Fragment, useCallback, useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import api from '../../api/client.js'
-import { Card, PageHeader, TableShell, EmptyState, fmt, thCls, tdCls, inputCls, labelCls, PrimaryBtn, GhostBtn } from '../../components/ui.jsx'
+import { Card, PageHeader, TableShell, EmptyState, fmt, thCls, tdCls, inputCls, labelCls, PrimaryBtn, GhostBtn, ErrorBanner } from '../../components/ui.jsx'
 import { Icon } from '../../icons.jsx'
 import { useLocale } from '../../i18n/LocaleContext.jsx'
 import { useCurrency } from '../../utils/currency.js'
+import { useSelectableTable } from '../../hooks/useSelectableTable.js'
+import { SelectionCheckbox } from '../../components/SelectionCheckbox.jsx'
+import { BulkSelectionToolbar } from '../../components/BulkSelectionToolbar.jsx'
+import { BulkConfirmModal } from '../../components/BulkConfirmModal.jsx'
+import { bulk } from '../../utils/bulkApi.js'
 
 const emptyForm = { name: '', code: '', address: '', phone: '' }
 
@@ -21,6 +26,10 @@ export default function BranchesPage() {
   const [confirmDelete, setConfirmDelete] = useState(null)
   const [expanded, setExpanded] = useState(null)
   const [inventory, setInventory] = useState([])
+  const [confirmBulk, setConfirmBulk] = useState(false)
+  const [bulkBusy, setBulkBusy] = useState(false)
+
+  const sel = useSelectableTable({ rows: branches, getId: (b) => b.id })
 
   const load = useCallback(async () => {
     try {
@@ -73,14 +82,44 @@ export default function BranchesPage() {
     } catch (e) { setError(e.response?.data?.message || t('branches.updateError')) }
   }
 
+  // Bulk status flip — no confirm needed (reversible). Bulk delete is
+  // destructive, so it goes through the confirm modal. Branches with users or
+  // orders are skipped server-side rather than deleted.
+  const runBulkStatus = async (action) => {
+    setError('')
+    try {
+      await bulk('branches', sel.selectedIds, action)
+      sel.clear(); await load()
+    } catch (e) { setError(e.response?.data?.message || t('bulk.error')) }
+  }
+
+  const runBulkDelete = async () => {
+    setBulkBusy(true); setError('')
+    try {
+      await bulk('branches', sel.selectedIds, 'delete')
+      sel.clear(); setConfirmBulk(false); await load()
+    } catch (e) {
+      setError(e.response?.data?.message || t('bulk.error')); setConfirmBulk(false)
+    } finally { setBulkBusy(false) }
+  }
+
   return (
     <div className="space-y-6">
       <PageHeader title={t('nav.branches')} subtitle={t('branches.subtitle')}>
-        <Link to="/admin/stock-transfers" className="mr-2 inline-block rounded-xl bg-white px-4 py-2.5 text-sm font-medium text-slate-600 ring-1 ring-slate-200 hover:bg-slate-50 transition">{t('nav.stockTransfers')}</Link>
+        <Link to="/admin/stock-transfers" className="me-2 inline-block rounded-xl bg-white px-4 py-2.5 text-sm font-medium text-slate-600 ring-1 ring-slate-200 hover:bg-slate-50 transition">{t('nav.stockTransfers')}</Link>
         <PrimaryBtn onClick={openNew}>{t('branches.addBranch')}</PrimaryBtn>
       </PageHeader>
 
-      {error && <div className="bg-crimson-50 text-crimson-700 rounded-xl px-4 py-3 text-sm">{error}</div>}
+      {error && <ErrorBanner message={error} />}
+
+      <BulkSelectionToolbar
+        {...sel.toolbarProps}
+        actions={[
+          { key: 'activate', label: t('bulk.activate'), icon: 'check', tone: 'default', onClick: () => runBulkStatus('activate') },
+          { key: 'deactivate', label: t('bulk.deactivate'), icon: 'x', tone: 'default', onClick: () => runBulkStatus('deactivate') },
+          { key: 'delete', label: t('bulk.delete'), icon: 'trash', tone: 'danger', onClick: () => setConfirmBulk(true) },
+        ]}
+      />
 
       {report && (
         <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
@@ -114,10 +153,11 @@ export default function BranchesPage() {
       <TableShell>
         <thead>
           <tr className="border-b border-slate-100 bg-slate-50/60">
+            <th className={`${thCls} w-10`}><SelectionCheckbox {...sel.headerProps} label={t('bulk.selectAll')} /></th>
             <th className={thCls}>{t('common.branch')}</th><th className={thCls}>{t('common.code')}</th><th className={thCls}>{t('common.contact')}</th>
-            <th className={`${thCls} text-right`}>{t('common.users')}</th><th className={`${thCls} text-right`}>{t('common.orders')}</th>
-            <th className={`${thCls} text-right`}>{t('common.revenue')}</th><th className={`${thCls} text-right`}>{t('common.stock')}</th>
-            <th className={thCls}>{t('common.status')}</th><th className={`${thCls} text-right`}>{t('common.actions')}</th>
+            <th className={`${thCls} text-end`}>{t('common.users')}</th><th className={`${thCls} text-end`}>{t('common.orders')}</th>
+            <th className={`${thCls} text-end`}>{t('common.revenue')}</th><th className={`${thCls} text-end`}>{t('common.stock')}</th>
+            <th className={thCls}>{t('common.status')}</th><th className={`${thCls} text-end`}>{t('common.actions')}</th>
           </tr>
         </thead>
         <tbody className="divide-y divide-slate-100">
@@ -125,29 +165,30 @@ export default function BranchesPage() {
             const rep = report?.branches.find((x) => x.id === b.id)
             return (
               <Fragment key={b.id}>
-              <tr className="hover:bg-slate-50">
+              <tr key={b.id} className={`hover:bg-slate-50 ${sel.isSelected(b.id) ? 'bg-navy-50/60' : ''}`}>
+                <td className={tdCls}><SelectionCheckbox checked={sel.isSelected(b.id)} onChange={() => sel.toggle(b.id)} /></td>
                 <td className={`${tdCls} font-semibold text-slate-900`}>
-                  <button onClick={() => toggleExpand(b)} className="inline-flex items-center gap-1.5 text-left">
+                  <button onClick={() => toggleExpand(b)} className="inline-flex items-center gap-1.5 text-start">
                     <Icon name="chevronDown" className={`h-3.5 w-3.5 text-slate-400 transition-transform ${expanded === b.id ? 'rotate-180' : ''}`} />
                     {b.name}
                   </button>
                 </td>
                 <td className={`${tdCls} text-slate-500`}>{b.code || '—'}</td>
                 <td className={`${tdCls} text-slate-500`}>{b.phone || b.address || '—'}</td>
-                <td className={`${tdCls} text-right`}>{b.users_count}</td>
-                <td className={`${tdCls} text-right`}>{b.orders_count}</td>
-                <td className={`${tdCls} text-right font-bold`}>{fmt(rep?.revenue || 0)}</td>
-                <td className={`${tdCls} text-right text-slate-500`}>{rep?.stock_units ?? 0}</td>
+                <td className={`${tdCls} text-end`}>{b.users_count}</td>
+                <td className={`${tdCls} text-end`}>{b.orders_count}</td>
+                <td className={`${tdCls} text-end font-bold`}>{fmt(rep?.revenue || 0)}</td>
+                <td className={`${tdCls} text-end text-slate-500`}>{rep?.stock_units ?? 0}</td>
                 <td className={tdCls}>
                   <button onClick={() => toggleActive(b)} className={`rounded-full px-2 py-0.5 text-[10px] font-semibold uppercase ${b.is_active ? 'bg-emerald-100 text-emerald-700' : 'bg-slate-100 text-slate-500'}`}>
                     {b.is_active ? t('common.active') : t('common.inactive')}
                   </button>
                 </td>
-                <td className={`${tdCls} text-right whitespace-nowrap`}>
-                  <button onClick={() => openEdit(b)} className="text-xs font-semibold text-navy hover:underline mr-3">{t('common.edit')}</button>
+                <td className={`${tdCls} text-end whitespace-nowrap`}>
+                  <button onClick={() => openEdit(b)} className="text-xs font-semibold text-navy hover:underline me-3">{t('common.edit')}</button>
                   {confirmDelete === b.id ? (
                     <>
-                      <button onClick={() => destroy(b.id)} disabled={busy} className="text-xs font-semibold text-crimson-600 mr-2">{t('common.confirm')}</button>
+                      <button onClick={() => destroy(b.id)} disabled={busy} className="text-xs font-semibold text-crimson-600 me-2">{t('common.confirm')}</button>
                       <button onClick={() => setConfirmDelete(null)} className="text-xs text-slate-500">{t('common.cancel')}</button>
                     </>
                   ) : (
@@ -157,15 +198,15 @@ export default function BranchesPage() {
               </tr>
               {expanded === b.id && (
                 <tr>
-                  <td colSpan={9} className="bg-slate-50/60 px-5 py-3">
+                  <td colSpan={10} className="bg-slate-50/60 px-5 py-3">
                     <div className="max-h-64 overflow-y-auto rounded-lg ring-1 ring-slate-200 bg-white">
                       <div className="overflow-x-auto"><table className="w-full text-sm">
                         <thead>
                           <tr className="border-b border-slate-100 bg-slate-50/60">
                             <th className={thCls}>{t('common.product')}</th><th className={thCls}>{t('products.sku')}</th>
-                            <th className={`${thCls} text-right`}>{t('branches.atBranch')}</th>
-                            <th className={`${thCls} text-right`}>{t('branches.inWarehouse')}</th>
-                            <th className={`${thCls} text-right`}>{t('common.status')}</th>
+                            <th className={`${thCls} text-end`}>{t('branches.atBranch')}</th>
+                            <th className={`${thCls} text-end`}>{t('branches.inWarehouse')}</th>
+                            <th className={`${thCls} text-end`}>{t('common.status')}</th>
                           </tr>
                         </thead>
                         <tbody className="divide-y divide-slate-100">
@@ -173,9 +214,9 @@ export default function BranchesPage() {
                             <tr key={it.id}>
                               <td className={`${tdCls} font-medium text-slate-800`}>{it.name}</td>
                               <td className={`${tdCls} text-slate-500`}>{it.sku}</td>
-                              <td className={`${tdCls} text-right font-bold`}>{it.branch_stock}</td>
-                              <td className={`${tdCls} text-right text-slate-500`}>{it.warehouse_stock}</td>
-                              <td className={`${tdCls} text-right`}>
+                              <td className={`${tdCls} text-end font-bold`}>{it.branch_stock}</td>
+                              <td className={`${tdCls} text-end text-slate-500`}>{it.warehouse_stock}</td>
+                              <td className={`${tdCls} text-end`}>
                                 <span className={`rounded-full px-2 py-0.5 text-[10px] font-semibold uppercase ${it.is_low ? 'bg-crimson-100 text-crimson-700' : 'bg-emerald-100 text-emerald-700'}`}>
                                   {it.is_low ? t('products.low') : t('branches.ok')}
                                 </span>
@@ -195,6 +236,15 @@ export default function BranchesPage() {
         </tbody>
       </TableShell>
       {branches.length === 0 && <Card><EmptyState label={t('branches.empty')} /></Card>}
+
+      <BulkConfirmModal
+        open={confirmBulk}
+        count={sel.selectedCount}
+        message={t('bulk.confirmDelete').replace('{count}', sel.selectedCount)}
+        busy={bulkBusy}
+        onCancel={() => setConfirmBulk(false)}
+        onConfirm={runBulkDelete}
+      />
     </div>
   )
 }

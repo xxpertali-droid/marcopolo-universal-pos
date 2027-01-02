@@ -1,10 +1,20 @@
 import { useCallback, useEffect, useState } from 'react'
 import api from '../../api/client.js'
-import { Card, EmptyState, inputCls, labelCls, PrimaryBtn, GhostBtn, StatusBadge, fmt } from '../../components/ui.jsx'
+import { Card, EmptyState, inputCls, labelCls, PrimaryBtn, GhostBtn, StatusBadge, fmt, ErrorBanner, LoadingState } from '../../components/ui.jsx'
 import { Icon } from '../../icons.jsx'
 import { useBusiness } from '../../context/BusinessContext.jsx'
 import { matchesBusinessType } from '../../utils/business.js'
+import { isModuleActive } from '../../components/admin/nav.js'
 import { useLocale } from '../../i18n/LocaleContext.jsx'
+import { useCurrency } from '../../utils/currency.js'
+import { useSelectableTable } from '../../hooks/useSelectableTable.js'
+import CateringOpsPanel from './CateringOpsPanel.jsx'
+import { SelectionCheckbox } from '../../components/SelectionCheckbox.jsx'
+import { BulkSelectionToolbar } from '../../components/BulkSelectionToolbar.jsx'
+import { BulkConfirmModal } from '../../components/BulkConfirmModal.jsx'
+import { BulkEditModal } from '../../components/BulkEditModal.jsx'
+import { BulkResultModal } from '../../components/BulkResultModal.jsx'
+import { bulk, bulkEdit } from '../../utils/bulkApi.js'
 
 // Catering / Pakwan vertical: events, custom menus, advances and convert-to-order.
 // GET/POST/PUT/DELETE /catering-events · POST /catering-events/{id}/advance · /convert
@@ -18,21 +28,30 @@ const emptyForm = {
   title: '', client_name: '', client_phone: '', event_date: '', venue: '', guests: '',
   event_type: '', event_time: '', capacity: '', terms: '',
   pricing_mode: '', per_head_rate: '', package_price: '', discount: '', extra_items: [],
-  menu: [], total: '', advance_paid: '', status: 'inquiry',
+  menu: [], total: '', advance_paid: '', status: 'inquiry', package_id: '',
+  customer_id: '', venue_id: '',
 }
 const emptyItem = { product_id: '', quantity: '1', unit_price: '' }
 const emptyExtra = { description: '', amount: '' }
 
 export default function CateringPage() {
-  const { businessType } = useBusiness()
+  useCurrency()
+  const { businessType, activeModules } = useBusiness()
   const { t } = useLocale()
+  // The backend gates the advance endpoint with `module:advance_orders`, so the
+  // Advance button is hidden when that module is off (no 403 surprise).
+  const advanceEnabled = isModuleActive(activeModules, 'advance_orders')
   const [rows, setRows] = useState([])
   const [meta, setMeta] = useState({ total: 0, last_page: 1, current_page: 1 })
   const [page, setPage] = useState(1)
   const [products, setProducts] = useState([])
+  const [packages, setPackages] = useState([])
+  const [venues, setVenues] = useState([])
+  const [customers, setCustomers] = useState([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
+  const [saveNotice, setSaveNotice] = useState([]) // non-blocking warnings/conflicts from a save
   const [editing, setEditing] = useState(null)
   const [form, setForm] = useState(emptyForm)
   const [viewing, setViewing] = useState(null)
@@ -41,6 +60,13 @@ export default function CateringPage() {
   const [convertFor, setConvertFor] = useState(null) // event row
   const [payMethod, setPayMethod] = useState('cash')
   const [confirmDelete, setConfirmDelete] = useState(null)
+  const [confirmBulk, setConfirmBulk] = useState(false)
+  const [bulkBusy, setBulkBusy] = useState(false)
+  const [bulkEditOpen, setBulkEditOpen] = useState(false)
+  const [bulkResult, setBulkResult] = useState(null)
+  const [tab, setTab] = useState('events') // 'events' | 'ops'
+
+  const sel = useSelectableTable({ rows, getId: (r) => r.id })
 
   const load = useCallback(async () => {
     setLoading(true)
@@ -59,6 +85,39 @@ export default function CateringPage() {
   }, [businessType])
   useEffect(() => { load() }, [load])
   useEffect(() => { loadProducts() }, [loadProducts])
+  useEffect(() => {
+    api.get('/catering-packages', { params: { active_only: 1 } })
+      .then((r) => setPackages(toList(r.data?.data)))
+      .catch(() => { /* non-critical */ })
+    api.get('/catering-venues', { params: { active_only: 1 } })
+      .then((r) => setVenues(toList(r.data?.data)))
+      .catch(() => { /* non-critical */ })
+    api.get('/customers', { params: { per_page: 100 } })
+      .then((r) => setCustomers(toList(r.data?.data)))
+      .catch(() => { /* non-critical */ })
+  }, [])
+
+  // Selecting a managed venue also stamps its name into the free-text venue.
+  const selectVenue = (venueId) => {
+    const v = venues.find((x) => String(x.id) === String(venueId))
+    setForm((f) => ({ ...f, venue_id: venueId ? String(venueId) : '', venue: v ? v.name : f.venue }))
+  }
+
+  // Selecting a package stamps its pricing model + menu into the form.
+  const applyPackage = (packageId) => {
+    const pkg = packages.find((p) => String(p.id) === String(packageId))
+    if (!pkg) { setF('package_id', ''); return }
+    setForm((f) => ({
+      ...f,
+      package_id: String(pkg.id),
+      pricing_mode: pkg.pricing_mode || 'per_head',
+      per_head_rate: pkg.per_head_rate ?? '',
+      package_price: pkg.package_price ?? '',
+      menu: (pkg.items || []).length
+        ? pkg.items.map((i) => ({ product_id: String(i.product_id), quantity: i.quantity ?? '1', unit_price: i.unit_price ?? '' }))
+        : f.menu,
+    }))
+  }
 
   const setF = (k, v) => setForm((f) => ({ ...f, [k]: v }))
   const setItem = (i, k, v) => setForm((f) => ({ ...f, menu: f.menu.map((row, idx) => idx === i ? { ...row, [k]: v } : row) }))
@@ -90,6 +149,9 @@ export default function CateringPage() {
       discount: row.discount ?? '', extra_items: (row.extra_items || []).map((x) => ({ description: x.description || '', amount: x.amount ?? '' })),
       menu: (row.menu || []).map((m) => ({ product_id: m.product_id || '', quantity: m.quantity ?? '1', unit_price: m.unit_price ?? '' })),
       total: row.total ?? '', advance_paid: row.advance_paid ?? '', status: row.status || 'inquiry',
+      package_id: row.package_id ? String(row.package_id) : '',
+      customer_id: row.customer_id ? String(row.customer_id) : '',
+      venue_id: row.venue_id ? String(row.venue_id) : '',
     })
     setError('')
   }
@@ -114,11 +176,17 @@ export default function CateringPage() {
       menu: form.menu.filter((m) => m.product_id).map((m) => ({ product_id: Number(m.product_id), quantity: Number(m.quantity) || 1, unit_price: m.unit_price === '' ? null : Number(m.unit_price) })),
       total: form.total === '' ? null : Number(form.total), advance_paid: form.advance_paid === '' ? 0 : Number(form.advance_paid),
       status: form.status,
+      package_id: form.package_id ? Number(form.package_id) : null,
+      customer_id: form.customer_id ? Number(form.customer_id) : null,
+      venue_id: form.venue_id ? Number(form.venue_id) : null,
     }
     setBusy(true); setError('')
     try {
-      if (editing === 'new') await api.post('/catering-events', payload)
-      else await api.put(`/catering-events/${editing.id}`, payload)
+      const res = editing === 'new'
+        ? await api.post('/catering-events', payload)
+        : await api.put(`/catering-events/${editing.id}`, payload)
+      // Surface a double-booking / capacity warning non-blockingly (soft check).
+      setSaveNotice(res.data?.data?.warnings || [])
       setEditing(null); await load()
     } catch (err) { setError(backendError(err) || t('catering.errSave')) } finally { setBusy(false) }
   }
@@ -127,6 +195,37 @@ export default function CateringPage() {
     setBusy(true); setError('')
     try { await api.delete(`/catering-events/${id}`); setConfirmDelete(null); await load() }
     catch (e) { setError(backendError(e) || t('catering.errDelete')) } finally { setBusy(false) }
+  }
+
+  const runBulk = async (action, extra = {}) => {
+    setBulkBusy(true); setError('')
+    try {
+      const res = await bulk('catering-events', sel.selectedIds, action, extra)
+      sel.clear(); setConfirmBulk(false); setBulkEditOpen(false)
+      setBulkResult(res.data.data)
+      await load()
+    } catch (e) {
+      setError(backendError(e) || t('bulk.error')); setConfirmBulk(false)
+    } finally { setBulkBusy(false) }
+  }
+
+  const editFields = [
+    { key: 'venue', label: t('bulk.fieldWarehouse'), type: 'text' },
+    { key: 'guests', label: t('bulk.fieldCapacity'), type: 'number' },
+    { key: 'status', label: t('common.status'), type: 'select', options: STATUSES.map((s) => ({ value: s, label: s })) },
+  ]
+
+  const applyBulkEdit = async ({ fields, strategy }) => {
+    setBulkBusy(true); setError('')
+    try {
+      const res = await bulkEdit('catering-events', sel.selectedIds, fields, strategy)
+      setBulkEditOpen(false)
+      setBulkResult(res.data.data)
+      sel.clear()
+      await load()
+    } catch (e) {
+      setError(backendError(e) || t('bulk.error'))
+    } finally { setBulkBusy(false) }
   }
 
   const recordAdvance = async (e) => {
@@ -146,19 +245,55 @@ export default function CateringPage() {
     try {
       await api.post(`/catering-events/${convertFor.id}/convert`, { payment_method: payMethod })
       setConvertFor(null); setPayMethod('cash'); await load()
-    } catch (err) { setError(backendError(err) || t('catering.errConvert')) } finally { setBusy(false) }
+    } catch (err) {
+      setError(backendError(err) || t('catering.errConvert'))
+    } finally { setBusy(false) }
   }
 
   return (
     <div className="space-y-6">
-      <div className="flex justify-end">
-        <PrimaryBtn onClick={openNew} className="!bg-white !text-orange-700 hover:!bg-white/90">+ {t('catering.newEvent')}</PrimaryBtn>
+      <div className="flex items-center justify-between">
+        <div className="inline-flex rounded-lg bg-slate-100 p-1">
+          {(['events', 'ops']).map((k) => (
+            <button key={k} onClick={() => setTab(k)}
+              className={`px-4 py-1.5 text-sm font-semibold rounded-md transition ${tab === k ? 'bg-white text-orange-700 shadow-sm' : 'text-slate-500 hover:text-slate-700'}`}>
+              {k === 'events' ? t('catering.eventsTab') : t('catering.opsTab')}
+            </button>
+          ))}
+        </div>
+        {tab === 'events' && (
+          <PrimaryBtn onClick={openNew} className="!bg-white !text-orange-700 hover:!bg-white/90">+ {t('catering.newEvent')}</PrimaryBtn>
+        )}
       </div>
 
-      {error && <div className="bg-crimson-50 text-crimson-700 rounded-xl px-4 py-3 text-sm">{error}</div>}
+      {tab === 'ops' && <CateringOpsPanel />}
+      {tab === 'events' && (<>
+      {error && <ErrorBanner message={error} />}
+
+      {saveNotice.length > 0 && (
+        <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">
+          <div className="flex items-start justify-between gap-3">
+            <div>
+              <p className="font-semibold">{t('catering.savedWithWarnings')}</p>
+              <ul className="mt-1 list-disc space-y-0.5 ps-4">
+                {saveNotice.map((w, i) => <li key={i}>{w}</li>)}
+              </ul>
+            </div>
+            <button onClick={() => setSaveNotice([])} className="text-xs font-semibold text-amber-700 hover:underline">✕</button>
+          </div>
+        </div>
+      )}
+
+      <BulkSelectionToolbar
+        {...sel.toolbarProps}
+        actions={[
+          { key: 'edit', label: t('bulk.edit'), icon: 'edit', tone: 'primary', onClick: () => setBulkEditOpen(true) },
+          { key: 'delete', label: t('bulk.delete'), icon: 'trash', tone: 'danger', onClick: () => setConfirmBulk(true) },
+        ]}
+      />
 
       {loading ? (
-        <Card className="grid place-items-center py-16 text-sm text-slate-400">{t('common.loading')}…</Card>
+        <Card><LoadingState /></Card>
       ) : rows.length === 0 ? (
         <Card><EmptyState label={t('catering.empty')} /></Card>
       ) : (
@@ -167,6 +302,7 @@ export default function CateringPage() {
             <table className="min-w-full divide-y divide-slate-100">
               <thead>
                 <tr className="bg-slate-50 text-xs font-semibold uppercase tracking-wide text-slate-500">
+                  <th className="px-5 py-3 text-start w-10"><SelectionCheckbox {...sel.headerProps} label={t('bulk.selectAll')} /></th>
                   <th className="px-5 py-3 text-start">{t('catering.event')}</th>
                   <th className="px-5 py-3 text-start">{t('catering.client')}</th>
                   <th className="px-5 py-3 text-start">{t('catering.date')}</th>
@@ -179,7 +315,8 @@ export default function CateringPage() {
               </thead>
               <tbody className="divide-y divide-slate-100">
                 {rows.map((row) => (
-                  <tr key={row.id} className="hover:bg-slate-50/60">
+                  <tr key={row.id} className={`hover:bg-slate-50/60 ${sel.isSelected(row.id) ? 'bg-navy-50/60' : ''}`}>
+                    <td className="px-5 py-3"><SelectionCheckbox checked={sel.isSelected(row.id)} onChange={() => sel.toggle(row.id)} /></td>
                     <td className="px-5 py-3">
                       <p className="text-sm font-semibold text-slate-800">{row.title}</p>
                       {row.venue && <p className="text-xs text-slate-500">{row.venue}</p>}
@@ -193,7 +330,7 @@ export default function CateringPage() {
                     <td className="px-5 py-3">
                       <div className="flex items-center justify-end gap-2">
                         <button onClick={() => { setViewing(row) }} className="rounded-lg bg-white p-1.5 text-slate-500 ring-1 ring-slate-200 hover:text-navy" aria-label={t('catering.view')}><Icon name="eye" className="h-4 w-4" /></button>
-                        {row.status !== 'completed' && row.status !== 'cancelled' && (
+                        {advanceEnabled && row.status !== 'completed' && row.status !== 'cancelled' && (
                           <button onClick={() => { setAdvanceFor(row); setAdvanceAmt(''); setError('') }} className="rounded-lg bg-amber-100 px-2.5 py-1.5 text-xs font-semibold text-amber-800 hover:bg-amber-200">{t('catering.advanceBtn')}</button>
                         )}
                         {row.status !== 'confirmed' && row.status !== 'completed' && row.status !== 'cancelled' && (row.menu || []).length > 0 && (
@@ -238,6 +375,22 @@ export default function CateringPage() {
                 <div><label htmlFor="cat-phone" className={labelCls}>{t('catering.clientPhone')}</label><input id="cat-phone" value={form.client_phone} onChange={(e) => setF('client_phone', e.target.value)} className={inputCls} /></div>
               </div>
               <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label htmlFor="cat-customer" className={labelCls}>{t('catering.customer')}</label>
+                  <select id="cat-customer" value={form.customer_id} onChange={(e) => setF('customer_id', e.target.value)} className={inputCls}>
+                    <option value="">—</option>
+                    {customers.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+                  </select>
+                </div>
+                <div>
+                  <label htmlFor="cat-venue-select" className={labelCls}>{t('catering.venueSelect')}</label>
+                  <select id="cat-venue-select" value={form.venue_id} onChange={(e) => selectVenue(e.target.value)} className={inputCls}>
+                    <option value="">—</option>
+                    {venues.map((v) => <option key={v.id} value={v.id}>{v.name}</option>)}
+                  </select>
+                </div>
+              </div>
+              <div className="grid grid-cols-2 gap-3">
                 <div><label htmlFor="cat-venue" className={labelCls}>{t('catering.venue')}</label><input id="cat-venue" value={form.venue} onChange={(e) => setF('venue', e.target.value)} className={inputCls} /></div>
                 <div><label htmlFor="cat-guests" className={labelCls}>{t('catering.guests')}</label><input id="cat-guests" type="number" min="0" value={form.guests} onChange={(e) => setF('guests', e.target.value)} className={inputCls} /></div>
               </div>
@@ -254,6 +407,17 @@ export default function CateringPage() {
               <div className="grid grid-cols-2 gap-3">
                 <div><label className={labelCls}>{t('catering.capacity')}</label><input type="number" min="0" value={form.capacity} onChange={(e) => setF('capacity', e.target.value)} className={inputCls} /></div>
                 <div><label className={labelCls}>{t('catering.terms')}</label><input value={form.terms} onChange={(e) => setF('terms', e.target.value)} className={inputCls} /></div>
+              </div>
+              <div>
+                <label htmlFor="cat-package-select" className={labelCls}>{t('catering.packageSelect')}</label>
+                <select id="cat-package-select" value={form.package_id} onChange={(e) => applyPackage(e.target.value)} className={inputCls}>
+                  <option value="">—</option>
+                  {packages.map((pkg) => (
+                    <option key={pkg.id} value={pkg.id}>
+                      {pkg.name} ({pkg.pricing_mode === 'package' ? fmt(pkg.package_price) : `${fmt(pkg.per_head_rate)} / ${t('catering.perHead')}`})
+                    </option>
+                  ))}
+                </select>
               </div>
               <div>
                 <label className={labelCls}>{t('catering.pricingModel')}</label>
@@ -320,7 +484,7 @@ export default function CateringPage() {
                 ))}
               </div>
             </div>
-            {error && <p className="text-sm text-crimson-600 bg-crimson-50 rounded-lg px-3 py-2 mt-3">{error}</p>}
+            {error && <ErrorBanner message={error} className="mt-3" />}
             <div className="flex justify-end gap-2 mt-5"><GhostBtn type="button" onClick={() => setEditing(null)}>{t('common.cancel')}</GhostBtn><PrimaryBtn type="submit" disabled={busy}>{busy ? t('common.saving') : t('catering.saveEvent')}</PrimaryBtn></div>
           </div>
         </form>
@@ -387,7 +551,7 @@ export default function CateringPage() {
             <p className="text-sm text-slate-500 mb-4">{t('catering.balanceDue', { amount: fmt(advanceFor.balance) })}</p>
             <label className={labelCls}>{t('catering.amount')}</label>
             <input type="number" min="0" step="any" value={advanceAmt} onChange={(e) => setAdvanceAmt(e.target.value)} className={inputCls} autoFocus />
-            {error && <p className="text-sm text-crimson-600 bg-crimson-50 rounded-lg px-3 py-2 mt-3">{error}</p>}
+            {error && <ErrorBanner message={error} className="mt-3" />}
             <div className="flex justify-end gap-2 mt-5"><GhostBtn type="button" onClick={() => setAdvanceFor(null)}>{t('common.cancel')}</GhostBtn><PrimaryBtn type="submit" disabled={busy}>{busy ? t('common.saving') : t('catering.recordAdvance')}</PrimaryBtn></div>
           </div>
         </form>
@@ -404,11 +568,42 @@ export default function CateringPage() {
             <select value={payMethod} onChange={(e) => setPayMethod(e.target.value)} className={inputCls}>
               {PAY_METHODS.map((m) => <option key={m} value={m}>{t(`catering.payMethod_${m}`)}</option>)}
             </select>
-            {error && <p className="text-sm text-crimson-600 bg-crimson-50 rounded-lg px-3 py-2 mt-3">{error}</p>}
-            <div className="flex justify-end gap-2 mt-5"><GhostBtn type="button" onClick={() => setConvertFor(null)}>{t('common.cancel')}</GhostBtn><PrimaryBtn type="submit" disabled={busy}>{busy ? t('catering.converting') : t('catering.convertOrder')}</PrimaryBtn></div>
+            {error && <ErrorBanner message={error} className="mt-3" />}
+            <div className="flex justify-end gap-2 mt-5">
+              <GhostBtn type="button" onClick={() => setConvertFor(null)}>{t('common.cancel')}</GhostBtn>
+              {error && (
+                <button
+                  type="button"
+                  onClick={() => { const row = convertFor; setConvertFor(null); openEdit(row) }}
+                  className="rounded-lg bg-amber-100 px-3 py-2 text-sm font-semibold text-amber-800 hover:bg-amber-200"
+                >
+                  {t('catering.editMenu')}
+                </button>
+              )}
+              <PrimaryBtn type="submit" disabled={busy}>{busy ? t('catering.converting') : t('catering.convertOrder')}</PrimaryBtn>
+            </div>
           </div>
         </form>
       )}
+
+      <BulkConfirmModal
+        open={confirmBulk}
+        count={sel.selectedCount}
+        message={t('bulk.confirmDelete').replace('{count}', sel.selectedCount)}
+        busy={bulkBusy}
+        onCancel={() => setConfirmBulk(false)}
+        onConfirm={() => runBulk('delete')}
+      />
+      <BulkEditModal
+        open={bulkEditOpen}
+        onClose={() => setBulkEditOpen(false)}
+        onApply={applyBulkEdit}
+        busy={bulkBusy}
+        fields={editFields}
+        rows={rows.filter((r) => sel.isSelected(r.id))}
+      />
+      <BulkResultModal result={bulkResult} onClose={() => setBulkResult(null)} />
+      </>)}
     </div>
   )
 }
